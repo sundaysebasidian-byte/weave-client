@@ -104,6 +104,28 @@ impl Templates {
         self.delete.set_label("删除选中模板 (Alt+D)");
         self.controls();
     }
+    fn reveal_manager(&self) {
+        let panel=self.panel.clone();
+        let list=self.list.clone();
+        // GTK may not have allocated a newly shown panel on the response
+        // callback. Scroll the real containing viewport after one layout.
+        glib::timeout_add_local_once(std::time::Duration::from_millis(80),move ||{
+            if !panel.is_mapped() {return;}
+            list.grab_focus();
+            let Some(scroll)=panel.ancestor(gtk::ScrolledWindow::static_type())
+                .and_then(|widget|widget.downcast::<gtk::ScrolledWindow>().ok()) else{return;};
+            let Some(viewport)=scroll.child() else{return;};
+            let Some(bounds)=panel.compute_bounds(&viewport) else{return;};
+            let adjustment=scroll.vadjustment();
+            let offset=adjustment.value();
+            let top=offset+f64::from(bounds.y());
+            let bottom=top+f64::from(bounds.height())+48.0;
+            let target=if bottom>offset+adjustment.page_size(){
+                bottom-adjustment.page_size()
+            }else if top<offset {top}else{offset};
+            adjustment.set_value(target.clamp(adjustment.lower(),(adjustment.upper()-adjustment.page_size()).max(adjustment.lower())));
+        });
+    }
     fn list(&self) {
         if self.busy.get() {return;}
         let Some(store)=self.store.clone() else {return;};
@@ -121,7 +143,7 @@ impl Templates {
                     let count=snapshot.ports().len();
                     h.update_list(snapshot);
                     h.status.set_text(&format!("已保存 {count} 项直连端口模板。未启用连接。"));
-                    if count!=0 {h.list.grab_focus();}
+                    h.reveal_manager();
                 }
                 Err(error)=>{
                     h.invalidate_list();
@@ -152,13 +174,15 @@ impl Templates {
             self.delete_review.set(Some(port));
             self.delete.set_label(&format!("确认删除端口 {port} (Alt+D)"));
             self.status.set_text("再次确认仅删除选中的本地模板。");
-            if Self::smoke() {eprintln!("WEAVE_TEMPLATE_DELETE_REVIEW_OK");}
+            self.delete.grab_focus();
+            if Self::smoke() {assert!(self.delete.has_focus());eprintln!("WEAVE_TEMPLATE_DELETE_REVIEW_OK");}
             return;
         }
         let Some(store)=self.store.clone() else {return;};
         let Some(expected)=self.snapshot.borrow().clone() else {return;};
         self.begin_write();
         self.status.set_text("正在确认模板删除…");
+        if Self::smoke(){eprintln!("WEAVE_TEMPLATE_DELETE_DISPATCH");}
         let h=self.clone();
         glib::MainContext::default().spawn_local(async move {
             let result=gio::spawn_blocking(move ||store.mutate(&expected,TemplateMutation::Delete(port)))
@@ -186,6 +210,7 @@ impl Templates {
             }
             Err(error)=>{
                 self.invalidate_list();
+                if Self::smoke(){eprintln!("WEAVE_TEMPLATE_WRITE_REJECTED {:?}",error);}
                 self.status.set_text(&format!("{}未确认：{}。请刷新后重试。",if saving {"保存"}else{"删除"},error.message()));
             }
         }

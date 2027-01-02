@@ -243,6 +243,7 @@ close_app
 restart_app saved
 xdotool key --clearmodifiers alt+m
 wait_marker 'WEAVE_TEMPLATE_LIST_READY count=1'
+sleep .3
 cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n42424\n') "$template_file"
 if command -v import >/dev/null && command -v convert >/dev/null; then
   if timeout 3s import -window "$window" "$work/template-list.png" && timeout 3s convert "$work/template-list.png" -strip -quality 78 "$work/template-list.jpg"; then
@@ -254,7 +255,9 @@ fi
 xdotool key --clearmodifiers alt+d
 wait_marker WEAVE_TEMPLATE_DELETE_REVIEW_OK
 cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n42424\n') "$template_file"
-xdotool key --clearmodifiers alt+d
+sleep .3
+xdotool key --clearmodifiers space
+wait_marker WEAVE_TEMPLATE_DELETE_DISPATCH
 wait_marker 'WEAVE_TEMPLATE_DELETE_OK count=0'
 cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n') "$template_file"
 close_app
