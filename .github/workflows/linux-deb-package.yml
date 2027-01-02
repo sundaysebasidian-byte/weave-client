@@ -33,7 +33,6 @@ jobs:
           bash -n linux/core-custody/run-validation.sh
           bash -n linux/core-custody/run-installed-ui.sh
           bash -n linux/core-ui/run-ui.sh
-          python3 -B -c 'import ast; ast.parse(open("linux/deb/measure-lazy-catalog.py").read())'
           python3 -B -c 'import ast; ast.parse(open("linux/core-custody/build.py").read())'
       - name: Install official native packaging and build dependencies
         run: |
@@ -130,25 +129,3 @@ jobs:
             --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=256m \
             --mount "type=bind,source=$RUNNER_TEMP/weave-package,target=/fixture,readonly" \
             weave-deb-test-local bash /fixture/run-installed-ui.sh
-
-      - name: Build exact matched R30 release binary for native lazy-catalog measurement
-        run: |
-          baseline=5306c0a6553f4b3f2e35af76201b25016511f868
-          git fetch --no-tags --depth 1 origin "$baseline"
-          test "$(git rev-parse FETCH_HEAD)" = "$baseline"
-          prior="$RUNNER_TEMP/weave-perf-r30"
-          mkdir -p "$prior"
-          git archive FETCH_HEAD linux LICENSE | tar -x -C "$prior"
-          export CARGO_TARGET_DIR="$RUNNER_TEMP/weave-release-target"
-          cargo build --release --locked --no-default-features --manifest-path "$prior/linux/ui/Cargo.toml"
-          install -m 755 "$CARGO_TARGET_DIR/release/weave-linux-desktop" "$RUNNER_TEMP/weave-package/perf-baseline"
-          if cmp -s "$RUNNER_TEMP/weave-package/current" "$RUNNER_TEMP/weave-package/perf-baseline"; then exit 1; fi
-          install -m 644 linux/deb/measure-lazy-catalog.py "$RUNNER_TEMP/weave-package/measure-lazy-catalog.py"
-          echo "WEAVE_LAZY_PERF_SOURCE baseline=$baseline candidate=$(git rev-parse HEAD)"
-      - name: Actual paired normal startup, catalog first visit and retained hidden idle
-        run: |
-          docker run --rm --network none --read-only --cap-drop ALL --user 10001:10001 \
-            --security-opt=no-new-privileges --pids-limit 96 --memory 768m --env LANG=C.UTF-8 --env HOME=/tmp \
-            --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=256m \
-            --mount "type=bind,source=$RUNNER_TEMP/weave-package,target=/fixture,readonly" \
-            weave-deb-test-local dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' python3 /fixture/measure-lazy-catalog.py

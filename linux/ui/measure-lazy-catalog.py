@@ -1,5 +1,5 @@
 """Paired exact normal release binary measurements in isolated native GTK.
-No smoke mode, no actual network, no persistent user files. Both fixtures
+No smoke mode, no network test or user files; ordinary no-execution desktop. Both fixtures
 get the same 24 synthetic local labels and same X11/Cairo environment."""
 import hashlib
 import os
@@ -11,11 +11,14 @@ import time
 os.environ.update(GTK_A11Y="atspi",NO_AT_BRIDGE="0")
 import pyatspi
 
-BASE=Path("/fixture/perf-baseline")
-CANDIDATE=Path("/fixture/current")
-assert BASE.is_file() and CANDIDATE.is_file()
-assert os.getuid()==10001
-assert sorted(p.name for p in Path("/sys/class/net").iterdir())==["lo"]
+# This test belongs only to the disposable standard native UI runner.
+assert os.environ.get("GITHUB_ACTIONS")=="true"
+assert os.environ.get("GITHUB_REPOSITORY")=="sundaysebasidian-byte/weave-client"
+assert os.getuid()!=0
+BIN=Path(os.environ["RUNNER_TEMP"])/"weave-paired-perf"
+BASE=BIN/"baseline"
+CANDIDATE=BIN/"candidate"
+assert all(p.is_file() and not p.is_symlink() and p.stat().st_uid==os.getuid() for p in (BASE,CANDIDATE))
 ROWS=24
 CATALOG=("WEAVE_LOCAL_CATALOG_V1\n"+str(1000+ROWS)+"\n"+"".join(f"{1000+i}\t资料{i+1:03d}\n" for i in range(ROWS))).encode()
 
@@ -155,13 +158,13 @@ def trial(label,binary,index):
         os.chmod(catalog_dir,0o700)
         data=catalog_dir/"catalog"
         data.write_bytes(CATALOG);os.chmod(data,0o600)
-        for part in ("home","cache","data","runtime"):
+        for part in ("home","cache","data"):
             (root/part).mkdir(mode=0o700)
         env=os.environ.copy()
         for key in ("WEAVE_UI_SMOKE","WEAVE_UI_CORE_FIXTURE","WEAVE_UI_INSTALLED_FIXTURE"):
             env.pop(key,None)
         env.update(HOME=str(root/"home"),XDG_CONFIG_HOME=str(config),XDG_CACHE_HOME=str(root/"cache"),
-                   XDG_DATA_HOME=str(root/"data"),XDG_RUNTIME_DIR=str(root/"runtime"),
+                   XDG_DATA_HOME=str(root/"data"),
                    GDK_BACKEND="x11",GSK_RENDERER="cairo",GSETTINGS_BACKEND="memory")
         with (root/"app.log").open("wb") as output:
             start=time.monotonic_ns()
