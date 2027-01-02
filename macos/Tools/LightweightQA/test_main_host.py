@@ -1,6 +1,7 @@
 """Pure reducer boundary tests, no process, device, network or native UI."""
 import importlib.util
 import json
+import re
 from pathlib import Path
 import subprocess
 import unittest
@@ -43,12 +44,53 @@ class ResourceTests(unittest.TestCase):
         def row(value,exit=0):
             return subprocess.CompletedProcess([],exit,json.dumps(value).encode(),b"")
         good={"ok":True,"residentBytes":120*1048576,"physicalBytes":40*1048576,
-              "cpuUserNanoseconds":100,"cpuSystemNanoseconds":30}
-        self.assertEqual(host.parse_proc(row(good)),(40,130,0))
-        self.assertEqual(host.parse_proc(row({"ok":False,"osError":1},1)),(None,None,1))
-        bad=dict(good,cpuUserNanoseconds=True)
+              "cpuUserMachTicks":100,"cpuSystemMachTicks":30,
+              "machTimebaseNumerator":125,"machTimebaseDenominator":3}
+        self.assertEqual(host.parse_proc(row(good),(125,3)),(40,5416,130,(125,3),0))
+        self.assertEqual(host.parse_proc(row(good)),(40,None,130,(125,3),0))
+        self.assertEqual(host.parse_proc(row(good),(1,1)),(40,None,130,(125,3),0))
+        self.assertEqual(host.parse_proc(row({"ok":False,"osError":1},1)),(None,None,None,None,1))
+        bad=dict(good,cpuUserMachTicks=True)
         with self.assertRaises(RuntimeError):host.parse_proc(row(bad))
         with self.assertRaises(RuntimeError):host.parse_proc(row(good,64))
+
+    def test_actual_timebase_calibration_is_required(self):
+        def row(value,exit=0):
+            return subprocess.CompletedProcess([],exit,json.dumps(value).encode(),b"")
+        good={"ok":True,"calibrationRawMachTicks":2_400_000,"calibrationProcessCPUNs":100_000_000,
+              "machTimebaseNumerator":125,"machTimebaseDenominator":3}
+        self.assertEqual(host.valid_calibration(row(good)),(125,3))
+        self.assertIsNone(host.valid_calibration(row(dict(good,machTimebaseDenominator=1))))
+        self.assertIsNone(host.valid_calibration(row(dict(good,calibrationRawMachTicks=True))))
+        self.assertIsNone(host.valid_calibration(row(good,1)))
+        # Nanosecond identity is valid only when measured against the actual
+        # process clock, not assumed from another runner or architecture.
+        ns=dict(good,calibrationRawMachTicks=100_000_000,machTimebaseNumerator=1,machTimebaseDenominator=1)
+        self.assertEqual(host.valid_calibration(row(ns)),(1,1))
+
+    def test_rail_witness_matches_the_actual_current_page_headers(self):
+        # The first actual b5 comparison failed after an accepted Transfer click
+        # because the old .044 title was not the current product title.
+        # Bind the exact rail witness to current shipped source before native UI.
+        path=Path(__file__).resolve()
+        source=path.parents[2]/"Sources/WeaveMac"
+        probe=path.with_name("probe.swift").read_text()
+        block=re.search(r"let railTitles = \[(.*?)\]",probe,re.S)
+        self.assertIsNotNone(block)
+        mapping=dict(re.findall(r'"([a-z]+)"\s*:\s*"([^"]+)"',block.group(1)))
+        expected={"connection":"连接","routes":"分流","subscriptions":"订阅",
+                  "transfer":"互传","diagnostics":"检测","settings":"设置"}
+        self.assertEqual(mapping,expected)
+        shell=(source/"UI/WeaveShell.swift").read_text()
+        for page,title in expected.items():
+            self.assertIn(f'case {page} = "{title}"',shell)
+        files={"routes":"RoutesView","subscriptions":"SubscriptionsView","transfer":"TransferView",
+               "diagnostics":"DiagnosticsView","settings":"SettingsView"}
+        for page,name in files.items():
+            titles=set(re.findall(r'PageHeader\(title: "([^"]+)"', (source/"Pages"/(name+".swift")).read_text()))
+            self.assertEqual(titles,{mapping[page]})
+        self.assertNotIn("let pageTitles =",probe)
+        self.assertIn("labels(e).contains(title)",probe)
 
     def test_action_boundaries(self):
         self.assertEqual(len(host.TOUR),24)

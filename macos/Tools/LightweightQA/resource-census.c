@@ -6,6 +6,8 @@
 #include <inttypes.h>
 #include <limits.h>
 #include <libproc.h>
+#include <mach/mach_time.h>
+#include <time.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -47,13 +49,40 @@ static int unavailable(int error) {
     printf("{\"ok\":false,\"osError\":%d}\n", error > 0 ? error : 0);
     return 1;
 }
+/* Resource CPU counters are Mach absolute-time units in XNU, not always
+ * nanoseconds (notably arm64). Verify the actual runner's own clock before
+ * interpreting another owned process' CPU totals; never request a task port. */
+static int calibrate_self(void) {
+    mach_timebase_info_data_t tb = {0};
+    struct rusage_info_v0 first = {0}, last = {0};
+    if (mach_timebase_info(&tb) != 0 || !tb.numer || !tb.denom) return unavailable(0);
+    if (proc_pid_rusage(getpid(), RUSAGE_INFO_V0, (rusage_info_t *)&first) != 0) return unavailable(errno);
+    const uint64_t start = clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID);
+    const uint64_t wall = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW);
+    while (clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID) - start < 120000000 &&
+           clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW) - wall < 2000000000) { }
+    if (proc_pid_rusage(getpid(), RUSAGE_INFO_V0, (rusage_info_t *)&last) != 0) return unavailable(errno);
+    const uint64_t finish = clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID);
+    if (last.ri_user_time < first.ri_user_time || last.ri_system_time < first.ri_system_time ||
+        finish <= start || finish - start < 100000000) return unavailable(0);
+    uint64_t raw = last.ri_user_time - first.ri_user_time + last.ri_system_time - first.ri_system_time;
+    if (!raw) return unavailable(0);
+    printf("{\"ok\":true,\"calibrationRawMachTicks\":%" PRIu64 ",\"calibrationProcessCPUNs\":%" PRIu64
+           ",\"machTimebaseNumerator\":%u,\"machTimebaseDenominator\":%u}\n",
+           raw, finish - start, tb.numer, tb.denom);
+    return 0;
+}
+
 int main(int argc, char **argv) {
-    if (argc != 3 || geteuid() == 0 || geteuid() != getuid() ||
+    if (geteuid() == 0 || geteuid() != getuid() ||
         !env_is("GITHUB_ACTIONS", "true") ||
         !env_is("RUNNER_ENVIRONMENT", "github-hosted") ||
         !env_is("GITHUB_REPOSITORY_ID", "1335945585") ||
         !env_is("GITHUB_WORKFLOW", "macOS integrity") ||
         !env_is("GITHUB_JOB", "test-and-build")) return 64;
+    if (argc == 2 && env_is("WEAVE_MAIN_HOST_COMPARISON", "1") &&
+        strcmp(argv[1], "--calibrate-self") == 0) return calibrate_self();
+    if (argc != 3) return 64;
     char *end = NULL;
     errno = 0;
     const long parsed = strtol(argv[1], &end, 10);
@@ -78,9 +107,12 @@ int main(int argc, char **argv) {
     if (after != 1) return 64;
     if (result != 0) return unavailable(error);
     if (!data.ri_resident_size || !data.ri_phys_footprint) return unavailable(0);
+    mach_timebase_info_data_t tb = {0};
+    if (mach_timebase_info(&tb) != 0) { tb.numer = 0; tb.denom = 0; }
     printf("{\"ok\":true,\"residentBytes\":%" PRIu64 ",\"physicalBytes\":%" PRIu64
-           ",\"cpuUserNanoseconds\":%" PRIu64 ",\"cpuSystemNanoseconds\":%" PRIu64 "}\n",
+           ",\"cpuUserMachTicks\":%" PRIu64 ",\"cpuSystemMachTicks\":%" PRIu64
+           ",\"machTimebaseNumerator\":%u,\"machTimebaseDenominator\":%u}\n",
            (uint64_t)data.ri_resident_size, (uint64_t)data.ri_phys_footprint,
-           (uint64_t)data.ri_user_time, (uint64_t)data.ri_system_time);
+           (uint64_t)data.ri_user_time, (uint64_t)data.ri_system_time, tb.numer, tb.denom);
     return 0;
 }

@@ -268,8 +268,8 @@ if action.hasPrefix("host-rail-") {
     let page = String(action.dropFirst("host-rail-".count))
     let railTitles = ["connection":"连接", "routes":"分流", "subscriptions":"订阅", "transfer":"互传",
                       "diagnostics":"检测", "settings":"设置"]
-    let pageTitles = ["routes":"分流", "subscriptions":"订阅", "transfer":"局域网互传",
-                      "diagnostics":"检测", "settings":"设置"]
+    // All current non-Connection PageHeader titles match their exact rail title.
+    // Do not keep a second stale lookup table: 0.5.3 Transfer is "互传".
     guard wanted == pid, let title = railTitles[page], actualWindows().count == 1,
           let win = actualWindows().first, let origin = point(win), let extent = size(win),
           let cg = ownedWindows(pid),
@@ -292,27 +292,29 @@ if action.hasPrefix("host-rail-") {
     guard accepted(status) else { fail("host rail action refused") }
     let limit = started + 2_500_000_000
     var observed = false
+    var semanticMatches = 0
     while DispatchTime.now().uptimeNanoseconds < limit {
         guard ownedApp()?.processIdentifier == pid else { fail("lost exact owned host resource app") }
         let nodes = all(actualWindows())
         if page == "connection" {
-            observed = nodes.contains { e in
+            semanticMatches = nodes.filter { e in
                 role(e) == kAXButtonRole && visible(e) &&
                     (point(e)?.x ?? 0) > origin.x+220 &&
                     (labels(e).contains("weave.connection.power") ||
                      labels(e).contains(where: { ["连接","断开","取消连接"].contains($0) }))
-            }
-        } else if let headline = pageTitles[page] {
-            observed = nodes.contains { e in
+            }.count
+        } else {
+            semanticMatches = nodes.filter { e in
                 role(e) != kAXButtonRole && visible(e) && (point(e)?.x ?? 0) > origin.x+185 &&
-                    labels(e).contains(headline)
-            }
+                    labels(e).contains(title)
+            }.count
         }
+        observed = semanticMatches > 0
         if observed { break }
         Thread.sleep(forTimeInterval: 0.012)
     }
     emit(["ok": observed, "pid": pid, "page": page, "singlePress": true, "axResult": status.rawValue,
-          "dispatchMs": dispatchMs, "semanticObserved": observed,
+          "dispatchMs": dispatchMs, "semanticObserved": observed, "semanticMatches": semanticMatches,
           "semanticMs": Double(DispatchTime.now().uptimeNanoseconds-started)/1e6])
     exit(observed ? 0 : 1)
 }

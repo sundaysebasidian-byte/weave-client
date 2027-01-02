@@ -75,7 +75,7 @@ struct WeaveMacApp: App {
         let model = sceneModel.model
         let preferences = sceneModel.preferences
         Window("Weave", id: "main") {
-            ContentView()
+            ContentView(model: model)
                 .environmentObject(model)
                 .environmentObject(model.vault)
                 .onAppear {
@@ -149,23 +149,19 @@ struct WeaveMacApp: App {
 }
 
 struct MenuBarStatusLabel: View {
-    @ObservedObject var model: AppModel
-    @ObservedObject var exit: LiveMeter.ExitStatus
+    @StateObject private var label: MenuBarLabelModel
     @Environment(\.openWindow) private var openWindow
     var registerOrdinaryOpener: Bool
 
-    init(model: AppModel, exit: LiveMeter.ExitStatus, registerOrdinaryOpener: Bool = true) {
-        _model = ObservedObject(wrappedValue: model)
-        _exit = ObservedObject(wrappedValue: exit)
+    @MainActor init(model: AppModel, exit: LiveMeter.ExitStatus, registerOrdinaryOpener: Bool = true) {
+        _label = StateObject(wrappedValue: MenuBarLabelModel(model: model, exit: exit))
         self.registerOrdinaryOpener = registerOrdinaryOpener
     }
 
     var body: some View {
-        let state = model.connectionPresentation(latency: exit.latency)
-        let locked = model.preferences.locked
-        Image(systemName: locked ? "lock.fill" : state.state.isConnected
-              ? "point.3.filled.connected.trianglepath.dotted" : "point.3.connected.trianglepath.dotted")
-            .accessibilityLabel(locked ? "Weave" : "Weave · " + L(state.headline))
+        let status = label.presentation
+        Image(systemName: status.systemImage)
+            .accessibilityLabel(status.headline.map { "Weave · " + L($0) } ?? "Weave")
             .onAppear {
                 // The cold scene installs its own lifecycle-qualified opener.
                 guard registerOrdinaryOpener else { return }

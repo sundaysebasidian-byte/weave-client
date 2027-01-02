@@ -185,7 +185,7 @@ private struct LightweightMainContent: View {
 
     var body: some View {
         if delegate.mainRequested {
-            ContentView()
+            ContentView(model: model)
                 .environmentObject(model)
                 .environmentObject(model.vault)
                 .background(MainPresentationWitness(delegate: delegate))

@@ -19,7 +19,7 @@ import zipfile
 
 from journey import (Journey, DOMAIN, OPT, QUAL, check, command, exists_process,
                      idle_product, native_pass, physical_ledger, prefs, privacy_preflight,
-                     scalar, sha)
+                     scalar, sha, safe_native)
 
 BASE_COMMIT = "72c14d1a9f50d11ad772ed91bf48d35ef84d76f7"
 BASE_URL = "https://github.com/sundaysebasidian-byte/weave-client/releases/download/macos-v0.5.3/Weave-macOS-0.5.3-arm64.zip"
@@ -29,26 +29,56 @@ ORIGINAL_LEAF = "B084291FCB0CB32612587DAE7C7F4E21B7AEF099"
 PAGES = ("routes", "subscriptions", "transfer", "diagnostics", "settings", "connection")
 TOUR = PAGES * 4
 RETIRE_SECONDS = 48
-STAGES = ("ordinary-home", "post-tour-home", "retired-home", "legacy-menu-idle", "cold-idle")
+STAGES = ("ordinary-home", "post-tour-home", "retired-home", "legacy-menu-idle",
+          "reopened-home", "second-legacy-menu-idle", "cold-idle")
 
 def finite_timing(value):
     return type(value) in (float, int) and math.isfinite(value) and 0 <= value <= 30_000
 
-def parse_proc(result):
+def timebase(row):
+    names = ("machTimebaseNumerator", "machTimebaseDenominator")
+    values = tuple(row.get(k) for k in names)
+    return values if all(type(v) is int and 0 < v < 2**32 for v in values) else None
+
+def valid_calibration(result):
+    if result.returncode != 0:
+        return None
+    try:
+        row = json.loads(result.stdout.decode())
+    except (ValueError,UnicodeError):
+        return None
+    if type(row) is not dict or row.get("ok") is not True:
+        return None
+    tb = timebase(row)
+    raw, ns = row.get("calibrationRawMachTicks"), row.get("calibrationProcessCPUNs")
+    if tb is None or type(raw) is not int or type(ns) is not int or not 0 < raw < 2**63 or not 100_000_000 <= ns < 4_000_000_000:
+        return None
+    if abs(raw*tb[0]-ns*tb[1])*20 > ns*tb[1]:
+        return None
+    return tb
+
+def parse_proc(result, calibration=None):
     footprint, error = physical_ledger(result)
     if footprint is None:
-        return None, None, error
+        return None, None, None, None, error
     row = json.loads(result.stdout.decode())
-    keys = ("cpuUserNanoseconds", "cpuSystemNanoseconds")
+    keys = ("cpuUserMachTicks", "cpuSystemMachTicks")
     check(all(type(row.get(k)) is int and 0 <= row[k] < 2**63 for k in keys),
           "invalid main process CPU counters")
-    return footprint, sum(row[k] for k in keys), 0
+    raw = sum(row[k] for k in keys)
+    tb = timebase(row)
+    # Retain raw counters even if the actual runner did not establish units.
+    converted = raw*tb[0]//tb[1] if tb is not None and tb == calibration else None
+    return footprint, converted, raw, tb, 0
 
 def resource_summary(rows):
     check(len(rows) == 4 and len({r["pid"] for r in rows}) == 1,
           "incomplete or mixed main process resource samples")
     footprint = [r["physicalMiB"] for r in rows if r["physicalMiB"] is not None]
     cpu = [r["cpuNanoseconds"] for r in rows if r["cpuNanoseconds"] is not None]
+    raw_cpu = [r.get("cpuRawMachTicks") for r in rows if r.get("cpuRawMachTicks") is not None]
+    if len(raw_cpu) == len(rows):
+        check(raw_cpu == sorted(raw_cpu), "main raw CPU counter reversed")
     elapsed = (rows[-1]["monotonicNs"] - rows[0]["monotonicNs"]) / 1e9
     check(elapsed > 0, "resource sample chronology invalid")
     if len(cpu) == len(rows):
@@ -56,7 +86,9 @@ def resource_summary(rows):
     return {"samples": len(rows), "rssKiBMedian": statistics.median(r["rssKiB"] for r in rows),
             "physicalSamples": len(footprint),
             "physicalMiBMedian": statistics.median(footprint) if len(footprint) == len(rows) else None,
-            "cpuSamples": len(cpu), "sampleElapsedSeconds": elapsed,
+            "cpuSamples": len(cpu), "rawCpuSamples": len(raw_cpu),
+            "cpuDeltaRawMachTicks": raw_cpu[-1]-raw_cpu[0] if len(raw_cpu) == len(rows) else None,
+            "sampleElapsedSeconds": elapsed,
             "cpuCorePercentOverSample": (cpu[-1]-cpu[0]) / 1e7 / elapsed if len(cpu) == len(rows) else None}
 
 def prepare_old(root):
@@ -77,6 +109,25 @@ def prepare_old(root):
     return package/"Weave.app"
 
 class HostJourney(Journey):
+    def setup(self):
+        self.cpu_calibration = None
+        super().setup()
+        receipt = {"available": False, "nativeExit": self.resource_compile_exit}
+        if self.resource_compiled:
+            try:
+                result = command([self.resource_probe,"--calibrate-self"],timeout=5,allow_error=True)
+                self.cpu_calibration = valid_calibration(result)
+                receipt = {"available":self.cpu_calibration is not None,"nativeExit":result.returncode}
+                if self.cpu_calibration is not None:
+                    row = json.loads(result.stdout.decode())
+                    for k in ("calibrationRawMachTicks","calibrationProcessCPUNs",
+                              "machTimebaseNumerator","machTimebaseDenominator"):
+                        receipt[k] = row[k]
+            except (OSError,subprocess.TimeoutExpired):
+                receipt = {"available":False,"nativeExit":124}
+        self.event("host-cpu-timebase-calibration",**receipt)
+        print("WEAVE_MAIN_HOST "+json.dumps({"stage":"cpu-calibration",**receipt},sort_keys=True),flush=True)
+
     def verify_packages(self):
         self.begin("setup-package-identity")
         self.preview_sha = sha(self.preview/"Contents/MacOS/WeaveMac")
@@ -110,13 +161,13 @@ class HostJourney(Journey):
         check(self.native("pid",self.current,self.pid).get("pid") == self.pid, "main resource PID lost")
         rss = int(scalar(["ps","-o","rss=","-p",str(self.pid)]))
         check(rss > 0, "main RSS unavailable")
-        footprint, cpu, error, native_exit = None, None, None, self.resource_compile_exit
+        footprint, cpu, raw_cpu, tb, error, native_exit = None, None, None, None, None, self.resource_compile_exit
         if self.resource_compiled:
             try:
                 result = command([self.resource_probe,str(self.pid),self.current/"Contents/MacOS/WeaveMac"],
                                  timeout=8,allow_error=True)
                 native_exit = result.returncode
-                footprint, cpu, error = parse_proc(result)
+                footprint, cpu, raw_cpu, tb, error = parse_proc(result,self.cpu_calibration)
             except subprocess.TimeoutExpired:
                 native_exit = 124
             except OSError:
@@ -125,7 +176,9 @@ class HostJourney(Journey):
         check(not any(exists_process(n) for n in ("mihomo","WeaveCoreServiceHost")),
               "offline resource fixture unexpectedly started a core or service")
         return {"stage":stage,"pid":self.pid,"rssKiB":rss,"physicalMiB":footprint,
-                "cpuNanoseconds":cpu,"nativeExit":native_exit,"osError":error,
+                "cpuNanoseconds":cpu,"cpuRawMachTicks":raw_cpu,
+                "machTimebaseNumerator":tb[0] if tb else None,"machTimebaseDenominator":tb[1] if tb else None,
+                "nativeExit":native_exit,"osError":error,
                 "monotonicNs":time.monotonic_ns(),"coreAndHostCount":0}
 
     def sample(self, stage):
@@ -143,13 +196,23 @@ class HostJourney(Journey):
 
     def nav(self, page, label):
         check(page in PAGES, "unknown bounded resource page")
-        row = self.native("host-rail-"+page,self.current,self.pid,allowed_failure=True,timeout=8)
+        action = "host-rail-"+page
+        row = self.native(action,self.current,self.pid,allowed_failure=True,timeout=8)
+        # Keep the actual failed dispatch and proof count as well as success.
+        # No arbitrary accessibility strings or screenshot from another process.
+        evidence = safe_native(action,row)
+        evidence["pidMatches"] = row.get("pid") == self.pid
+        for field in ("dispatchMs","semanticMs"):
+            if finite_timing(row.get(field)): evidence[field] = row[field]
+        self.event("host-nav-attempt",arm=label,page=page,**evidence)
         check(native_pass(row) and row.get("pid") == self.pid and row.get("page") == page and
               row.get("singlePress") is True and row.get("semanticObserved") is True and
+              type(row.get("semanticMatches")) is int and row["semanticMatches"] > 0 and
               finite_timing(row.get("dispatchMs")) and finite_timing(row.get("semanticMs")) and
               row["semanticMs"] >= row["dispatchMs"], "native resource rail did not establish page")
         self.event("host-nav", arm=label, page=page, singlePress=True, axResult=row.get("axResult"),
-                   dispatchMs=row["dispatchMs"], semanticMs=row["semanticMs"])
+                   dispatchMs=row["dispatchMs"], semanticMs=row["semanticMs"],
+                   semanticMatches=row["semanticMatches"])
         time.sleep(.30)
         return row["semanticMs"]
 
@@ -166,6 +229,18 @@ class HostJourney(Journey):
             shutil.rmtree(self.saved_state)
         check(not self.saved_state.exists() and not self.saved_state.is_symlink(), "fixture saved-state reset failed")
         self.verify_vault(self.good_sha)
+
+    def warm_reopen(self,label):
+        began = time.monotonic_ns()
+        row = self.native("menu-open-main",self.current,self.pid)
+        check(row.get("pid") == self.pid and row.get("singlePress") is True,
+              "real owned menu reopen was not established")
+        self.observe(label+"-reopened","ready-main","readyMain")
+        semantic_ms = (time.monotonic_ns()-began)/1e6
+        self.event("host-warm-reopen",arm=label,semanticUsableMs=semantic_ms,
+                   samePID=True,singlePress=True)
+        print("WEAVE_MAIN_HOST "+json.dumps({"stage":"warm-reopen","arm":label,
+                "semanticUsableMs":semantic_ms},sort_keys=True),flush=True)
 
     def arm(self, app, label, executable_sha):
         self.reset_modes()
@@ -184,8 +259,13 @@ class HostJourney(Journey):
             check(after["cpuNanoseconds"] >= before["cpuNanoseconds"], "main CPU counter reversed")
             cpu = (after["cpuNanoseconds"]-before["cpuNanoseconds"])/1e9
         check(elapsed > 0, "invalid tour chronology")
+        raw = None
+        if before["cpuRawMachTicks"] is not None and after["cpuRawMachTicks"] is not None:
+            check(after["cpuRawMachTicks"] >= before["cpuRawMachTicks"], "main raw CPU counter reversed")
+            raw = after["cpuRawMachTicks"]-before["cpuRawMachTicks"]
         summary = {"arm":label,"visits":len(times),"semanticMedianMs":statistics.median(times),
-                   "semanticMaxMs":max(times),"tourWallSeconds":elapsed,"tourMainCPUSeconds":cpu}
+                   "semanticMaxMs":max(times),"tourWallSeconds":elapsed,"tourMainCPUSeconds":cpu,
+                   "tourMainCPURawMachTicks":raw}
         self.event("host-tour-summary",**summary)
         print("WEAVE_MAIN_HOST "+json.dumps({"stage":"tour",**summary},sort_keys=True),flush=True)
         self.sample(label+"-post-tour-home")
@@ -193,10 +273,11 @@ class HostJourney(Journey):
         self.observe(label+"-retained-home-ready","ready-main","readyMain")
         self.sample(label+"-retired-home")
         self.close_to_menu_and_sample(label)
-        reopened = self.native("menu-open-main",self.current,self.pid)
-        check(reopened.get("pid") == self.pid and reopened.get("singlePress") is True,
-              "real owned menu reopen was not established")
-        self.observe(label+"-reopened","ready-main","readyMain")
+        self.warm_reopen(label)
+        self.nav("connection",label+"-warm-reopened")
+        self.sample(label+"-reopened-home")
+        self.close_to_menu_and_sample(label+"-second")
+        self.warm_reopen(label+"-second")
         self.nav("settings",label+"-opt-in")
         enabled = self.native("enable",self.current,self.pid)
         check(enabled.get("pid") == self.pid and enabled.get("singlePress") is True,

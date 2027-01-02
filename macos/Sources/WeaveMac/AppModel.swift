@@ -63,6 +63,11 @@ final class AppModel: ObservableObject {
     private var nodeTest: Task<Void, Never>?
     @Published private var connectTask: Task<Void, Never>?
     var preparingConnection: Bool { connectTask != nil }
+    /// A read-only projection of the private operation lifetime. Status views
+    /// do not observe the entire model or hold/cancel the connection task.
+    var preparingConnectionPublisher: AnyPublisher<Bool, Never> {
+        $connectTask.map { $0 != nil }.removeDuplicates().eraseToAnyPublisher()
+    }
     private var pendingRestart: Task<Void, Never>?
     private var wakeCheck: Task<Void, Never>?
     private var shuttingDown = false
