@@ -607,7 +607,13 @@ public final class VpnProbe extends Activity {
                 require(windows[0] >= 5 && windows[1] >= 5, "missing zero window probes");
             }
             long sent = (2L + paused) * SIZE + 2L * 6279 * seconds;
-            if (burst.length > 0) require(stats[11] >= 6, "three retransmits per family");
+            if (burst.length > 0) {
+                require(stats[11] >= 6, "three retransmits per family");
+                for (int i = 0; i < 2; i++) {
+                    Log.i(TAG, "TUN_UPLOAD_LOSS ip=" + (4 + 2*i) + " verified=" + SIZE + " sacks=" + stats[16 + i]);
+                    require(stats[16 + i] > 0, "no selective acknowledgments on reordered upload");
+                }
+            }
             int packets = 14 + seconds * 2;
             int queries = 10 + 4 * (seconds == 0 ? DOMAINS : seconds);
             long[] expected = {0, 0, 0, 0, sent + 116 + tcpDns + (burst.length > 0 ? 2 : 0), sent + 2 * burst.length + 2 + paused + (seconds > 0 ? seconds + 1 : 0),

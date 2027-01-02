@@ -3,8 +3,9 @@
 mod table;
 use super::{
     names::{Dns, Response},
-    packet::{Flow, Segment, ACK, FIN, PSH, RST, SYN},
+    packet::{Flow, Sack, Segment, ACK, FIN, PSH, RST, SYN},
     reorder::Ahead,
+    sack::Score,
     Output,
 };
 use crate::ready::{Interest, Ready};
@@ -57,6 +58,8 @@ pub(super) struct Session {
     credit: u16,
     target: u16,
     mss: usize,
+    sack_permitted: bool,
+    score: Score,
     ahead: Option<Box<Ahead>>,
     upload: VecDeque<u8>,
     download: VecDeque<u8>,
@@ -121,6 +124,8 @@ impl Session {
             credit,
             target: credit,
             mss,
+            sack_permitted: syn.sack == Sack::Permitted,
+            score: Score::default(),
             ahead: None,
             upload: VecDeque::new(),
             download,
@@ -166,6 +171,12 @@ impl Session {
     fn window(&self) -> u16 {
         self.credit - self.upload.len() as u16
     }
+    fn sack(&self) -> Sack<'_> {
+        self.ahead
+            .as_ref()
+            .map_or(Sack::Off, |ahead| ahead.report.option())
+    }
+
     fn send(&self, seq: u32, flags: u8, [data, tail]: [&[u8]; 2], out: &mut Output<'_>) {
         self.flow.tcp_parts(
             out.frame,
@@ -175,6 +186,13 @@ impl Session {
                 flags: ACK | flags,
                 window: self.window(),
                 mss: (flags & SYN != 0).then_some(self.local_mss),
+                sack: if flags & SYN != 0 && self.sack_permitted {
+                    Sack::Permitted
+                } else if data.is_empty() || self.sack().len() < self.mss {
+                    self.sack()
+                } else {
+                    Sack::Off
+                },
                 data,
             },
             tail,
@@ -211,7 +229,13 @@ impl Session {
         let (a, b) = self.download.as_slices();
         // Fill one MSS even when its data crosses the end of the ring.
         // Copy each part straight to the packet and checksum it once.
-        let n = limit.min(self.mss);
+        let option_len = self.sack().len();
+        let payload = if self.mss > option_len {
+            self.mss - option_len
+        } else {
+            self.mss
+        };
+        let n = limit.min(payload);
         let parts = if offset < a.len() {
             let head = n.min(a.len() - offset);
             [&a[offset..offset + head], &b[..n - head]]
@@ -346,6 +370,24 @@ impl Session {
         Ok(())
     }
 
+    fn repair(&self, out: &mut Output<'_>) {
+        let limit = self.sent.min(self.peer_window);
+        self.segment(
+            0,
+            self.score.first_gap().map_or(limit, |n| n.min(limit)),
+            out,
+        );
+        out.stats.tcp_retransmits += 1;
+    }
+
+    fn begin_repair(&mut self, now: Instant, out: &mut Output<'_>) {
+        // Record the current flight only. New writes do not extend recovery.
+        self.repair_left = self.sent as u16;
+        self.burst = (self.sent / 2).max(2 * self.mss);
+        self.repair(out);
+        self.retry = Some(now + Duration::from_secs(1));
+    }
+
     fn accept_ack(&mut self, seg: Segment<'_>, n: usize, now: Instant, out: &mut Output<'_>) {
         let old_window = self.peer_window;
         self.peer_window = usize::from(seg.window);
@@ -366,22 +408,31 @@ impl Session {
                 }
             }
         }
+        let mut fresh = false;
+        if self.sack_permitted {
+            if n >= self.sent || self.peer_window == 0 {
+                self.score = Score::default();
+            } else {
+                if n > 0 {
+                    self.score.advance(n);
+                }
+                if let Sack::Blocks(blocks) = seg.sack {
+                    fresh = self.score.update(blocks, seg.ack, self.sent - n);
+                }
+            }
+        }
         if n == 0 {
-            if self.sent != 0
-                && old_window == self.peer_window
-                && self.peer_window != 0
+            let duplicate = old_window == self.peer_window
                 && seg.data.is_empty()
                 && seg.flags == ACK
-            {
+                && (!self.sack_permitted || seg.sack == Sack::Off);
+            if self.sent != 0 && self.peer_window != 0 && (fresh || duplicate) {
                 self.duplicate_acks = self.duplicate_acks.saturating_add(1);
-                if self.duplicate_acks == 3 && self.retries == 0 && self.repair_left == 0 {
-                    // Track the bytes outstanding at entry, excluding any later
-                    // writes. The virtual leg caps outstanding data at MAX_BURST.
-                    self.repair_left = self.sent as u16;
-                    self.burst = (self.sent / 2).max(2 * self.mss);
-                    self.segment(0, self.sent, out);
-                    self.retry = Some(now + Duration::from_secs(1));
-                    out.stats.tcp_retransmits += 1;
+                if (self.duplicate_acks == 3 || fresh && self.score.lost(self.mss))
+                    && self.retries == 0
+                    && self.repair_left == 0
+                {
+                    self.begin_repair(now, out);
                 }
             }
             return;
@@ -391,6 +442,12 @@ impl Session {
         self.download.drain(..bytes);
         self.sent -= bytes;
         self.oldest = seg.ack;
+        // An advancing ACK can itself reveal an isolated gap before the
+        // reported ranges, even if no more ACKs will arrive.
+        if self.repair_left == 0 && fresh && self.retries == 0 && self.score.lost(self.mss) {
+            self.begin_repair(now, out);
+            return;
+        }
         if self.repair_left == 0 {
             self.burst = (self.burst + bytes.min(self.mss)).min((self.mss * 32).min(MAX_BURST));
         } else {
@@ -398,8 +455,7 @@ impl Session {
             if self.repair_left > 0 {
                 // NewReno partial ACK (RFC 6582 §3). The next gap can be at
                 // the tail of the burst, with no more duplicate ACKs coming.
-                self.segment(0, self.sent.min(self.peer_window), out);
-                out.stats.tcp_retransmits += 1;
+                self.repair(out);
             }
         }
         if n > bytes {
@@ -455,9 +511,11 @@ impl Session {
                 && ahead < window
                 && (!seg.data.is_empty() || seg.flags & FIN != 0)
             {
-                self.ahead
-                    .get_or_insert_with(Box::default)
-                    .save(self.next_in, window, seg);
+                let buffer = self.ahead.get_or_insert_with(Box::default);
+                buffer.save(self.next_in, window, seg);
+                if self.sack_permitted {
+                    buffer.report_held(self.next_in, Some(seg.seq));
+                }
                 if advance > 0 {
                     self.accept_ack(seg, advance as usize, now, out);
                 }
@@ -533,6 +591,8 @@ impl Session {
                 }
                 if self.input_fin || ahead.empty() {
                     self.ahead = None;
+                } else if self.sack_permitted && n > 0 {
+                    ahead.report_held(self.next_in, None);
                 }
             }
             if self.input_fin {
@@ -689,6 +749,7 @@ impl Session {
                     self.syn_ack(out);
                 } else if self.sent != 0 {
                     self.repair_left = 0;
+                    self.score = Score::default();
                     self.burst = self.mss;
                     self.segment(0, self.sent.min(self.peer_window), out);
                 } else {
@@ -729,6 +790,7 @@ mod tests {
                 flags: SYN,
                 window: initial,
                 mss: Some(1200),
+                sack: Default::default(),
                 data: &[],
             };
             let mut frame = Vec::new();
@@ -804,6 +866,7 @@ mod tests {
             flags: SYN,
             window: 65535,
             mss: Some(1200),
+            sack: Default::default(),
             data: &[],
         };
         let now = Instant::now();

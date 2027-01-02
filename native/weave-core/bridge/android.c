@@ -169,7 +169,7 @@ struct test_device {
     weave_tun *tun;
     int fd;
     int loss_port;
-    unsigned packets[2];
+    unsigned packets[2], uploads[2], sacks[2];
 };
 
 static int32_t write_frame(void *arg, const uint8_t *data, size_t length) {
@@ -179,10 +179,14 @@ static int32_t write_frame(void *arg, const uint8_t *data, size_t length) {
         int v6 = (data[0] >> 4) == 6;
         size_t start = v6 ? 40 : 20;
         if (length >= start + 20 && data[v6 ? 6 : 9] == 6 &&
-            ((data[start] << 8) | data[start+1]) == device->loss_port &&
-            length > start + (data[start+12] >> 4)*4) {
-            unsigned n = ++device->packets[v6];
-            if (n == 1 || n == 4 || n == 7) return 0;
+            ((data[start] << 8) | data[start+1]) == device->loss_port) {
+            size_t header = (data[start+12] >> 4)*4;
+            if (header >= 32 && length >= start + header && data[start+22] == 5)
+                device->sacks[v6]++;
+            if (length > start + header) {
+                unsigned n = ++device->packets[v6];
+                if (n == 1 || n == 4 || n == 7) return 0;
+            }
         }
     }
     return write(device->fd, data, length) == (ssize_t)length ? 0 : -1;
@@ -229,6 +233,16 @@ JNIEXPORT jint JNICALL Java_io_weave_lab_VpnProbe_step(JNIEnv *env, jclass cls, 
         ssize_t n = read(fd, data, sizeof(data));
         if (n == -1 && errno == EAGAIN) break;
         if (n <= 0) return -4;
+        if (device->loss_port) {
+            int v6 = (data[0] >> 4) == 6;
+            size_t start = v6 ? 40 : (data[0] & 15)*4;
+            if ((size_t)n >= start + 20 && data[v6 ? 6 : 9] == 6 &&
+                ((data[start+2] << 8) | data[start+3]) == device->loss_port &&
+                (size_t)n > start + (data[start+12] >> 4)*4) {
+                unsigned uploaded = ++device->uploads[v6];
+                if (uploaded == 6 || uploaded == 10 || uploaded == 14) continue;
+            }
+        }
         // Count kernel zero-window announcements in the two test streams.
         // At most 32 packets per step. Errors remain negative.
         if (n >= 40 && data[0] == 0x45 && data[9] == 6 && !data[34] && !data[35]) paused++;
@@ -243,6 +257,7 @@ JNIEXPORT jint JNICALL Java_io_weave_lab_VpnProbe_step(JNIEnv *env, jclass cls, 
 JNIEXPORT jlongArray JNICALL Java_io_weave_lab_VpnProbe_finish(JNIEnv *env, jclass cls, jlong handle) {
     struct test_device *device = (struct test_device *)(intptr_t)handle;
     weave_tun *t = device->tun;
+    unsigned sacks4 = device->sacks[0], sacks6 = device->sacks[1];
     free(device);
     weave_tun_stats s;
     int rc = weave_lab_tun_stats_v1(t, &s, sizeof(s));
@@ -251,7 +266,8 @@ JNIEXPORT jlongArray JNICALL Java_io_weave_lab_VpnProbe_finish(JNIEnv *env, jcla
     jlong values[] = {(jlong)s.active_tcp, (jlong)s.connecting, (jlong)s.failed, (jlong)s.overloaded,
         (jlong)s.tcp_uploaded, (jlong)s.tcp_downloaded, (jlong)s.udp_sent, (jlong)s.udp_received,
         (jlong)s.udp_dropped, (jlong)s.dns_questions, (jlong)s.invalid, (jlong)s.tcp_retransmits,
-        (jlong)s.received, (jlong)s.emitted, (jlong)s.rejected, (jlong)s.link_control};
+        (jlong)s.received, (jlong)s.emitted, (jlong)s.rejected, (jlong)s.link_control,
+        (jlong)sacks4, (jlong)sacks6};
     const jsize n = sizeof(values) / sizeof(values[0]);
     jlongArray result = (*env)->NewLongArray(env, n);
     if (result) (*env)->SetLongArrayRegion(env, result, 0, n, values);

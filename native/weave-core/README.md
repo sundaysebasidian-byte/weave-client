@@ -11,7 +11,15 @@
 - 命令行默认和实验动态库均限制 128 条并发连接。Rust 与命令行接口可显式调整，Windows 和 macOS 上限 512，其他系统上限 256。握手、系统解析和上游连接使用独立线程，Windows 和 macOS 会保留至多 4 个空闲握手线程，避免短连接反复创建线程。超额连接直接关闭。握手读取和单次阻塞写入有 6 秒超时，系统 DNS 解析时长由操作系统决定。停止等待会话排空有 8 秒上限。
 - [TCP 转发](src/relay.rs)按连接序号轮流接管。Windows 和 macOS 容量不超过 128 时默认用 2 个线程，容量更大时默认用 4 个。其他系统默认用 4 个，所有系统最多使用与容量相同的线程数。线程在套接字可读、可写、有新连接或写入超时后唤醒，空闲时不轮询。Unix 使用本地套接字对通知，macOS 通过 [kqueue](src/kqueue.rs) 注册读写事件，Windows 使用 [I/O 完成端口](src/iocp.rs) 分批接收套接字通知，底层调用封装在 [port.rs](src/port.rs)。每个转发线程接收首条连接后分配 128 KiB 共用缓冲区，Unix 每轮每个方向最多读取一次。Windows 读满后每个方向一次处理至多 4 块，再交还事件队列。
 - 对端接收过慢时，仅保存该方向未写完的一块并暂停继续读取。另一个方向仍能独立传输，连续 6 秒写入无进展则断开。stats 中 tcp_backpressure 记录需要暂存的次数。若每条隧道都双向阻塞，128 条隧道的暂存数据上限为 32 MiB，另有共享缓冲区、操作系统套接字及其他进程开销。
-- 未实现 TUN、VPN 权限接管、加密代理协议、虚拟 DNS、进程识别、完整 Clash YAML、策略组或自动选路。当前不适合替换应用中的 Mihomo。没有测量实际电耗、蜂窝网络切换、长时间待机或真实订阅。
+- 产品仍使用 Mihomo。完整 Clash YAML、控制器、自动选路、加密代理协议、进程规则和产品 VPN 生命周期仍有缺口。未验证真机耗电、蜂窝切换、长待机或真实订阅。
+
+### TUN 数据面
+
+[Tun](src/tun/mod.rs) 接收原始 IPv4 和 IPv6 包。宿主串行调用 input 和 poll，管理设备、地址、路由和套接字保护。容量为 1 到 512，MTU 范围为 1280 到 9000。TCP 支持半关闭、乱序、重传、零窗口探测和协商后的选择确认。仅累计确认能释放待重传数据。UDP 支持分片重组和分片回包。
+
+- 仅在隔离测试机上使用 [桌面适配器](validation/tunnel.py) 和 [Android VpnService 测试应用](validation/vpn)。实验性 Wintun 双环和 macOS 私有多消息调用未通过产品验收。Windows 工作集对队列大小敏感。
+- UDP、TCP 端口 53 进入内核 DNS。虚拟地址映射最多 4096 项，租约 300 秒，回答 TTL 为 60 秒。满池时新名称返回 SERVFAIL。支持 DNS-REAL、DNS-HOST、DNS-POLICY 和 DNS-MODE。
+- 使用 cargo build --release --locked --offline --example weave_lab 构建。在支持非特权网络命名空间和 /dev/net/tun 的 Linux 环境执行 unshare --user --map-root-user --net python3 validation/window.py --loss，可核对双栈双向丢包后的字节内容。
 
 ### Windows 转发
 
@@ -19,7 +27,7 @@
 
 ### DNS 研究范围
 
-[解析器](src/dns/mod.rs)使用指定的一个递归上游，不监听 53 端口，不修改系统 DNS。下例的回环地址必须有测试用 DNS 服务器。不要使用真实订阅。
+[解析器](src/dns/mod.rs)使用显式配置的上游。核心不绑定系统的 53 端口，不修改系统 DNS。下例的回环地址必须有测试用 DNS 服务器。不要使用真实订阅。
 
 ~~~text
 DNS,127.0.0.1:5353,DUAL
@@ -27,12 +35,12 @@ DOMAIN,item.test,DIRECT
 MATCH,REJECT
 ~~~
 
-- DNS 声明写在规则之前，每份配置至多一条。地址只接受 IP 和端口，IPv6 用方括号。A 查询 IPv4，AAAA 查询 IPv6，DUAL 使用同一截止时间并行查询两者，结果按 IPv4 在前排列。TCP 依次尝试地址，UDP 使用首个。只有一个地址族成功而另一族报错时可使用成功结果，本次不缓存。
+- DNS 声明写在规则之前，每份配置至多一条。普通上游使用 IP 和端口，IPv6 用方括号。具名加密 URL 需要 DNS-BOOTSTRAP。A 查询 IPv4，AAAA 查询 IPv6，DUAL 使用同一截止时间并行查询两者，结果按 IPv4 在前排列。TCP 依次尝试地址，UDP 使用首个。只有一个地址族成功而另一族报错时可使用成功结果，本次不缓存。
 - 指定解析器失败时不改用系统 DNS。字面 IP、拒绝请求、交给 HTTP 和 SOCKS5 上游的域名不会触发本地查询。Rust 侧可通过 Policy::resolver 调用 resolve。Core::dns_stats 和命令行 dns 提供计数，未启用时返回 None。
 - 普通明文查询用独立的已连接 UDP 套接字。查询标识来自 Unix 的 /dev/urandom 或 Windows 的 [BCryptGenRandom](https://learn.microsoft.com/en-us/windows/win32/api/bcrypt/nf-bcrypt-bcryptgenrandom)。校验标识、问题、长度、域名指针和地址所属的别名链。UDP 按 [RFC 1035](https://www.rfc-editor.org/rfc/rfc1035#section-4.2) 限制为 512 字节，截断标志触发同一服务器的长度分帧 TCP 请求。每个地址族最多发起 9 次 UDP 查询以跟随别名，每个报文最多追踪 8 次别名跳转。网络操作共用 2 秒预算。
-- TCP 和 UDP 共用当前配置下的 512 项缓存，满时替换最早到期项。过期项按访问或淘汰清理，entries 包含尚未清理的项。相同名称的并发查询共享结果。正向结果取地址和别名中的最短 TTL，最长一小时。不存在或无该类型的回答需要匹配的 SOA 记录才缓存，按 [RFC 2308](https://www.rfc-editor.org/rfc/rfc2308#section-5) 取 SOA TTL 和 MINIMUM 的较小值，再限制到 60 秒以内。零 TTL 和查询错误不缓存。
+- 地址缓存共 512 项，其中最多 256 项优先保留复用过的答案，不延长 TTL。其他支持的记录类型另有 64 项缓存。相同名称的并发查询共享结果。正向结果取地址和别名中的最短 TTL，最长一小时。不存在或无该类型的回答需要匹配的 SOA 记录才缓存，按 [RFC 2308](https://www.rfc-editor.org/rfc/rfc2308#section-5) 取 SOA TTL 和 MINIMUM 的较小值，再限制到 60 秒以内。零 TTL 和查询错误不缓存。
 - 热更新成功会换用新缓存，失败保留原缓存。自研 DNS 查询返回后若检测到策略已更新，尚未拨出的 TCP 请求会中止。UDP 在 TTL 过期后的下一次发送前刷新，IP 不变时保留原套接字。已建立的 TCP 隧道不受影响。
-- 未实现 EDNS、DNSSEC 验证、分域上游、Fake IP 或 TUN 劫持。仅支持研究配置的 ASCII 域名格式，国际化域名需预先编码。解析器不能独立验证上游回答的真实性。
+- 本地支持有限 EDNS 处理，尚无 DNSSEC 验证。仅支持研究配置的 ASCII 域名格式，国际化域名需预先编码。解析器不能独立验证上游回答的真实性。
 - 运行 cargo test --offline --locked --release --test dns -- --show-output 可查看 DNSBENCH。测试用合成数据依次测量 512 个不同域名的本机 UDP 查询，再做 16384 次缓存命中查询，最后加入第 513 个域名检查淘汰。数字包含计时器与结果对象创建开销，未测外网递归延迟。
 
 ### 加密 DNS
@@ -44,11 +52,11 @@ DNS,127.0.0.1:8853,DUAL,DOT,resolver.test
 DNS,127.0.0.1:8443,DUAL,DOH,resolver.test,/dns-query
 ~~~
 
-- [Rust](src/dns/secure.rs) 负责查询、应答、别名、缓存、超时和错误处理。使用 [DoT 长度分帧](https://www.rfc-editor.org/rfc/rfc7858#section-3.3) 或 [DoH POST](https://www.rfc-editor.org/rfc/rfc8484#section-4.1)，DoH 使用 HTTP/1.1、零查询 ID 和 application/dns-message，接受 200 响应及明确长度或 chunked 分帧。拒绝重定向、冲突长度、压缩、分块扩展和尾部字段。响应头和分块元数据共限 16 KiB，单个 DNS 回复至多 65535 字节。
-- DoH 缓存从 DNS TTL 扣除 [Age](https://www.rfc-editor.org/rfc/rfc8484#section-5.1)，识别 no-store、no-cache 和 max-age=0。没有通用 HTTP 缓存。热更新时丢弃旧缓存。每个解析器最多保留 4 条空闲连接。再次取用时淘汰空闲 15 秒以上的连接。每条连接一次只处理一个问题，完整校验响应后才归还。收到 Connection 关闭指示、异常分帧或多余数据会关闭连接。复用时若对端已关闭且未读到任何响应字节，允许重建一次，所有操作与别名跟随共用 2 秒预算。尚未实现 HTTP/2 或 HTTP/3。部分只接受 HTTP/2 的服务无法使用。
+- [Rust](src/dns/secure.rs) 负责查询、应答、别名、缓存、超时和错误处理。使用 [DoT 长度分帧](https://www.rfc-editor.org/rfc/rfc7858#section-3.3) 或 [DoH POST](https://www.rfc-editor.org/rfc/rfc8484#section-4.1)，DoH 使用 HTTP/1.1、零查询 ID 和 application/dns-message，接受 200 响应及明确长度或 chunked 分帧。拒绝重定向、冲突长度和压缩，校验分块扩展和尾部字段。响应头和分块元数据共限 16 KiB，单个 DNS 回复至多 65535 字节。
+- DoH 缓存从 DNS TTL 扣除 [Age](https://www.rfc-editor.org/rfc/rfc8484#section-5.1)，识别 no-store、no-cache 和 max-age=0。没有通用 HTTP 缓存。热更新时丢弃旧缓存。每个解析器最多保留 4 条空闲连接。再次取用时淘汰空闲 15 秒以上的连接。允许合并已排队的同上游问题。DoT 按 ID 和问题匹配，DoH 在确认连接可复用后按响应顺序匹配，校验后才归还。收到 Connection 关闭指示、异常分帧或多余数据会关闭连接。复用时若对端已关闭且未读到任何响应字节，允许重建一次，所有操作与别名跟随共用 2 秒预算。尚未实现 HTTP/2 或 HTTP/3。部分只接受 HTTP/2 的服务无法使用。
 - 由宿主实现 DnsTls 接口并调用 Policy::compile_with_tls，Core::apply_policy 更新已编译策略。C 接口为 [weave_lab_apply_tls_v2](bridge/weave_lab.h)，回调表在调用时复制，函数与其宿主对象须至少保留至 stop 完成。新增 write 回调，单条连接交由不同 Rust 工作线程依次使用，不同连接可能并行。应用须保持库和回调加载到工作线程退出。独立 Rust 命令行没有 TLS 宿主，传统 compile、reload、weave_lab_apply 也不会自动获取宿主。缺少 TLS 接口时加密配置编译失败。指定加密上游失败时不回落明文或系统 DNS。
 - [Windows](bridge/DnsTls.cs) 使用 .NET SslStream，[macOS](bridge/DnsTls.swift) 使用 Network.framework 和 SecTrust，[Android](bridge/DnsTls.java) 由 JNI 连接到 SSLSocket。实验宿主校验服务端证书链和域名。Python 在本地生成短期测试证书，测试根只在探针内生效，测试结束即释放，不修改系统信任库。Linux 的 TLS 夹具由 Python 标准库提供。未测公网服务、企业代理或真实 VPN 环境。Android 的套接字超时限制单次读取，严格的端到端中断仍受平台握手和调度影响。
-- [加密测试](validation/encrypted.py) 通过回环测试端点检验真实 TLS、A 和 AAAA、TCP 和 UDP、缓存、错域名、不受信任的根和无回复。Android 通过 adb reverse 访问本机夹具，证书域名和报文校验不变。验证通过需要宿主和服务器两端的请求数完全一致。只有测试进程可调用 weave_lab_probe_tls_v2，它会做断言、切换策略和停止实例。
+- [加密测试](validation/encrypted.py) 通过回环测试端点检验真实 TLS、A 和 AAAA、TCP 和 UDP、缓存、错域名、不受信任的根和无回复。Android 通过 adb reverse 和模拟器宿主地址分别访问本机夹具，证书域名和报文校验不变。验证通过需要宿主和服务器两端的请求数完全一致。只有测试进程可调用 weave_lab_probe_tls_v2，它会做断言、切换策略和停止实例。
 
 ### UDP 研究范围
 
@@ -80,14 +88,28 @@ cargo run --release --offline --locked -- validation/loopback.rules
 ~~~text
 SOCKS5,local,127.0.0.1:1080
 HTTP,fixture,127.0.0.1:8080
+SELECT,出口,local,fixture,REJECT
 AND,((NETWORK,UDP),(DST-PORT,443)),REJECT
 NETWORK,UDP,local
-DOMAIN,one.invalid,local
+DOMAIN,one.invalid,出口
 DOMAIN-SUFFIX,lab.invalid,fixture
 DOMAIN-KEYWORD,blocked,REJECT
 DST-PORT,3478-3479/19302-19309,REJECT
 IP-CIDR,127.0.0.0/8,DIRECT,no-resolve
 IP-CIDR6,::1/128,DIRECT,no-resolve
+MATCH,REJECT
+~~~
+
+SELECT 默认首个成员，支持前向引用和嵌套，拒绝循环。Core::select 和 Tun::select 会撤销旧 UDP 路径，保留已建立的 TCP、正在解析的请求、缓存和 TLS 连接。规则重载会重置选择。网络和信任配置不变时，reload_rules 保留相同端点的 TLS 连接，清空答案。网络或信任变化时应使用新策略调用 apply_policy。
+
+DNS-BOOTSTRAP 只负责解析加密服务名。TCP 建连失败时可在原预算内尝试一个不同地址。证书失败、发送后出错和异常响应不会触发切换。下例需提供 TLS 回调和本地测试服务。
+
+~~~text
+DNS-BOOTSTRAP,127.0.0.1:8853,A,DOT,resolver.test
+DNS,https://resolver.test:8443/dns-query,DUAL
+DNS-POLICY,+.dot.test,tls://resolver.test:8853,A
+DNS-REAL,+.real.test
+DNS-HOST,fixture.test,127.0.0.1
 MATCH,REJECT
 ~~~
 
@@ -133,6 +155,8 @@ python3 validation/compare.py
 
 ### 三端分段稳定性测试
 
-[独立测试](../../.github/workflows/weave-core-endurance.yml)仅在研究分支显式指定 [trial] 或 [endurance] 时运行。前者每端预检 60 秒，后者在各端串行执行 5 段，每段 17280 秒，目标为每端累计 24 小时。由于[托管作业时限](https://docs.github.com/en/actions/reference/limits)，各段使用新机器和新进程，不能验证单进程跨 24 小时的资源增长。Android 使用 API 35 x86_64 模拟器，另行编译 ARM64。
+[独立测试](../../.github/workflows/weave-core-endurance.yml)在研究分支通过 [trial] 或 [endurance] 触发混合代理长测。前者每端预检 60 秒，后者在各端串行执行 5 段，每段 17280 秒，目标为每端累计 24 小时。由于[托管作业时限](https://docs.github.com/en/actions/reference/limits)，各段使用新机器和新进程，不能验证单进程跨 24 小时的资源增长。Android 使用 API 35 x86_64 模拟器，另行编译 ARM64。
 
 每段在同一机器上同时运行两份实例。第一份持续核对 120 条 TCP、4 个 UDP 关联、短连接、普通 DNS 和热更新，并每分钟记录该进程内存。第二份对接宿主 TLS，分别验证两种协议的证书和超时，再每秒解析两个新域名并验证缓存，按 30 轮切换协议。两份工作负载的重叠时间只计一次。仅计入同时出现 SOAK_OK、TLS_FIXTURE 和 ENDURANCE_OK 且作业通过的完整段。独立进程的内存采样不含宿主 TLS 或模拟器开销。
+
+[device-trial] 和 [device-day] 分别运行真实适配器的预检和分段长测。仅计入通过并含 DEVICE_LOAD_OK 的完整段，核对服务端查询量、耗时和采样。不同负载、版本和并行作业独立计时。早期版本结果不能证明当前提交的稳定性。

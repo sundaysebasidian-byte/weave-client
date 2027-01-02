@@ -14,6 +14,7 @@ import tunnel
 
 BLOCK = bytes(range(251)) * 4096
 BURST = BLOCK[:13_000]
+UPLOAD = BLOCK[:65536]
 
 
 class Sender(socketserver.BaseRequestHandler):
@@ -25,6 +26,8 @@ class Sender(socketserver.BaseRequestHandler):
             s.sendall(BLOCK)
         elif mode == b"L":
             s.sendall(BURST)
+        elif mode == b"U":
+            assert tunnel.exact(s, len(UPLOAD)) == UPLOAD
         assert tunnel.exact(s, 1) == b"D"
         s.sendall(b"done")
 
@@ -138,6 +141,64 @@ def loss(adapter, engine, port):
     assert max(fixed[4] + fixed[6]) < 900, "waited for the one-second retransmit timer"
 
 
+def upload_loss(adapter, engine, port):
+    read, write, fd = adapter
+    dropped = {4: {}, 6: {}}
+    recovered = {4: [], 6: []}
+    packets = {4: 0, 6: 0}
+    sacks = {4: 0, 6: 0}
+    permitted = set()
+
+    def watch():
+        data = read()
+        if not data:
+            return data
+        v = data[0] >> 4
+        proto, start = (data[9], (data[0] & 15)*4) if v == 4 else (data[6], 40)
+        if proto != 6 or int.from_bytes(data[start+2:start+4], "big") != port:
+            return data
+        length = len(data) - start - (data[start+12] >> 4)*4
+        if not length:
+            return data
+        seq = int.from_bytes(data[start+4:start+8], "big")
+        now = time.perf_counter()
+        # The client's retransmissions may have different packet boundaries.
+        found = [n for n in dropped[v] if (n - seq) % (1 << 32) < length]
+        for n in found:
+            recovered[v].append((now - dropped[v].pop(n))*1000)
+        if not found:
+            packets[v] += 1
+            if packets[v] in (6, 10, 14):
+                dropped[v][seq] = now
+                return None
+        return data
+
+    def send(data):
+        v = data[0] >> 4
+        proto, start = (data[9], 20) if v == 4 else (data[6], 40)
+        if proto == 6 and int.from_bytes(data[start:start+2], "big") == port:
+            options = data[start+20:start+(data[start+12] >> 4)*4]
+            if data[start+13] & 2 and options.endswith(b"\4\2\1\1"):
+                permitted.add(v)
+            if options.startswith(b"\1\1\5"):
+                sacks[v] += 1
+        return write(data)
+
+    with tunnel.pump(engine, (watch, send, fd)):
+        for family, dns in [(socket.AF_INET, tunnel.APP_V4), (socket.AF_INET6, tunnel.APP_V6)]:
+            endpoint = (address(family, dns), port)
+            with socket.create_connection(endpoint, timeout=12) as client:
+                client.sendall(b"U" + UPLOAD + b"D")
+                client.shutdown(socket.SHUT_WR)
+                assert tunnel.exact(client, 4) == b"done" and client.recv(1) == b""
+            v = 4 if family == socket.AF_INET else 6
+            print(f"TUN_UPLOAD_LOSS ip={v} verified={len(UPLOAD)} negotiated={int(v in permitted)} "
+                  f"sacks={sacks[v]} recovered_ms={[round(t, 2) for t in recovered[v]]}", flush=True)
+            assert not dropped[v] and len(recovered[v]) == 3
+            assert v in permitted and sacks[v] > 0
+        time.sleep(0.2)
+
+
 def main(seconds=70):
     system = platform.system()
     if system != "Linux" and os.environ.get("GITHUB_ACTIONS") != "true":
@@ -152,11 +213,12 @@ def main(seconds=70):
         assert engine.addresses() == 0
         if seconds == 0:
             loss(adapter, engine, server.server_address[1])
+            upload_loss(adapter, engine, server.server_address[1])
             stats = engine.stats()
             print("TUN_LOSS_STATS", stats.values(), flush=True)
             assert stats.failed == stats.overloaded == stats.active_tcp == stats.invalid == 0
-            assert stats.tcp_downloaded == 2*(len(BURST) + 4)
-            assert stats.tcp_uploaded == 4
+            assert stats.tcp_downloaded == 2*(len(BURST) + 8)
+            assert stats.tcp_uploaded == 2*(len(UPLOAD) + 4)
             return
         check(adapter, engine, server.server_address[1], seconds)
         stats = engine.stats()

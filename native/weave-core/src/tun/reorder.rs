@@ -13,6 +13,7 @@ struct Piece {
 pub(super) struct Ahead {
     pieces: VecDeque<Piece>,
     fin: Option<u32>,
+    pub report: super::sack::Report,
 }
 
 impl Ahead {
@@ -59,6 +60,25 @@ impl Ahead {
         }
     }
 
+    pub fn report_held(&mut self, next: u32, trigger: Option<u32>) {
+        let limit = self.until_fin(next);
+        let mut pieces = self.pieces.iter().peekable();
+        let contiguous = std::iter::from_fn(|| {
+            let piece = pieces.next()?;
+            let left = piece.seq;
+            let mut end = left.wrapping_sub(next) as usize;
+            if end >= limit {
+                return None;
+            }
+            end += piece.bytes.len();
+            while let Some(part) = pieces.next_if(|p| p.seq.wrapping_sub(next) as usize == end) {
+                end += part.bytes.len();
+            }
+            Some((left, next.wrapping_add(end.min(limit) as u32)))
+        });
+        self.report.update(trigger, contiguous);
+    }
+
     pub fn drain(&mut self, next: &mut u32, upload: &mut VecDeque<u8>) {
         while let Some(piece) = self.pieces.front() {
             let skip = next.wrapping_sub(piece.seq) as usize;
@@ -91,6 +111,7 @@ mod tests {
             flags: ACK,
             window: 1,
             mss: None,
+            sack: Default::default(),
             data,
         }
     }

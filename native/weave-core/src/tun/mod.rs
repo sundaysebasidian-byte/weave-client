@@ -6,6 +6,7 @@ mod fragment;
 mod names;
 mod packet;
 mod reorder;
+mod sack;
 mod tcp;
 
 use crate::{
@@ -697,7 +698,15 @@ impl Engine {
             out.stats.overloaded += 1;
             out.reset(key, seg);
         } else {
-            let syn = Segment { data: &[], ..seg };
+            let syn = Segment {
+                data: &[],
+                sack: if seg.sack == packet::Sack::Permitted {
+                    packet::Sack::Permitted
+                } else {
+                    packet::Sack::Off
+                },
+                ..seg
+            };
             if !self.open(id, First::Tcp(syn), now, out) {
                 out.reset(key, seg);
             }

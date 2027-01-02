@@ -51,6 +51,7 @@ fn hello() -> Segment<'static> {
         flags: SYN,
         window: 4096,
         mss: Some(1200),
+        sack: Default::default(),
         data: &[],
     }
 }
@@ -117,6 +118,7 @@ fn dns_tcp_partial_duplicate_and_zero_window_with_sequence_wrap() {
         flags: PSH | ACK,
         window: 0,
         mss: None,
+        sack: Default::default(),
         data: &Q[..7],
     };
     let first = send(&mut tun, key, data);
@@ -191,6 +193,7 @@ fn a_lost_final_ack_does_not_occupy_a_live_socket_slot() {
             flags: FIN | ACK,
             window: 4096,
             mss: None,
+            sack: Default::default(),
             data: &[],
         };
         assert_eq!(segment(&send(&mut tun, key, fin)[0]).flags, ACK);
@@ -362,6 +365,7 @@ fn retransmit_a_gap_once_after_three_duplicate_acknowledgements() {
         flags: ACK,
         window: 4096,
         mss: None,
+        sack: Default::default(),
         data: Q,
     };
     let data = send(&mut tun, key, ack);
@@ -411,6 +415,7 @@ fn partial_acks_repair_several_gaps_without_a_timer_or_duplicate_repair() {
         flags: ACK,
         window: 4096,
         mss: None,
+        sack: Default::default(),
         data: Q,
     };
     let data = send(&mut tun, key, ack);
@@ -448,6 +453,7 @@ fn repeated_fin_carries_fresh_ack_after_half_close() {
         flags: ACK | FIN | PSH,
         window: 65535,
         mss: None,
+        sack: Default::default(),
         data: Q,
     };
     let response = send(&mut tun, key, request);
@@ -581,6 +587,7 @@ fn real_dns_over_tcp_preserves_order_when_a_query_and_fin_arrive_together() {
         flags: ACK | FIN,
         window: 65000,
         mss: None,
+        sack: Default::default(),
         data: &pipelined,
     };
     let first = send(&mut tun, key, request);
@@ -633,6 +640,7 @@ fn oversized_real_dns_rrset_is_truncated_only_for_udp() {
         flags: ACK,
         window: 65000,
         mss: None,
+        sack: Default::default(),
         data: &tcp,
     };
     let response = send(&mut tun, key, request);
@@ -666,6 +674,7 @@ fn release_buffers(trim: bool) {
             flags: ACK,
             window: 65535,
             mss: None,
+            sack: Default::default(),
             data: &[],
         };
         for _ in 0..5 {
@@ -774,6 +783,7 @@ fn bulk_segments_share_acks_and_flush_on_poll_or_push() {
         flags: ACK,
         window: 65535,
         mss: None,
+        sack: Default::default(),
         data: &[1; 1460],
     };
     assert!(send(&mut tun, key, bulk).is_empty());
@@ -824,6 +834,7 @@ fn reordered_tcp_keeps_the_gap_across_wrap_and_delivers_fin_once() {
         flags: ACK,
         window: u16::MAX,
         mss: None,
+        sack: Default::default(),
         data: &[],
     };
     assert!(send(&mut tun, key, base).is_empty());
@@ -886,6 +897,7 @@ fn tcp_dns_reordered_tail_waits_for_the_missing_length_and_body() {
         flags: ACK,
         window: u16::MAX,
         mss: None,
+        sack: Default::default(),
         data: &[],
     };
     send(&mut tun, key, base);
@@ -938,6 +950,7 @@ fn check_receive_credit(count: usize) {
         flags: ACK | PSH,
         window: 65535,
         mss: None,
+        sack: Default::default(),
         data: &[9; 1460],
     };
     let reply = send(&mut tun, key, data);
@@ -1161,6 +1174,7 @@ fn queued_sessions_preserve_socket_identity_across_resets_and_reuse() {
                 flags: ACK,
                 window: 65535,
                 mss: None,
+                sack: Default::default(),
                 data: &[],
             };
             assert!(send(&mut tun, key, ack).is_empty());
@@ -1276,6 +1290,7 @@ fn repeated_dns_misses_share_one_worker_across_udp_and_tcp() {
             ack: start.seq.wrapping_add(1),
             flags: ACK,
             mss: None,
+            sack: Default::default(),
             window: u16::MAX,
             data: &data,
         },
@@ -1821,6 +1836,7 @@ fn text_alias_can_span_two_questions_and_udp_truncation_is_not_cached() {
             flags: ACK,
             window: 65000,
             mss: None,
+            sack: Default::default(),
             data: &framed,
         },
     );
@@ -1855,4 +1871,224 @@ fn a_full_wakeup_pipe_is_already_ready_and_allows_a_new_wakeup_after_drain() {
     waker.wake().unwrap();
     tun.poll(WAIT, |_| panic!()).unwrap();
     assert!(start.elapsed() < WAIT);
+}
+
+#[test]
+fn negotiated_sack_reports_only_held_data_across_wrap_and_joins_ranges() {
+    use packet::Sack;
+    for offered in [Sack::Permitted, Sack::Off] {
+        let mut tun = Tun::new(Policy::compile("MATCH,REJECT").unwrap(), 1500, 1).unwrap();
+        let key = from_client("198.18.0.2:53".parse().unwrap());
+        let opening = send(
+            &mut tun,
+            key,
+            Segment {
+                sack: offered,
+                ..hello()
+            },
+        );
+        let ready = segment(&opening[0]);
+        assert_eq!(ready.sack, offered);
+        let base = Segment {
+            seq: ready.ack,
+            ack: ready.seq.wrapping_add(1),
+            flags: ACK,
+            window: 4096,
+            mss: None,
+            sack: Sack::Off,
+            data: &[],
+        };
+        assert!(send(&mut tun, key, base).is_empty());
+        for (offset, width, expected) in [
+            (10, 2, &[(10, 12)][..]),
+            (3, 2, &[(3, 5), (10, 12)][..]),
+            (16, 2, &[(16, 18), (3, 5), (10, 12)][..]),
+            (7, 2, &[(7, 9), (16, 18), (3, 5), (10, 12)][..]),
+            (19, 2, &[(19, 21), (7, 9), (16, 18), (3, 5)][..]),
+            (5, 2, &[(3, 9), (19, 21), (16, 18), (10, 12)][..]),
+            (9, 1, &[(3, 12), (19, 21), (16, 18)][..]),
+            (18, 1, &[(16, 21), (3, 12)][..]),
+        ] {
+            let replies = send(
+                &mut tun,
+                key,
+                Segment {
+                    seq: base.seq.wrapping_add(offset),
+                    data: &Q[offset as usize..offset as usize + width],
+                    ..base
+                },
+            );
+            assert_eq!(replies.len(), 1);
+            let reply = segment(&replies[0]);
+            assert_eq!(reply.ack, base.seq);
+            let reference: Vec<_> = expected
+                .iter()
+                .flat_map(|&(l, r)| [l, r])
+                .flat_map(|edge| base.seq.wrapping_add(edge).to_be_bytes())
+                .collect();
+            assert_eq!(
+                reply.sack,
+                if offered == Sack::Permitted {
+                    Sack::Blocks(&reference)
+                } else {
+                    Sack::Off
+                }
+            );
+        }
+        let result = send(&mut tun, key, Segment { data: Q, ..base });
+        let ack = segment(&result[0]);
+        assert_eq!(ack.ack, base.seq.wrapping_add(Q.len() as u32));
+        assert_eq!(ack.sack, Sack::Off);
+        assert!(ack.data.len() > Q.len());
+        assert_eq!(tun.stats().tcp_uploaded, Q.len() as u64);
+    }
+}
+
+#[test]
+fn selective_ack_recovers_the_unreported_prefix_without_releasing_the_queue() {
+    use packet::Sack;
+    let mut tun = Tun::new(Policy::compile("MATCH,REJECT").unwrap(), 1500, 1).unwrap();
+    let key = from_client("198.18.0.2:53".parse().unwrap());
+    let opening = send(
+        &mut tun,
+        key,
+        Segment {
+            sack: Sack::Permitted,
+            mss: Some(8),
+            ..hello()
+        },
+    );
+    let ready = segment(&opening[0]);
+    let mut base = Segment {
+        seq: ready.ack,
+        ack: ready.seq.wrapping_add(1),
+        flags: ACK,
+        window: 4096,
+        mss: None,
+        sack: Sack::Off,
+        data: Q,
+    };
+    let sent = send(&mut tun, key, base);
+    let original: Vec<u8> = sent
+        .iter()
+        .flat_map(|f| segment(f).data.iter().copied())
+        .collect();
+    assert_eq!(original.len(), 45);
+    base.seq = base.seq.wrapping_add(Q.len() as u32);
+    base.data = &[];
+    let untrusted = [
+        base.ack.wrapping_add(5).to_be_bytes(),
+        base.ack.wrapping_add(46).to_be_bytes(),
+    ]
+    .concat();
+    assert!(send(
+        &mut tun,
+        key,
+        Segment {
+            sack: Sack::Blocks(&untrusted),
+            ..base
+        }
+    )
+    .is_empty());
+    let block = [
+        base.ack.wrapping_add(5).to_be_bytes(),
+        base.ack.wrapping_add(25).to_be_bytes(),
+    ]
+    .concat();
+    let recovery = send(
+        &mut tun,
+        key,
+        Segment {
+            sack: Sack::Blocks(&block),
+            window: 4076,
+            ..base
+        },
+    );
+    assert_eq!(recovery.len(), 1);
+    let repair = segment(&recovery[0]);
+    assert_eq!(repair.seq, base.ack);
+    assert_eq!(repair.data, &original[..5]);
+    assert_eq!(tun.stats().tcp_retransmits, 1);
+    for _ in 0..3 {
+        assert!(send(
+            &mut tun,
+            key,
+            Segment {
+                sack: Sack::Blocks(&block),
+                window: 4076,
+                ..base
+            }
+        )
+        .is_empty());
+    }
+    let rest = send(
+        &mut tun,
+        key,
+        Segment {
+            ack: base.ack.wrapping_add(25),
+            ..base
+        },
+    );
+    assert_eq!(segment(&rest[0]).data, &original[25..33]);
+    assert!(send(
+        &mut tun,
+        key,
+        Segment {
+            ack: base.ack.wrapping_add(45),
+            ..base
+        }
+    )
+    .is_empty());
+    tun.trim_memory();
+    assert_eq!(tun.tcp_buffer_bytes(), 0);
+}
+
+#[test]
+fn sack_and_cumulative_progress_together() {
+    use packet::Sack;
+    let mut tun = Tun::new(Policy::compile("MATCH,REJECT").unwrap(), 1500, 1).unwrap();
+    let key = from_client("198.18.0.2:53".parse().unwrap());
+    let opening = send(
+        &mut tun,
+        key,
+        Segment {
+            sack: Sack::Permitted,
+            mss: Some(8),
+            ..hello()
+        },
+    );
+    let ready = segment(&opening[0]);
+    let mut base = Segment {
+        seq: ready.ack,
+        ack: ready.seq.wrapping_add(1),
+        flags: ACK,
+        window: 4096,
+        mss: None,
+        sack: Sack::Off,
+        data: Q,
+    };
+    let sent = send(&mut tun, key, base);
+    let original: Vec<u8> = sent
+        .iter()
+        .flat_map(|f| segment(f).data.iter().copied())
+        .collect();
+    assert_eq!(original.len(), 45);
+    base.seq = base.seq.wrapping_add(Q.len() as u32);
+    base.data = &[];
+    let block = [
+        base.ack.wrapping_add(16).to_be_bytes(),
+        base.ack.wrapping_add(45).to_be_bytes(),
+    ]
+    .concat();
+    let repair = send(
+        &mut tun,
+        key,
+        Segment {
+            ack: base.ack.wrapping_add(8),
+            sack: Sack::Blocks(&block),
+            ..base
+        },
+    );
+    assert_eq!(repair.len(), 1);
+    assert_eq!(segment(&repair[0]).data, &original[8..16]);
 }

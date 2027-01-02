@@ -23,6 +23,24 @@ pub(super) enum Transport<'a> {
     Tcp(Segment<'a>),
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Sack<'a> {
+    #[default]
+    Off,
+    Permitted,
+    Blocks(&'a [u8]),
+}
+
+impl Sack<'_> {
+    pub fn len(self) -> usize {
+        match self {
+            Self::Off => 0,
+            Self::Permitted => 4,
+            Self::Blocks(blocks) => 4 + blocks.len(),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Segment<'a> {
     pub seq: u32,
@@ -30,6 +48,7 @@ pub(super) struct Segment<'a> {
     pub flags: u8,
     pub window: u16,
     pub mss: Option<u16>,
+    pub sack: Sack<'a>,
     pub data: &'a [u8],
 }
 
@@ -69,7 +88,8 @@ fn pseudo(ip: &[u8], proto: u8, size: usize) -> u32 {
     sum(addresses) + u32::from(proto) + size as u32
 }
 
-fn options(mut data: &[u8]) -> Option<Option<u16>> {
+fn options(mut data: &[u8], flags: u8) -> Option<(Option<u16>, Sack<'_>)> {
+    let mut sack = Sack::Off;
     let mut mss = None;
     while let Some(&kind) = data.first() {
         match kind {
@@ -85,12 +105,22 @@ fn options(mut data: &[u8]) -> Option<Option<u16>> {
                         return None;
                     }
                     mss = Some(word(data, 2));
+                } else if kind == 4 && flags & SYN != 0 {
+                    if n != 2 || sack != Sack::Off {
+                        return None;
+                    }
+                    sack = Sack::Permitted;
+                } else if kind == 5 && flags & (SYN | ACK) == ACK {
+                    if !(10..=34).contains(&n) || (n - 2) % 8 != 0 || sack != Sack::Off {
+                        return None;
+                    }
+                    sack = Sack::Blocks(&data[2..n]);
                 }
                 data = &data[n..];
             }
         }
     }
-    Some(mss)
+    Some((mss, sack))
 }
 
 pub(super) fn unicast(ip: IpAddr) -> bool {
@@ -281,7 +311,7 @@ pub(super) fn parse(ip: &[u8]) -> Option<(Flow, Transport<'_>)> {
             {
                 return None;
             }
-            let mss = options(data.get(20..h)?)?;
+            let (mss, sack) = options(data.get(20..h)?, flags)?;
             Some((
                 flow,
                 Transport::Tcp(Segment {
@@ -290,6 +320,7 @@ pub(super) fn parse(ip: &[u8]) -> Option<(Flow, Transport<'_>)> {
                     flags,
                     window: word(data, 14),
                     mss,
+                    sack,
                     data: &data[h..],
                 }),
             ))
@@ -462,7 +493,7 @@ impl Flow {
     }
 
     pub fn tcp_parts(self, out: &mut Vec<u8>, seg: Segment<'_>, tail: &[u8]) {
-        let header = if seg.mss.is_some() { 24 } else { 20 };
+        let header = 20 + 4 * usize::from(seg.mss.is_some()) + seg.sack.len();
         let n = header + seg.data.len() + tail.len();
         self.header(out, 6, n);
         out.extend(seg.seq.to_be_bytes());
@@ -473,6 +504,14 @@ impl Flow {
         if let Some(mss) = seg.mss {
             out.extend([2, 4]);
             out.extend(mss.to_be_bytes());
+        }
+        match seg.sack {
+            Sack::Off => (),
+            Sack::Permitted => out.extend([4, 2, 1, 1]),
+            Sack::Blocks(blocks) => {
+                out.extend([1, 1, 5, 2 + blocks.len() as u8]);
+                out.extend_from_slice(blocks);
+            }
         }
         out.extend_from_slice(seg.data);
         if !tail.is_empty() {
@@ -500,6 +539,7 @@ impl Flow {
                 flags,
                 window: 0,
                 mss: None,
+                sack: Default::default(),
                 data: &[],
             },
         );
@@ -670,4 +710,24 @@ mod tests {
         v6[54..56].fill(0);
         assert!(parse(&v6).is_none());
     }
+}
+
+#[test]
+fn sack_options_are_aligned_and_checked_on_the_wire() {
+    assert_eq!(options(&[1, 1, 4, 2], SYN), Some((None, Sack::Permitted)));
+    assert!(options(&[4, 3, 0, 0], SYN).is_none());
+    assert!(options(&[4, 2, 4, 2], SYN).is_none());
+    for len in 2..=39 {
+        let mut data = [0; 40];
+        data[0] = 5;
+        data[1] = len;
+        assert_eq!(
+            options(&data, ACK).is_some(),
+            matches!(len, 10 | 18 | 26 | 34)
+        );
+    }
+    let mut two = [0; 20];
+    two[..2].copy_from_slice(&[5, 10]);
+    two[10..12].copy_from_slice(&[5, 10]);
+    assert!(options(&two, ACK).is_none());
 }
