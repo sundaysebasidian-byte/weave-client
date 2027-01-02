@@ -232,7 +232,7 @@ pub fn run(
     let fd = device.as_fd();
     let shallow: usize = std::env::var("WEAVE_UTUN_SHALLOW")
         .map(|v| v.parse().unwrap())
-        .unwrap_or(0);
+        .unwrap_or(32);
     let mut input = Batch::new(mtu, count);
     let mut output = Batch::new(mtu, count);
     #[cfg(feature = "device-test")]

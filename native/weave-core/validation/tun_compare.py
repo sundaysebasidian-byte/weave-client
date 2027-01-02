@@ -140,6 +140,8 @@ def measure(engine, tag, version, scale=False):
 
 
 def run_engine(directory, reference, weave, port, mode, index, queue=None, batch=None, shallow=None, scale_only=False):
+    if reference is not None and batch and SYSTEM == "Darwin":
+        shallow = 32
     label = "weave" if mode == "weave" else f"mihomo-{mode}"
     tag = f"round={index} engine={label}"
     if queue:
