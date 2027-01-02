@@ -36,6 +36,7 @@ jobs:
         run: |
           python3 -I -B tools/test-android-ci-scope.py
           python3 -I -B tools/test-android-main-reuse.py
+          python3 -I -B tools/test-android-release-source-equivalence.py
       - name: Prove immutable Android change scope
         id: scope
         run: python3 -I -B tools/android-ci-scope.py --receipt "$RUNNER_TEMP/actual-android-change-scope.json"
@@ -46,6 +47,11 @@ jobs:
           path: ${{ runner.temp }}/actual-android-change-scope.json
           if-no-files-found: error
           retention-days: 3
+      - name: Preflight exact owned release candidate source tree
+        if: ${{ github.event_name == 'pull_request' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'ux/android-daily-') && steps.scope.outputs.mode == 'full' }}
+        env:
+          EXACT_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: python3 -I -B tools/arm-managed-controller/checkout-provenance.py --head "$EXACT_PR_HEAD"
 
   # A normal daily PR already proved the complete exact managed ARM source. After
   # merge, read back that actual same-tree result instead of running build/device again.
@@ -223,6 +229,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: ${{ (github.event_name == 'pull_request' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'ux/android-daily-')) && '2' || '1' }}
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           distribution: temurin
