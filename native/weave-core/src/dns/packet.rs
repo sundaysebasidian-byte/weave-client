@@ -176,6 +176,12 @@ pub(super) fn decode(msg: &[u8], id: [u8; 2], name: &str, kind: u16) -> io::Resu
         let size = r.word()? as usize;
         let mut body = Cursor { msg, pos: r.pos };
         let raw = r.take(size)?;
+        // Upstream questions in this resolver never advertise EDNS. RFC 6891
+        // forbids an OPT response to an unextended question. Do not silently
+        // ignore its extended status bits as an unrelated record.
+        if ty == 41 {
+            return Err(invalid());
+        }
         if class != IN {
             continue;
         }
@@ -363,6 +369,33 @@ pub(crate) fn local_question(msg: &[u8]) -> Option<Question<'_>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unextended_upstream_reply_does_not_admit_unsolicited_opt() {
+        let id = [13, 37];
+        let mut ordinary = question(id, "fixture.test", A);
+        ordinary[2] = 0x81;
+        assert!(matches!(
+            decode(&ordinary, id, "fixture.test", A),
+            Ok(Reply::Negative(0, false))
+        ));
+        // Synthetic in-memory response, with no upstream EDNS negotiation.
+        // The OPT status must never be interpreted as ordinary answer data.
+        for status in [0, 1] {
+            let mut unexpected = ordinary.clone();
+            unexpected[11] = 1;
+            unexpected.extend([0, 0, 41, 4, 208, status, 0, 0, 0, 0, 0]);
+            assert!(decode(&unexpected, id, "fixture.test", A).is_err());
+        }
+        // The separate local adapter still accepts negotiated EDNS queries.
+        let mut local = question(id, "fixture.test", A);
+        local[11] = 1;
+        local.extend([0, 0, 41, 4, 208, 0, 0, 0, 0, 0, 0]);
+        assert!(matches!(
+            local_question(&local),
+            Some(q) if q.opt == Some(0) && q.udp_limit == 1232
+        ));
+    }
 
     #[test]
     fn compressed_single_address_still_requires_the_exact_question_and_end() {

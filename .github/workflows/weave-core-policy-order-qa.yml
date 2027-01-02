@@ -11,6 +11,9 @@ on:
       - 'native/weave-core/src/host_frame.rs'
       - 'native/weave-core/src/wire.rs'
       - 'native/weave-core/src/listener.rs'
+      - 'native/weave-core/src/dns/**'
+      - 'native/weave-core/tests/dns.rs'
+      - 'native/weave-core/tests/encrypted.rs'
       - 'native/weave-core/tests/udp.rs'
       - 'native/weave-core/tests/transport.rs'
       - 'native/weave-core/tests/host_frame.rs'
@@ -43,9 +46,9 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: native/weave-core
         run: cargo clippy --offline --locked --all-targets -- -D warnings
-      - name: Assigned SOCKS reply and existing local transport regressions
+      - name: Unextended DNS reply and owned resolver regressions
         if: ${{ !cancelled() }}
         working-directory: native/weave-core
         run: |
-          cargo test --release --offline --locked --lib wire::socks_reply_tests
-          cargo test --release --offline --locked --test transport --test udp
+          cargo test --release --offline --locked --lib dns::packet::tests
+          cargo test --release --offline --locked --test dns --test encrypted
