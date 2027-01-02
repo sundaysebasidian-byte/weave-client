@@ -1,0 +1,49 @@
+name: Windows signed 0.5.18 old-client OTA acceptance
+on:
+  push:
+    branches: ['qa/windows-018-signed-ota-prepare-20270102']
+    paths: ['.github/workflows/windows-018-signed-ota-qa.yml', 'windows/tests/Test-SignedWindowsOta.ps1']
+permissions:
+  contents: read
+concurrency:
+  group: windows-018-signed-ota-qa
+  cancel-in-progress: false
+jobs:
+  signed-old-client:
+    if: github.repository == 'sundaysebasidian-byte/weave-client' && github.actor == github.repository_owner && github.ref == 'refs/heads/qa/windows-018-signed-ota-prepare-20270102'
+    runs-on: windows-2022
+    timeout-minutes: 30
+    env:
+      WEAVE_ISOLATED_SIGNED_OTA_TEST: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Validate exact PowerShell source before any fixture mutation
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          $null = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'windows/tests/Test-SignedWindowsOta.ps1').Path,[ref]$tokens,[ref]$errors)
+          if ($errors.Count -ne 0) { $errors | Format-List; throw 'Invalid OTA source' }
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Actual old signed app through public update feed
+        shell: pwsh
+        run: |
+          ./windows/tests/Test-SignedWindowsOta.ps1 `
+            -PriorVersion '0.5.17' -PriorBytes 119538808 `
+            -PriorSha 'a002cc41692304fe876733643905c6e64156234aa2df865544a9d81b0bbe4faf' `
+            -PriorSigner '665FADFFF09C5CAD937F63CCFB3079B5F63D2A41' `
+            -CurrentVersion '0.5.18' -CurrentBytes 119517960 `
+            -CurrentSha '977084cb51eb2d934437a59fed49e85ebae3d4de7b25fd25f926341e43e52788' `
+            -CurrentSigner '665FADFFF09C5CAD937F63CCFB3079B5F63D2A41' `
+            -FeedSha '591c052c6aef617f73e4524767f1f5beb8d52312212bde57fde6a9315b420680'
+      - name: Preserve isolated OTA receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Windows-018-signed-OTA-receipt
+          path: windows/artifacts/signed-ota/
+          if-no-files-found: warn
