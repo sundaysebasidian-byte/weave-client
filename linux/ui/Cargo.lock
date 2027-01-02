@@ -724,7 +724,6 @@ version = "0.1.0"
 dependencies = [
  "nix",
  "sha2",
- "weave-linux-custody-check",
  "weave-linux-foundation",
 ]
 

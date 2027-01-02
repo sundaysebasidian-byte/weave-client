@@ -96,8 +96,9 @@ install -m 755 "$backup" "$path.r20-replacement"
 mv -T -- "$path.r20-replacement" "$path"
 test "$(stat -c '%d:%i' "$path")" != "$before"
 check_package ci2
-(umask 077; printf 'continue\n' >"$work/installed-handle-continue")
-chown 10001:10001 "$work/installed-handle-continue"
+(umask 077; printf 'continue\n' >"$work/installed-handle-continue.tmp")
+chown 10001:10001 "$work/installed-handle-continue.tmp"
+mv -T "$work/installed-handle-continue.tmp" "$work/installed-handle-continue"
 if ! wait "$validator"; then cat "$work/changed.log"; exit 1; fi
 validator=''
 cat "$work/changed.log"
