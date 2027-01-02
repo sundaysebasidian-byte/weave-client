@@ -110,8 +110,8 @@ mod tls {
     use std::sync::{mpsc, Arc};
 
     fn configs(mode: &str) -> QaResult<(Arc<ClientConfig>, Arc<ServerConfig>)> {
-        let directory = std::env::var_os("WEAVE_RUSTLS_QA_DIRECTORY")
-            .ok_or("missing synthetic fixtures")?;
+        let directory =
+            std::env::var_os("WEAVE_RUSTLS_QA_DIRECTORY").ok_or("missing synthetic fixtures")?;
         let directory = Path::new(&directory);
         let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let mut roots = RootCertStore::empty();
@@ -259,7 +259,9 @@ mod tls {
             .read(&mut [0u8])
             .expect_err("canceled read returned data or orderly EOF");
         let elapsed = began.elapsed();
-        canceler.join().map_err(|_| "owned cancellation thread panic")??;
+        canceler
+            .join()
+            .map_err(|_| "owned cancellation thread panic")??;
         assert!(!matches!(
             error.kind(),
             ErrorKind::WouldBlock | ErrorKind::TimedOut
@@ -271,7 +273,10 @@ mod tls {
         drop(stream);
         stop_tx.send(())?;
         peer.join().map_err(|_| "owned cancellation peer panic")??;
-        println!("WEAVE_OWNED_CANCEL_GREEN elapsed_ms={}", elapsed.as_millis());
+        println!(
+            "WEAVE_OWNED_CANCEL_GREEN elapsed_ms={}",
+            elapsed.as_millis()
+        );
         Ok(())
     }
 }
