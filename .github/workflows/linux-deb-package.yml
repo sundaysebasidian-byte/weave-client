@@ -3,9 +3,9 @@ name: Linux development Debian package integrity
 on:
   push:
     branches: ['feat/linux-foundation-20270101']
-    paths: ['linux/deb/**', 'linux/ui/Cargo.toml', 'linux/ui/Cargo.lock', 'linux/ui/src/**', 'linux/ui/prototype-icon.svg', 'linux/src/**', '.github/workflows/linux-deb-package.yml']
+    paths: ['linux/deb/**', 'linux/core-custody/**', 'linux/core-fixture/upstream-lock.json', 'linux/core-fixture/prepare.py', 'linux/ui/Cargo.toml', 'linux/ui/Cargo.lock', 'linux/ui/src/**', 'linux/ui/prototype-icon.svg', 'linux/src/**', '.github/workflows/linux-deb-package.yml']
   pull_request:
-    paths: ['linux/deb/**', 'linux/ui/Cargo.toml', 'linux/ui/Cargo.lock', 'linux/ui/src/**', 'linux/ui/prototype-icon.svg', 'linux/src/**', '.github/workflows/linux-deb-package.yml']
+    paths: ['linux/deb/**', 'linux/core-custody/**', 'linux/core-fixture/upstream-lock.json', 'linux/core-fixture/prepare.py', 'linux/ui/Cargo.toml', 'linux/ui/Cargo.lock', 'linux/ui/src/**', 'linux/ui/prototype-icon.svg', 'linux/src/**', '.github/workflows/linux-deb-package.yml']
 
 permissions:
   contents: read
@@ -29,6 +29,8 @@ jobs:
         run: |
           bash -n linux/deb/build-deb.sh
           bash -n linux/deb/run-package.sh
+          bash -n linux/core-custody/run-custody.sh
+          python3 -B -c 'import ast; ast.parse(open("linux/core-custody/build.py").read())'
       - name: Install official native packaging and build dependencies
         run: |
           sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 update
@@ -71,3 +73,22 @@ jobs:
             --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=256m \
             --mount "type=bind,source=$RUNNER_TEMP/weave-package,target=/fixture,readonly" \
             weave-deb-test-local bash /fixture/run-package.sh
+      - name: Prepare optional exact upstream custody packages without execution
+        run: |
+          input="$RUNNER_TEMP/weave-core-input"
+          mkdir -m 755 "$input"
+          python3 -B linux/core-fixture/prepare.py "$input"
+          curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' --max-redirs 4 --connect-timeout 15 --max-time 60 \
+            --output "$input/LICENSE" https://raw.githubusercontent.com/MetaCubeX/mihomo/af0c8cd6fe314e01cad8bb6bfbe3df717262a1a0/LICENSE
+          export SOURCE_DATE_EPOCH="$(git show -s --format=%ct HEAD)"
+          python3 -B linux/core-custody/build.py "$input" ci1 "$RUNNER_TEMP/weave-package/core-ci1.deb"
+          python3 -B linux/core-custody/build.py "$input" ci2 "$RUNNER_TEMP/weave-package/core-ci2.deb"
+          install -m 755 linux/core-custody/run-custody.sh "$RUNNER_TEMP/weave-package/run-custody.sh"
+      - name: Optional root-owned custody package and actual default desktop read-only checks
+        run: |
+          docker run --rm --network none --cap-drop ALL \
+            --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add SETUID --cap-add SETGID \
+            --security-opt=no-new-privileges --pids-limit 128 --memory 1024m \
+            --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=256m \
+            --mount "type=bind,source=$RUNNER_TEMP/weave-package,target=/fixture,readonly" \
+            weave-deb-test-local bash /fixture/run-custody.sh

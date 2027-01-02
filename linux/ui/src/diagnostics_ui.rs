@@ -1,6 +1,7 @@
 //! Native local diagnostic panel. Reports are generated from fixed enums only.
-use gtk::{gdk, glib, prelude::*};
-use std::{cell::RefCell, rc::Rc};
+use gtk::{gdk, gio, glib, prelude::*};
+use crate::core_custody;
+use std::{cell::{Cell, RefCell}, rc::Rc};
 use weave_linux_foundation::diagnostics::{DiagnosticEvent, DisplayKind, Journal, PreferenceHealth, RendererKind};
 
 #[derive(Clone)]
@@ -11,6 +12,9 @@ pub struct Diagnostics {
     feedback: gtk::Label,
     copy: gtk::Button,
     clear: gtk::Button,
+    core_state: Rc<Cell<Option<core_custody::State>>>,
+    core_status: gtk::Label,
+    core_check: gtk::Button,
 }
 struct Data {
     journal: Journal,
@@ -39,6 +43,15 @@ impl Diagnostics {
         let environment = super::label("", "muted");
         overview.append(&environment);
         page.append(&overview);
+        let custody=super::card(10);
+        custody.append(&super::section_title("本机核心"));
+        custody.append(&super::label(&format!("检查可选的固定本机核心 {}。不会运行核心、检测网络或更改系统设置。", weave_linux_foundation::core_identity::VERSION),"muted"));
+        let core_status=super::label("尚未检查；连接功能尚未启用。","muted");
+        core_status.set_selectable(true);
+        let core_check=gtk::Button::with_label("检查本机核心");
+        custody.append(&core_status);
+        custody.append(&core_check);
+        page.append(&custody);
         let history = super::card(10);
         history.append(&super::section_title("本次操作记录"));
         history.append(&super::label("最近 6 条。仅当前会话，最多保留 16 条固定类型事件。", "muted"));
@@ -57,7 +70,12 @@ impl Diagnostics {
         let feedback = super::label("报告仅复制到剪贴板，由你决定是否分享。", "muted");
         history.append(&feedback);
         page.append(&history);
-        let handle = Self { data, environment, recent, feedback, copy, clear };
+        let handle = Self { data, environment, recent, feedback, copy, clear,
+            core_state: Rc::new(Cell::new(None)), core_status, core_check };
+        {
+            let h=handle.clone();
+            handle.core_check.connect_clicked(move |_| h.check_core());
+        }
         {
             let h = handle.clone();
             handle.copy.connect_clicked(move |_| {
@@ -83,7 +101,38 @@ impl Diagnostics {
     }
     pub fn report(&self) -> String {
         let s = self.data.borrow();
-        s.journal.report(s.display, s.renderer, s.prefs)
+        let base=s.journal.report(s.display, s.renderer, s.prefs);
+        let custody=self.core_state.get().map(core_custody::State::text).unwrap_or("尚未检查；连接功能尚未启用。");
+        format!("{base}\n本机核心（最近检查）：{custody}")
+    }
+    fn check_core(&self) {
+        if !self.core_check.is_sensitive() {return;}
+        self.core_state.set(None);
+        self.core_status.set_text("正在校验固定本机核心…");
+        self.core_check.set_sensitive(false);
+        let h=self.clone();
+        glib::MainContext::default().spawn_local(async move {
+            let result=gio::spawn_blocking(core_custody::check_installed).await
+                .unwrap_or(core_custody::State::Unreadable);
+            h.core_state.set(Some(result));
+            h.core_status.set_text(result.text());
+            h.core_check.set_sensitive(true);
+        });
+    }
+    /// Guarded native smoke, exercising the same visible default GTK action.
+    pub fn verify_custody(&self, expected: core_custody::State) {
+        self.core_check.emit_clicked();
+        assert!(!self.core_check.is_sensitive());
+        let end=std::time::Instant::now()+std::time::Duration::from_secs(8);
+        while !self.core_check.is_sensitive() && std::time::Instant::now()<end {
+            glib::MainContext::default().iteration(false);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(self.core_check.is_sensitive());
+        assert_eq!(self.core_state.get(),Some(expected));
+        assert_eq!(self.core_status.text().as_str(),expected.text());
+        assert!(self.report().contains(expected.text()));
+        eprintln!("WEAVE_CORE_CUSTODY_NATIVE_UI_OK {:?} read-only-no-execution",expected);
     }
     fn refresh(&self) {
         let s = self.data.borrow();

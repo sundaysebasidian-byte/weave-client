@@ -734,6 +734,8 @@ dependencies = [
  "futures-channel",
  "futures-util",
  "gtk4",
+ "libc",
+ "sha2",
  "weave-linux-core-runtime-check",
  "weave-linux-foundation",
 ]

@@ -51,11 +51,9 @@ impl Isolation {
 }
 
 fn expected_binary() -> Result<(u64, &'static str)> {
-    match std::env::consts::ARCH {
-        "x86_64" => Ok((61997182, "183f7f842cd7cd5d545e663c83dfa40af50dd82ed1984670157297ad1f3aa6d4")),
-        "aarch64" => Ok((57344126, "482a2c247334e892356598d956d492067d100cc7cc874145b0e0c96e4529db13")),
-        _ => Err("unsupported fixture architecture"),
-    }
+    weave_linux_foundation::core_identity::for_arch(std::env::consts::ARCH)
+        .map(|identity| (identity.bytes, identity.sha256))
+        .ok_or("unsupported fixture architecture")
 }
 
 fn verify_binary(path: &Path, size: u64, digest: &str) -> Result<()> {

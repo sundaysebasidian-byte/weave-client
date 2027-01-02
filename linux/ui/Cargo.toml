@@ -8,6 +8,8 @@ publish = false
 [dependencies]
 gtk = { package = "gtk4", version = "=0.10.3" }
 weave-linux-foundation = { path = ".." }
+sha2 = "=0.10.9"
+libc = "=0.2.192"
 weave-linux-core-runtime-check = { path = "../core-runtime", optional = true }
 futures-channel = { version = "=0.3.34", optional = true }
 futures-util = { version = "=0.3.34", optional = true }

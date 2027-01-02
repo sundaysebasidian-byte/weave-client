@@ -417,3 +417,5 @@ mod tests {
 pub mod local_workspace;
 pub mod diagnostics;
 pub mod motion;
+
+pub mod core_identity;

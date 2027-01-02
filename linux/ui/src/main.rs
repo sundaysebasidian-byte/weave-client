@@ -5,6 +5,7 @@ use std::{cell::{Cell, RefCell}, fs, io::{self, Read, Write}, path::{Path, PathB
 use weave_linux_foundation::{DesktopState, Effect, Event, Phase, ProfileId, Request};
 mod catalog_ui;
 mod diagnostics_ui;
+mod core_custody;
 mod tray_ui;
 mod motion_ui;
 use weave_linux_foundation::diagnostics::{DiagnosticEvent, DisplayKind, PreferenceHealth};
@@ -776,7 +777,7 @@ fn build(app: &gtk::Application) {
     settings.append(&tray_card);
     let about = card(8);
     about.append(&section_title("关于此原型"));
-    about.append(&label("没有安装核心、没有真实连接、没有系统代理改动。此界面只用于本地可用性交互验证。", "muted"));
+    about.append(&label("连接功能尚未接入，不会运行核心或改动系统代理。可在诊断页检查固定本机核心。", "muted"));
     settings.append(&about);
     stack.add_named(&page(&settings), Some("settings"));
     let appearance_controls=AppearanceControls::new(&theme,&motion,&renderer_choice);
@@ -895,6 +896,19 @@ fn build(app: &gtk::Application) {
             assert!(window.is_visible());
             let actual_renderer = window.renderer().map(|r| r.type_().name().to_owned()).unwrap_or_default();
             eprintln!("WEAVE_GSK_RENDERER {actual_renderer}");
+            if target.starts_with("core-custody-") {
+                let expected=match target.as_str() {
+                    "core-custody-missing"=>core_custody::State::Missing,
+                    "core-custody-verified"=>core_custody::State::Verified,
+                    "core-custody-unsafe"=>core_custody::State::UnsafeCustody,
+                    "core-custody-wrong-digest"=>core_custody::State::WrongDigest,
+                    "core-custody-wrong-architecture"=>core_custody::State::WrongArchitecture,
+                    _=>panic!("unknown fixed custody smoke case"),
+                };
+                nav_diagnostics.emit_clicked();
+                diagnostics.verify_custody(expected);
+                return;
+            }
             if target == "diagnostics-invalid" || target == "diagnostics-repair" {
                 diagnostics.set_native_environment(&window);
                 assert_eq!(pref_health, PreferenceHealth::Invalid);
