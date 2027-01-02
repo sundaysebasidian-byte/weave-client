@@ -276,13 +276,15 @@ jobs:
           persist-credentials: false
           sparse-checkout: native/weave-core
       - name: Verify dual stack TUN on an isolated test interface
+        env:
+          PROBE: ${{ contains(github.event.head_commit.message, '[pause]') && 'validation/window.py' || 'validation/tunnel.py' }}
         run: |
           cargo test --offline --locked --release --lib tun
           cargo build --offline --locked --release --example weave_lab
           case "$RUNNER_OS" in
-            macOS) sudo -n env GITHUB_ACTIONS=true "$(command -v python3)" validation/tunnel.py ;;
-            Windows) python validation/tunnel.py ;;
-            Linux) sudo -n unshare --net "$(command -v python3)" validation/tunnel.py ;;
+            macOS) sudo -n env GITHUB_ACTIONS=true "$(command -v python3)" "$PROBE" ;;
+            Windows) python "$PROBE" ;;
+            Linux) sudo -n unshare --net "$(command -v python3)" "$PROBE" ;;
           esac
   vpn:
     if: contains(github.event.head_commit.message, '[vpn-only]') || contains(github.event.head_commit.message, '[vpn]') || contains(github.event.head_commit.message, '[vpn-compare]')
@@ -298,4 +300,6 @@ jobs:
           packages: platform-tools
           cmdline-tools-version: '15859902'
       - name: Exercise isolated VpnService on Android API 35
+        env:
+          WEAVE_DEVICE_SECONDS: ${{ contains(github.event.head_commit.message, '[pause]') && '70' || '0' }}
         run: bash validation/android.sh ${{ contains(github.event.head_commit.message, '[vpn-compare]') && '--vpn-compare' || '--vpn' }}

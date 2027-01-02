@@ -46,6 +46,7 @@ public final class VpnProbe extends Activity {
     private static final String TAG = "WeaveTunTest";
     private static final int WAIT = 8000;
     private static final int SIZE = 262295;
+    private static final int PAUSE = 70;
     private static final int DOMAINS = 33;
     private static native long open(byte[] rules);
     private static native int step(long handle, int fd);
@@ -409,11 +410,34 @@ public final class VpnProbe extends Activity {
         throw new IOException("missing process memory sample");
     }
 
+    private static Socket paused(Network net, InetAddress address, int port, byte[] payload) throws IOException {
+        Socket socket = net.getSocketFactory().createSocket();
+        socket.setReceiveBufferSize(4096);
+        socket.setSoTimeout(WAIT);
+        socket.connect(new InetSocketAddress(address, port), WAIT);
+        socket.getOutputStream().write(payload);
+        socket.shutdownOutput();
+        return socket;
+    }
+
+    private static void resume(Socket socket, byte[] payload) throws IOException {
+        DataInputStream in = new DataInputStream(socket.getInputStream());
+        byte[] data = new byte[payload.length];
+        in.readFully(data);
+        require(Arrays.equals(payload, data), "paused TCP payload");
+        require(in.read() == 99 && in.read() == -1, "paused TCP close");
+        socket.close();
+    }
+
     private static void live(Network net, int seconds, InetAddress v4, InetAddress v6,
                              int tcp, int udp, Encrypted dot, Encrypted doh) throws Exception {
         byte[] data = new byte[6279];
         for (int i = 0; i < data.length; ++i) data[i] = (byte)(i % 251);
-        try (Socket persistent = connect(net, v4, tcp);
+        byte[] slow = new byte[seconds >= PAUSE ? SIZE : 0];
+        for (int i = 0; i < slow.length; ++i) slow[i] = (byte)(i % 251);
+        try (Socket firstReader = seconds >= PAUSE ? paused(net, v4, tcp, slow) : null;
+             Socket secondReader = seconds >= PAUSE ? paused(net, v6, tcp, slow) : null;
+             Socket persistent = connect(net, v4, tcp);
              DatagramSocket a = datagram(net, v4, udp);
              DatagramSocket b = datagram(net, v6, udp)) {
             long origin = System.nanoTime();
@@ -443,6 +467,11 @@ public final class VpnProbe extends Activity {
                     n = 0;
                 }
                 TimeUnit.NANOSECONDS.sleep(origin + TimeUnit.SECONDS.toNanos(done) - System.nanoTime());
+                if (done == PAUSE) {
+                    resume(firstReader, slow);
+                    resume(secondReader, slow);
+                    Log.i(TAG, "TUN_RESUMED ip=dual seconds=" + done + " bytes=" + 2*SIZE + " verified=1");
+                }
             }
             persistent.shutdownOutput();
             InputStream tail = persistent.getInputStream();
@@ -454,7 +483,7 @@ public final class VpnProbe extends Activity {
     }
 
     private static void test(int fd, Network net, String host, int dotPort, int dohPort, int seconds) throws Exception {
-        ExecutorService tasks = Executors.newFixedThreadPool(5);
+        ExecutorService tasks = Executors.newFixedThreadPool(seconds >= PAUSE ? 7 : 5);
         InetAddress local = InetAddress.getByName("127.0.0.1");
         try (DatagramSocket dns = new DatagramSocket(0, local);
              ServerSocket tcp = new ServerSocket(0, 8, local);
@@ -494,10 +523,16 @@ public final class VpnProbe extends Activity {
                 echo(tcp.accept());
                 echo(tcp.accept());
                 if (seconds > 0) {
+                    Future<?>[] readers = new Future<?>[seconds >= PAUSE ? 2 : 0];
+                    for (int i = 0; i < readers.length; ++i) {
+                        Socket connection = tcp.accept();
+                        readers[i] = tasks.submit(() -> { echo(connection); return null; });
+                    }
                     Socket first = tcp.accept();
                     Future<?> persistent = tasks.submit(() -> { echo(first); return null; });
                     for (int i = 0; i < seconds; i++) echo(tcp.accept());
                     persistent.get();
+                    for (Future<?> reader : readers) reader.get();
                 }
                 return null;
             });
@@ -509,10 +544,13 @@ public final class VpnProbe extends Activity {
             long handle = open(rules.getBytes(StandardCharsets.US_ASCII));
             require(handle != 0, "engine open");
             AtomicBoolean stop = new AtomicBoolean();
+            int[] windows = new int[2];
             Future<?> pump = tasks.submit(() -> {
                 while (!stop.get()) {
                     int status = step(handle, fd);
-                    require(status == 0, "VPN step " + status);
+                    require(status >= 0, "VPN step " + status);
+                    windows[0] += status & 255;
+                    windows[1] += status >> 8;
                 }
             });
             long[] stats;
@@ -544,10 +582,15 @@ public final class VpnProbe extends Activity {
                     Log.i(TAG, "TUN_STATS " + Arrays.toString(stats));
                 }
             }
-            long sent = 2L * SIZE + 2L * 6279 * seconds;
+            int paused = seconds >= PAUSE ? 2 : 0;
+            if (paused != 0) {
+                Log.i(TAG, "TUN_PAUSED zero_window=" + Arrays.toString(windows));
+                require(windows[0] >= 5 && windows[1] >= 5, "missing zero window probes");
+            }
+            long sent = (2L + paused) * SIZE + 2L * 6279 * seconds;
             int packets = 14 + seconds * 2;
             int queries = 10 + 4 * (seconds == 0 ? DOMAINS : seconds);
-            long[] expected = {0, 0, 0, 0, sent + 116 + tcpDns, sent + 2 + (seconds > 0 ? seconds + 1 : 0),
+            long[] expected = {0, 0, 0, 0, sent + 116 + tcpDns, sent + 2 + paused + (seconds > 0 ? seconds + 1 : 0),
                 packets, packets, 0, queries};
             require(Arrays.equals(Arrays.copyOf(stats, expected.length), expected), "counts");
         } finally {

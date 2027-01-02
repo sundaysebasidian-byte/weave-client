@@ -56,6 +56,7 @@ def contexts(directory):
 
     def sni(sock, name, _context):
         sock.requested = name
+        sock.hello_ns = time.perf_counter_ns()
         if name == "untrusted.test":
             sock.context = untrusted
 
@@ -82,7 +83,13 @@ class Handler(socketserver.BaseRequestHandler):
         stream = self.server.ctx.wrap_socket(raw, server_side=True, do_handshake_on_connect=False)
         with stream:
             try:
+                start = time.perf_counter_ns()
                 stream.do_handshake()
+                finish = time.perf_counter_ns()
+                if stream.requested == "resolver.test":
+                    self.server.handshakes.append(((stream.hello_ns - start) // 1000,
+                                                   (finish - stream.hello_ns) // 1000,
+                                                   stream.session_reused))
             except (ssl.SSLError, ConnectionError):
                 self.server.count(getattr(stream, "requested", "missing") or "ip_rejected")
                 return
@@ -179,6 +186,7 @@ class Server(socketserver.ThreadingTCPServer):
         self.server_port = self.server_address[1]
         self.ctx = contexts(directory)
         self.counts = Counter()
+        self.handshakes = []
         self.lock = threading.Lock()
 
     def count(self, key):
@@ -280,6 +288,12 @@ if __name__ == "__main__":
             run(Path(tmp), server)
         finally:
             server.shutdown()
+            for reused in (False, True):
+                spans = [(a,b) for a,b,r in server.handshakes if r == reused]
+                if spans:
+                    print(f"TLS_PEER resumed={int(reused)} count={len(spans)}"
+                          f" hello_max_us={max(a for a,_ in spans)} finish_max_us={max(b for _,b in spans)}"
+                          f" slow={sum(a+b >= 100000 for a,b in spans)}", flush=True)
             print("TLS_FIXTURE", dict(server.counts), flush=True)
         if sys.argv[1:] == ["vpn"]:
             n = DEVICE or 33

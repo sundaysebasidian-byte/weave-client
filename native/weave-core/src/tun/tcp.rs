@@ -190,7 +190,12 @@ impl Session {
 
     fn arm(&mut self, now: Instant) {
         if self.retry.is_none() {
-            self.retry = Some(now + Duration::from_secs(1 << self.retries.min(4)));
+            let max_shift = if self.established && self.peer_window == 0 {
+                6
+            } else {
+                4
+            };
+            self.retry = Some(now + Duration::from_secs(1 << self.retries.min(max_shift)));
         }
     }
 
@@ -241,7 +246,9 @@ impl Session {
             self.ack_pending = false;
             self.fin_sent = true;
         }
-        if self.in_flight() > 0 || self.peer_window == 0 && !self.fin_acked {
+        let blocked =
+            self.peer_window == 0 && (!self.download.is_empty() || self.eof && !self.fin_acked);
+        if self.in_flight() > 0 || blocked {
             self.arm(now);
         } else {
             self.retry = None;
@@ -334,6 +341,22 @@ impl Session {
     fn accept_ack(&mut self, seg: Segment<'_>, n: usize, now: Instant, out: &mut Output<'_>) {
         let old_window = self.peer_window;
         self.peer_window = usize::from(seg.window);
+        if (old_window == 0) != (self.peer_window == 0) {
+            self.duplicate_acks = 0;
+            self.retry = None;
+            self.retries = 0;
+            if n == 0 && self.peer_window != 0 {
+                // A window update need not acknowledge the probe. Do not
+                // wait for the backed-off timer before resuming the stream.
+                if self.sent > 0 {
+                    self.segment(0, self.sent.min(self.peer_window), out);
+                    out.stats.tcp_retransmits += 1;
+                } else if self.fin_sent {
+                    self.control(self.oldest, FIN, out);
+                    out.stats.tcp_retransmits += 1;
+                }
+            }
+        }
         if n == 0 {
             if self.sent != 0
                 && old_window == self.peer_window
@@ -520,7 +543,9 @@ impl Session {
             return 0;
         }
         // Keep only a bounded unacknowledged burst on the virtual leg.
+        // Reserve a single byte for a probe when the peer has paused reads.
         self.peer_window
+            .max(1)
             .min(self.burst)
             .saturating_sub(self.download.len())
     }
@@ -620,9 +645,16 @@ impl Session {
         }
         if self.retry.is_some_and(|t| now >= t) {
             self.retry = None;
-            if self.in_flight() == 0 && self.established {
-                // Probe a zero receive window without consuming a sequence number.
-                self.control(self.oldest.wrapping_sub(1), 0, out);
+            if self.established && self.peer_window == 0 {
+                // RFC 9293 §3.8.6.1. A peer answering probes is not a lost
+                // connection. Keep the byte queued until it is acknowledged.
+                if self.download.is_empty() {
+                    self.control(self.oldest.wrapping_sub(1), 0, out);
+                } else {
+                    self.segment(0, 1, out);
+                    self.sent = self.sent.max(1);
+                }
+                self.retries = self.retries.saturating_add(1);
             } else {
                 if self.retries == 5 {
                     return Err(ErrorKind::TimedOut.into());
@@ -648,6 +680,84 @@ impl Session {
 mod tests {
     use super::*;
     use crate::tun::packet::{parse, Transport};
+
+    #[test]
+    fn zero_window_probes_back_off_preserve_bytes_and_resume_after_a_long_pause() {
+        use crate::{Policy, Tun};
+        let mut tun = Tun::new(Policy::compile("MATCH,REJECT").unwrap(), 1500, 4).unwrap();
+        let mut dns = Dns {
+            names: &mut tun.engine.names,
+            shared: &tun.engine.shared,
+            workers: &mut tun.engine.dialers,
+        };
+        let flow = Flow {
+            client: "10.0.0.10:9001".parse().unwrap(),
+            remote: "192.0.2.1:53".parse().unwrap(),
+        };
+        for initial in [0, 8] {
+            let mut now = Instant::now();
+            let mut peer = Segment {
+                seq: 32,
+                ack: 0,
+                flags: SYN,
+                window: initial,
+                mss: Some(1200),
+                data: &[],
+            };
+            let mut frame = Vec::new();
+            let mut stats = Default::default();
+            let mut ignore = |_: &[u8]| ();
+            let mut out = Output {
+                frame: &mut frame,
+                stats: &mut stats,
+                emit: &mut ignore,
+            };
+            let mut s = Session::new(flow, peer, Backend::Dns, 1500, now, &mut out).unwrap();
+            peer.seq += 1;
+            s.oldest = u32::MAX;
+            peer.ack = s.oldest;
+            peer.flags = ACK;
+            s.input(peer, 2, &mut dns, now, &mut out).unwrap();
+            s.download.extend(b"abcdefgh");
+            s.transmit(now, &mut out);
+            peer.window = 0;
+            s.input(peer, 2, &mut dns, now, &mut out).unwrap();
+            for interval in [1, 2, 4, 8, 16, 32, 64, 64] {
+                now += Duration::from_secs(interval);
+                assert_eq!(s.retry, Some(now));
+                out.frame.clear();
+                assert!(s.poll(false, &mut [], &mut dns, now, &mut out).unwrap());
+                let (_, Transport::Tcp(probe)) = parse(out.frame).unwrap() else {
+                    panic!()
+                };
+                assert_eq!((probe.seq, probe.data), (u32::MAX, b"a".as_slice()));
+                assert!(s.input(peer, 2, &mut dns, now, &mut out).unwrap());
+            }
+            // The window update may acknowledge the probe or only open space.
+            peer.window = 8;
+            if initial == 0 {
+                peer.ack = 0;
+            }
+            out.frame.clear();
+            s.input(peer, 2, &mut dns, now, &mut out).unwrap();
+            let (_, Transport::Tcp(resumed)) = parse(out.frame).unwrap() else {
+                panic!()
+            };
+            assert_eq!(resumed.seq, peer.ack);
+            assert_eq!(
+                resumed.data,
+                if initial == 0 {
+                    b"bcdefgh".as_slice()
+                } else {
+                    b"abcdefgh".as_slice()
+                }
+            );
+            peer.ack = 7;
+            s.input(peer, 2, &mut dns, now, &mut out).unwrap();
+            assert_eq!(s.in_flight(), 0);
+            assert!(s.download.is_empty() && s.retry.is_none());
+        }
+    }
 
     #[test]
     fn ring_wrap_is_not_a_tcp_segment_boundary() {

@@ -194,14 +194,20 @@ JNIEXPORT jint JNICALL Java_io_weave_lab_VpnProbe_step(JNIEnv *env, jclass cls, 
     int fd = descriptor;
     uint8_t data[WEAVE_VPN_MTU];
     int count = 0;
+    int paused = 0;
     for (; count < 32; ++count) {
         ssize_t n = read(fd, data, sizeof(data));
         if (n == -1 && errno == EAGAIN) break;
         if (n <= 0) return -4;
+        // Count kernel zero-window announcements in the two test streams.
+        // At most 32 packets per step. Errors remain negative.
+        if (n >= 40 && data[0] == 0x45 && data[9] == 6 && !data[34] && !data[35]) paused++;
+        if (n >= 60 && (data[0] >> 4) == 6 && data[6] == 6 && !data[54] && !data[55]) paused += 256;
         int rc = weave_lab_tun_step(t, data, (size_t)n, 0, write_frame, &fd);
         if (rc) return rc;
     }
-    return weave_lab_tun_wait_fd(t, fd, count == 0 ? 50 : 0, write_frame, &fd);
+    int rc = weave_lab_tun_wait_fd(t, fd, count == 0 ? 50 : 0, write_frame, &fd);
+    return rc == 0 ? paused : rc;
 }
 
 JNIEXPORT jlongArray JNICALL Java_io_weave_lab_VpnProbe_finish(JNIEnv *env, jclass cls, jlong handle) {

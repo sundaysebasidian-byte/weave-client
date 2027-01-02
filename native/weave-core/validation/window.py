@@ -1,0 +1,119 @@
+"""Exercise a slow reader with real kernel windows on a disposable adapter."""
+import ipaddress
+import os
+import platform
+import socket
+import socketserver
+import struct
+import threading
+import time
+from contextlib import ExitStack
+
+import tunnel
+
+BLOCK = bytes(range(251)) * 4096
+
+
+class Sender(socketserver.BaseRequestHandler):
+    def handle(self):
+        s = self.request
+        s.settimeout(260)
+        if tunnel.exact(s, 1) == b"P":
+            s.sendall(BLOCK)
+        assert tunnel.exact(s, 1) == b"D"
+        s.sendall(b"done")
+
+
+def address(family, dns):
+    kind, size = (1, 4) if family == socket.AF_INET else (28, 16)
+    q = b"\x11\x22\1\0\0\1" + bytes(6) + b"\4item\4test\0" + struct.pack("!HH", kind, 1)
+    with socket.socket(family, socket.SOCK_DGRAM) as s:
+        s.settimeout(tunnel.LIMIT)
+        s.connect((dns, 53))
+        s.send(q)
+        data = s.recv(512)
+        assert data[:8] == b"\x11\x22\x81\x80\0\1\0\1"
+        return str(ipaddress.ip_address(data[-size:]))
+
+
+def check(adapter, engine, port, seconds):
+    read, write, fd = adapter
+    pauses = {4: threading.Event(), 6: threading.Event()}
+    probes = {4: [], 6: []}
+
+    def watch():
+        data = read()
+        if data:
+            version = data[0] >> 4
+            proto, start = (data[9], (data[0] & 15) * 4) if version == 4 else (data[6], 40)
+            if proto == 6:
+                dest = int.from_bytes(data[start+2:start+4], "big")
+                if dest == port and data[start+14:start+16] == b"\0\0":
+                    pauses[version].set()
+        return data
+
+    def send(data):
+        version = data[0] >> 4
+        proto, start = (data[9], 20) if version == 4 else (data[6], 40)
+        if proto == 6 and int.from_bytes(data[start:start+2], "big") == port:
+            length = len(data) - start - (data[start+12] >> 4)*4
+            if length == 1 and pauses[version].is_set():
+                probes[version].append(time.monotonic())
+        return write(data)
+
+    with tunnel.pump(engine, (watch, send, fd)), ExitStack() as stack:
+        clients = []
+        for family, dns in [(socket.AF_INET, tunnel.APP_V4), (socket.AF_INET6, tunnel.APP_V6)]:
+            endpoint = (address(family, dns), port)
+            s = stack.enter_context(socket.socket(family, socket.SOCK_STREAM))
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+            s.settimeout(15)
+            s.connect(endpoint)
+            s.sendall(b"P")
+            clients.append((s, endpoint))
+        assert all(event.wait(10) for event in pauses.values()), "missing zero window"
+        begin = time.monotonic()
+        print("TUN_PAUSED ipv4=0 ipv6=0", flush=True)
+        for _ in range(3):
+            time.sleep(seconds / 3)
+            for _, endpoint in clients:
+                with socket.create_connection(endpoint, timeout=5) as other:
+                    other.sendall(b"ND")
+                    other.shutdown(socket.SHUT_WR)
+                    assert tunnel.exact(other, 4) == b"done" and other.recv(1) == b""
+        elapsed = time.monotonic() - begin
+        for s, _ in clients:
+            assert tunnel.exact(s, len(BLOCK)) == BLOCK
+            s.sendall(b"D")
+            s.shutdown(socket.SHUT_WR)
+            assert tunnel.exact(s, 4) == b"done"
+            assert s.recv(1) == b""
+        for version, times in probes.items():
+            assert len([t for t in times if t < begin + seconds]) >= 5, (version, times)
+            print(f"TUN_RESUMED ip={version} seconds={elapsed:.1f} bytes={len(BLOCK)} "
+                  f"probes={[round(t - begin, 1) for t in times]} verified=1", flush=True)
+        time.sleep(0.2)
+
+
+def main(seconds=70):
+    system = platform.system()
+    if system != "Linux" and os.environ.get("GITHUB_ACTIONS") != "true":
+        raise RuntimeError("desktop device test requires a disposable runner")
+    with ExitStack() as stack:
+        adapter = stack.enter_context({"Linux": tunnel.linux, "Darwin": tunnel.macos, "Windows": tunnel.windows}[system](app=True))
+        dns = stack.enter_context(tunnel.fixture(socketserver.UDPServer, tunnel.Dns))
+        dns.label = b"\4item"
+        server = stack.enter_context(tunnel.fixture(socketserver.ThreadingTCPServer, Sender))
+        engine = tunnel.Engine(f"DNS,127.0.0.1:{dns.server_address[1]},A\nDOMAIN,item.test,DIRECT\nMATCH,REJECT".encode())
+        stack.callback(engine.close)
+        assert engine.addresses() == 0
+        check(adapter, engine, server.server_address[1], seconds)
+        stats = engine.stats()
+        print("TUN_PAUSE_STATS", stats.values(), flush=True)
+        assert stats.failed == stats.overloaded == stats.active_tcp == stats.invalid == 0
+        assert stats.tcp_downloaded == 2*len(BLOCK) + 8*4
+        assert stats.tcp_uploaded == 16
+
+
+if __name__ == "__main__":
+    main()
