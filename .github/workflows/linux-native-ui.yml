@@ -23,6 +23,7 @@ jobs:
       - name: Validate native acceptance script syntax
         run: |
           bash -n linux/ui/test-native.sh
+          bash -n linux/ui/test-workspace-health.sh
           bash -n linux/ui/test-install.sh
           bash -n linux/portable/test-bundle.sh
           python3 -c 'import ast; ast.parse(open("linux/portable/bundle.py").read())'
@@ -45,6 +46,8 @@ jobs:
           cargo test --locked --offline --manifest-path linux/Cargo.toml -- --nocapture
       - name: Actual typed offline preview and adverse fixtures
         run: dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash linux/ui/test-config-preview.sh
+      - name: Actual keyboard local workspace health and recovery navigation
+        run: dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash linux/ui/test-workspace-health.sh
       - name: Actual AT-SPI accessibility and keyboard user journey
         run: dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash linux/ui/test-a11y.sh
       - name: Exercise real GTK widgets and capture native display
@@ -131,6 +134,8 @@ jobs:
           cargo test --locked --offline --manifest-path linux/Cargo.toml
       - name: Actual ARM64 typed offline preview and adverse fixtures
         run: dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash linux/ui/test-config-preview.sh
+      - name: Actual keyboard local workspace health and recovery navigation
+        run: dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash linux/ui/test-workspace-health.sh
       - name: Build an actual independently accepted previous prototype
         run: |
           baseline=5867119ad68f1a40f6d68599b292443c3120177c

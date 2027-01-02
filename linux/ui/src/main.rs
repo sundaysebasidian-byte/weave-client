@@ -481,7 +481,8 @@ fn build(app: &gtk::Application) {
         _ => (Preferences::default(), PreferenceHealth::Invalid),
     };
     let template_directory=preferences_path().and_then(|p|p.parent().map(|p|p.join("template-data")));
-    let (diagnostic_page, configuration_page,home_configuration, diagnostics) = diagnostics_ui::Diagnostics::build(pref_health,template_directory);
+    let catalog_directory=preferences_path().and_then(|p|p.parent().map(|p|p.join("catalog-data")));
+    let (diagnostic_page, configuration_page,home_configuration, diagnostics) = diagnostics_ui::Diagnostics::build(pref_health,template_directory,catalog_directory.clone());
     let state = Rc::new(RefCell::new(AppState { desktop: DesktopState::new(), preferences: prefs }));
     let root = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     root.add_css_class("weave");
@@ -545,6 +546,15 @@ fn build(app: &gtk::Application) {
         app.add_action(&action);
         app.set_accels_for_action(&format!("app.{action_name}"), &[shortcut]);
     }
+    let health_action=gio::SimpleAction::new("workspace-health",None);
+    {
+        let stack=stack.clone();let diagnostics=diagnostics.clone();
+        health_action.connect_activate(move |_,_|{
+            if stack.visible_child_name().as_deref()==Some("diagnostics"){diagnostics.activate_workspace_check();}
+        });
+    }
+    app.add_action(&health_action);
+    app.set_accels_for_action("app.workspace-health",&["<Alt>h"]);
     let action=gio::SimpleAction::new("fixture-preview",None);
     {
         let stack=stack.clone();
@@ -621,6 +631,9 @@ fn build(app: &gtk::Application) {
     stack.add_named(&page(&configuration_page),Some("configuration"));
     {
         let stack=stack.clone();diagnostics.connect_configuration_navigation(move ||stack.set_visible_child_name("configuration"));
+    }
+    {
+        let stack=stack.clone();diagnostics.connect_workspace_navigation(move |page|stack.set_visible_child_name(page));
     }
 
     let content = gtk::Box::new(gtk::Orientation::Vertical, 16);
@@ -765,7 +778,7 @@ fn build(app: &gtk::Application) {
     }
     profiles.append(&library);
     stack.add_named(&page(&profiles), Some("profiles"));
-    let catalog_path = preferences_path().and_then(|p| p.parent().map(|p| p.join("catalog-data")));
+    let catalog_path = catalog_directory;
     let (catalog, catalog_harness) = catalog_ui::build(catalog_path);
     stack.add_named(&page(&catalog), Some("catalog"));
 
@@ -1012,6 +1025,12 @@ fn build(app: &gtk::Application) {
             assert!(window.is_visible());
             let actual_renderer = window.renderer().map(|r| r.type_().name().to_owned()).unwrap_or_default();
             eprintln!("WEAVE_GSK_RENDERER {actual_renderer}");
+            if target=="workspace-health"{
+                nav_diagnostics.emit_clicked();
+                diagnostics.verify_workspace_navigation(||stack.visible_child_name().expect("visible page").to_string(),||nav_diagnostics.emit_clicked());
+                eprintln!("WEAVE_UI_SMOKE_OK page=diagnostics width={} height={}",window.width(),window.height());
+                return;
+            }
             if target=="template-remembered"{
                 nav_home.emit_clicked();
                 assert_eq!(stack.visible_child_name().as_deref(),Some("home"));

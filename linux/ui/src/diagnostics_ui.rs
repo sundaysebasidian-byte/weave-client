@@ -3,6 +3,7 @@ use gtk::{gdk, gio, glib, prelude::*};
 use crate::{core_custody, config_preview_file, template_ui};
 use std::{cell::{Cell, RefCell}, rc::Rc};
 use weave_linux_foundation::diagnostics::{DiagnosticEvent, DisplayKind, Journal, PreferenceHealth, RendererKind};
+use weave_linux_foundation::local_workspace::WorkspaceHealth;
 
 #[derive(Clone)]
 pub struct Diagnostics {
@@ -16,6 +17,14 @@ pub struct Diagnostics {
     core_status: gtk::Label,
     core_check: gtk::Button,
     open_configuration:gtk::Button,
+    workspace_catalog:Option<std::path::PathBuf>,
+    workspace_templates:Option<std::path::PathBuf>,
+    workspace_health:Rc<Cell<Option<WorkspaceHealth>>>,
+    workspace_status:gtk::Label,
+    workspace_check:gtk::Button,
+    workspace_open_catalog:gtk::Button,
+    workspace_open_configuration:gtk::Button,
+    workspace_open_home:gtk::Button,
     preview_status: gtk::Label,
     preview_button: gtk::Button,
     file_button: gtk::Button,
@@ -29,7 +38,7 @@ struct Data {
     prefs: PreferenceHealth,
 }
 impl Diagnostics {
-    pub fn build(prefs: PreferenceHealth, template_directory: Option<std::path::PathBuf>) -> (gtk::Box, gtk::Box, gtk::Box, Self) {
+    pub fn build(prefs: PreferenceHealth, template_directory: Option<std::path::PathBuf>, catalog_directory:Option<std::path::PathBuf>) -> (gtk::Box, gtk::Box, gtk::Box, Self) {
         let mut journal = Journal::default();
         journal.record(DiagnosticEvent::SessionOpened);
         match prefs {
@@ -49,6 +58,21 @@ impl Diagnostics {
         let environment = super::label("", "muted");
         overview.append(&environment);
         page.append(&overview);
+        let workspace=super::card(10);
+        workspace.append(&super::section_title("本地资料健康检查"));
+        workspace.append(&super::label("检查已保存的展示名称、直连模板和记住项。仅显示状态，不创建资料、不自动恢复或选用；最近结果可能随文件变化。","muted"));
+        let workspace_status=super::label("尚未检查。","muted");
+        workspace_status.set_selectable(true);
+        let workspace_check=gtk::Button::with_label("重新检查本地资料 (Alt+H)");
+        workspace_check.update_property(&[gtk::accessible::Property::KeyShortcuts("Alt+H")]);
+        workspace.append(&workspace_status);workspace.append(&workspace_check);
+        let workspace_open_catalog=gtk::Button::with_label("查看展示名称 (Alt+4)");
+        let workspace_open_configuration=gtk::Button::with_label("管理直连模板 (Alt+6)");
+        let workspace_open_home=gtk::Button::with_label("查看记住的选用 (Alt+1)");
+        let workspace_actions=gtk::Box::new(gtk::Orientation::Vertical,6);
+        workspace_actions.append(&workspace_open_catalog);workspace_actions.append(&workspace_open_configuration);workspace_actions.append(&workspace_open_home);
+        workspace.append(&workspace_actions);page.append(&workspace);
+
         let custody=super::card(10);
         custody.append(&super::section_title("本机核心"));
         custody.append(&super::label(&format!("检查可选的固定本机核心 {}。不会运行核心、检测网络或更改系统设置。", weave_linux_foundation::core_identity::VERSION),"muted"));
@@ -78,7 +102,7 @@ impl Diagnostics {
         preview_actions.append(&file_button);
         preview.append(&preview_actions);
         preview.append(&preview_status);
-        let (template_controls,home_configuration,templates)=template_ui::Templates::build(template_directory,{
+        let (template_controls,home_configuration,templates)=template_ui::Templates::build(template_directory.clone(),{
             let status=preview_status.clone();let builtin=preview_button.clone();let file=file_button.clone();
             move |state| {
                 use template_ui::SavedPreview;
@@ -132,7 +156,9 @@ impl Diagnostics {
         history.append(&feedback);
         page.append(&history);
         let handle = Self { data, environment, recent, feedback, copy, clear,
-            core_state: Rc::new(Cell::new(None)), core_status, core_check, open_configuration, preview_status, preview_button,
+            core_state: Rc::new(Cell::new(None)), core_status, core_check, open_configuration,
+            workspace_catalog:catalog_directory,workspace_templates:template_directory,workspace_health:Rc::new(Cell::new(None)),workspace_status,workspace_check,workspace_open_catalog,workspace_open_configuration,workspace_open_home,
+            preview_status, preview_button,
             file_button,file_dialog:Rc::new(RefCell::new(None)),templates };
         {
             let h=handle.clone();
@@ -166,17 +192,54 @@ impl Diagnostics {
                 h.feedback.set_text("本次操作记录已清空；当前环境仍可查看。");
             });
         }
+        {
+            let h=handle.clone();handle.workspace_check.connect_clicked(move |_|h.check_workspace());
+        }
         handle.refresh();
         (page, configuration, home_configuration, handle)
     }
     pub fn connect_configuration_navigation(&self,action:impl Fn()+'static){
         self.open_configuration.connect_clicked(move |_|action());
     }
+    pub fn connect_workspace_navigation(&self,action:impl Fn(&'static str)+'static){
+        let action=Rc::new(action);
+        for (button,page) in [(&self.workspace_open_catalog,"catalog"),(&self.workspace_open_configuration,"configuration"),(&self.workspace_open_home,"home")]{
+            let action=action.clone();button.connect_clicked(move |_|action(page));
+        }
+    }
+    pub fn activate_workspace_check(&self){self.workspace_check.emit_clicked();}
+    pub fn verify_workspace_navigation(&self,current:impl Fn()->String,show_diagnostics:impl Fn()){
+        for (button,page) in [(&self.workspace_open_catalog,"catalog"),(&self.workspace_open_configuration,"configuration"),(&self.workspace_open_home,"home")]{
+            button.emit_clicked();assert_eq!(current(),page);show_diagnostics();
+            assert_eq!(current(),"diagnostics");
+        }
+        eprintln!("WEAVE_WORKSPACE_HEALTH_NAV_GREEN catalog configuration remembered-home");
+    }
+    fn check_workspace(&self){
+        if !self.workspace_check.is_sensitive(){return;}
+        self.workspace_check.set_sensitive(false);
+        self.workspace_health.set(None);self.workspace_status.set_text("正在检查本地资料…");
+        let h=self.clone();let catalog=h.workspace_catalog.clone();let templates=h.workspace_templates.clone();
+        glib::MainContext::default().spawn_local(async move{
+            let result=gio::spawn_blocking(move||WorkspaceHealth::inspect(catalog,templates)).await
+                .unwrap_or_else(|_|WorkspaceHealth::inspect(None,None));
+            h.workspace_health.set(Some(result));
+            h.workspace_status.set_text(&result.summary());
+            h.workspace_check.set_sensitive(true);
+            if std::env::var("WEAVE_UI_SMOKE").ok().as_deref()==Some("workspace-health"){
+                assert_eq!(h.workspace_status.text().as_str(),result.summary());
+                assert!(h.report().contains(&result.summary()));
+                for forbidden in ["SYNTHETIC_ONLY","42431","42432","/tmp/","/home/"]{assert!(!h.report().contains(forbidden));}
+                eprintln!("WEAVE_WORKSPACE_HEALTH_RESULT {:?} {:?} {:?}",result.catalog,result.templates,result.remembered);
+            }
+        });
+    }
     pub fn report(&self) -> String {
         let s = self.data.borrow();
         let base=s.journal.report(s.display, s.renderer, s.prefs);
         let custody=self.core_state.get().map(core_custody::State::text).unwrap_or("尚未检查；连接功能尚未启用。");
-        format!("{base}\n本机核心（最近检查）：{custody}")
+        let workspace=self.workspace_health.get().map(WorkspaceHealth::summary).unwrap_or_else(||"尚未检查或正在检查。".into());
+        format!("{base}\n本机核心（最近检查）：{custody}\n本地资料（最近检查）：\n{workspace}")
     }
     fn check_core(&self) {
         if !self.core_check.is_sensitive() {return;}

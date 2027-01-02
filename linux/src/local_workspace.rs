@@ -823,6 +823,100 @@ pub enum TemplateMutation {
 }
 #[derive(Clone)]
 pub struct TemplateStore { directory:PathBuf }
+
+/// Coarse read-only workspace observations. No paths, labels, port numbers,
+/// contents or error strings enter this value or the diagnostic report.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum StoreHealth { Empty, Readable, MissingWithPrior, Damaged, Unsafe, Unconfirmed }
+impl StoreHealth {
+    fn from_error(error:LocalError)->Self{
+        match error{
+            LocalError::MissingCurrent=>Self::MissingWithPrior,
+            LocalError::UnsafePath=>Self::Unsafe,
+            LocalError::Format|LocalError::TooLarge|LocalError::Capacity|LocalError::Duplicate|LocalError::NoBackup|LocalError::InvalidName|LocalError::IdExhausted=>Self::Damaged,
+            _=>Self::Unconfirmed,
+        }
+    }
+    pub const fn text(self)->&'static str{
+        match self{
+            Self::Empty=>"尚无已保存资料",
+            Self::Readable=>"当前资料可读取",
+            Self::MissingWithPrior=>"当前资料缺失，存在可读取的上一份；前往管理页审阅恢复",
+            Self::Damaged=>"当前资料或必要备份无效；前往管理页检查，不自动覆盖",
+            Self::Unsafe=>"文件类型或权限不安全；保留原资料",
+            Self::Unconfirmed=>"未能确认；资料可能正在变化，请稍后重新检查",
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RememberHealth { Absent, Matching, Stale, Unconfirmed }
+impl RememberHealth {
+    pub const fn text(self)->&'static str{
+        match self{
+            Self::Absent=>"未记住选用",
+            Self::Matching=>"记录与当前模板一致；不代表连接",
+            Self::Stale=>"记住项已过期；在连接页重新选择或忘记",
+            Self::Unconfirmed=>"记住项无法确认；不会自动修复或选用",
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct WorkspaceHealth{
+    pub catalog:StoreHealth,
+    pub templates:StoreHealth,
+    pub remembered:RememberHealth,
+}
+impl WorkspaceHealth {
+    fn catalog_observation(directory:PathBuf)->Result<StoreHealth>{
+        // Reuse the stricter existing no-follow bounded template reader for
+        // this observational catalog path. Do not open/create a LocalStore.
+        let observer=TemplateStore::new(directory)?;
+        let Some(store)=observer.existing()?else{return Ok(StoreHealth::Empty);};
+        let current=TemplateStore::read_exact_private(&store,"catalog",MAX_BYTES)?;
+        if let Some(raw)=current.as_ref(){
+            let parsed=Catalog::parse(raw)?;
+            return Ok(if parsed.entries().is_empty(){StoreHealth::Empty}else{StoreHealth::Readable});
+        }
+        let previous=TemplateStore::read_exact_private(&store,"catalog.previous",MAX_BYTES)?;
+        if TemplateStore::read_exact_private(&store,"catalog",MAX_BYTES)?.is_some(){
+            return Err(LocalError::Conflict);
+        }
+        match previous{
+            Some(raw)=>{Catalog::parse(&raw).map_err(|_|LocalError::NoBackup)?;Ok(StoreHealth::MissingWithPrior)}
+            None=>Ok(StoreHealth::Empty),
+        }
+    }
+    fn template_observation(directory:PathBuf)->(StoreHealth,RememberHealth){
+        let Ok(store)=TemplateStore::new(directory)else{return (StoreHealth::Unsafe,RememberHealth::Unconfirmed);};
+        let snapshot=store.load();
+        let health=match &snapshot{
+            Ok(value)=>if value.ports().is_empty(){StoreHealth::Empty}else{StoreHealth::Readable},
+            Err(error)=>StoreHealth::from_error(*error),
+        };
+        let record=match store.load_remembered(){
+            Ok(value)=>value,Err(_)=>return (health,RememberHealth::Unconfirmed),
+        };
+        let selection=if record.port().is_none(){RememberHealth::Absent}
+            else if let Ok(value)=snapshot{
+                // Recheck both exact observations; never restore into UI or
+                // treat independently changing records as a matching pair.
+                if store.load().ok().as_ref()!=Some(&value)||store.load_remembered().ok().as_ref()!=Some(&record){
+                    return (StoreHealth::Unconfirmed,RememberHealth::Unconfirmed);
+                }
+                if record.matches_saved(&value){RememberHealth::Matching}else{RememberHealth::Stale}
+            }else{RememberHealth::Unconfirmed};
+        (health,selection)
+    }
+    pub fn inspect(catalog:Option<PathBuf>,templates:Option<PathBuf>)->Self{
+        let catalog=catalog.map(Self::catalog_observation).map(|r|r.unwrap_or_else(StoreHealth::from_error)).unwrap_or(StoreHealth::Unconfirmed);
+        let (templates,remembered)=templates.map(Self::template_observation).unwrap_or((StoreHealth::Unconfirmed,RememberHealth::Unconfirmed));
+        Self{catalog,templates,remembered}
+    }
+    pub fn summary(self)->String{
+        format!("展示名称：{}\n直连模板：{}\n记住的选用：{}",self.catalog.text(),self.templates.text(),self.remembered.text())
+    }
+}
+
 fn same_private_metadata(a:&fs::Metadata,b:&fs::Metadata)->bool {
     a.dev()==b.dev() && a.ino()==b.ino() && a.mode()==b.mode()
         && a.uid()==b.uid() && a.gid()==b.gid() && a.nlink()==b.nlink()
@@ -1224,6 +1318,25 @@ mod tests {
         fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); }
     }
 
+    #[test]
+    fn workspace_health_observes_absent_and_unsafe_without_creating_files(){
+        let root=TestDir::new();
+        let catalog=root.0.join("catalog");
+        let templates=root.0.join("templates");
+        let check=||WorkspaceHealth::inspect(Some(catalog.clone()),Some(templates.clone()));
+        assert_eq!(check(),WorkspaceHealth{catalog:StoreHealth::Empty,templates:StoreHealth::Empty,remembered:RememberHealth::Absent});
+        assert!(!catalog.exists()&&!templates.exists());
+        for path in [&catalog,&templates]{
+            fs::DirBuilder::new().mode(0o700).create(path).unwrap();
+        }
+        let sentinel=root.0.join("sentinel");
+        fs::write(&sentinel,b"untouched").unwrap();
+        symlink(&sentinel,catalog.join("catalog")).unwrap();
+        symlink(&sentinel,templates.join("templates")).unwrap();
+        assert_eq!(check(),WorkspaceHealth{catalog:StoreHealth::Unsafe,templates:StoreHealth::Unsafe,remembered:RememberHealth::Absent});
+        assert!(!catalog.join("write.lock").exists()&&!templates.join("write.lock").exists());
+        assert_eq!(fs::read(&sentinel).unwrap(),b"untouched");
+    }
     #[test]
     fn typed_valid_previous_rollback_is_reviewed_reversible_and_never_reselects(){
         use crate::fixture_config::FixtureConfig;
