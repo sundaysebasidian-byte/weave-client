@@ -90,6 +90,27 @@ impl TunAddresses {
         matches!(addr, IpAddr::V4(ip) if u32::from(ip) == last)
     }
 
+    fn pool_id(&self, ip: IpAddr) -> Option<u16> {
+        if !self.enabled(ip.is_ipv4()) {
+            return None;
+        }
+        let id = match ip {
+            IpAddr::V4(v) => {
+                let mask = u32::from(self.end());
+                let addr = u32::from(v);
+                if addr & !mask != u32::from_be_bytes(self.pool_v4) {
+                    return None;
+                }
+                (addr & mask) as u16
+            }
+            IpAddr::V6(v) if u128::from(v) & !65535 == u128::from_be_bytes(self.pool_v6) => {
+                u128::from(v) as u16
+            }
+            _ => return None,
+        };
+        Some(id)
+    }
+
     fn end(&self) -> u16 {
         if self.enabled(true) {
             u16::MAX >> (self.prefix_v4 - 16)
@@ -212,21 +233,8 @@ impl Names {
         if self.gateway(ip) {
             return None;
         }
-        let id = match ip {
-            IpAddr::V4(v) => {
-                let mask = u32::from(self.addresses.end());
-                let addr = u32::from(v);
-                if addr & !mask != u32::from_be_bytes(self.addresses.pool_v4) {
-                    return Some(Host::Ip(ip));
-                }
-                (addr & mask) as u16
-            }
-            IpAddr::V6(v)
-                if u128::from(v) & !65535 == u128::from_be_bytes(self.addresses.pool_v6) =>
-            {
-                u128::from(v) as u16
-            }
-            _ => return Some(Host::Ip(ip)),
+        let Some(id) = self.addresses.pool_id(ip) else {
+            return Some(Host::Ip(ip));
         };
         let lease = self.leases.get_mut(&id)?;
         if lease.until <= now {
@@ -266,11 +274,60 @@ impl Names {
             } else {
                 out[3] |= 2; // SERVFAIL rather than evicting a live mapping.
             }
+        } else if q.kind == 12 {
+            // A reverse lookup must not keep a stale mapping alive or tell
+            // the upstream resolver about a private virtual address.
+            match reverse_address(&q.name).and_then(|ip| self.addresses.pool_id(ip)) {
+                Some(id) => {
+                    if let Some(lease) = self.leases.get(&id).filter(|lease| lease.until > now) {
+                        let ttl = lease
+                            .until
+                            .duration_since(now)
+                            .as_secs()
+                            .min(u64::from(TTL)) as u32;
+                        out[7] = 1;
+                        out.extend([192, 12, 0, 12, 0, 1]);
+                        out.extend(ttl.to_be_bytes());
+                        out.extend(((lease.name.len() + 2) as u16).to_be_bytes());
+                        crate::dns::push_name(&mut out, &lease.name);
+                    } else {
+                        out[3] |= 3;
+                    }
+                }
+                None => out[3] |= 4,
+            }
         } else if !matches!(q.kind, 64 | 65) {
             out[3] |= 4; // NOTIMP
         }
         extension(out, q.opt)
     }
+}
+
+fn reverse_address(name: &str) -> Option<IpAddr> {
+    if let Some(labels) = name.strip_suffix(".in-addr.arpa") {
+        let mut parts = labels.rsplit('.');
+        let mut octets = [0u8; 4];
+        for octet in &mut octets {
+            let label = parts.next()?;
+            if label.len() > 1 && label.starts_with('0') {
+                return None;
+            }
+            *octet = label.parse().ok()?;
+        }
+        return parts.next().is_none().then_some(octets.into());
+    }
+    let labels = name.strip_suffix(".ip6.arpa")?;
+    if labels.len() != 63 {
+        return None;
+    }
+    let mut address = 0u128;
+    for digit in labels.rsplit('.') {
+        if digit.len() != 1 {
+            return None;
+        }
+        address = (address << 4) | u128::from_str_radix(digit, 16).ok()?;
+    }
+    Some(Ipv6Addr::from(address).into())
 }
 
 fn header(wire: &[u8]) -> Vec<u8> {
@@ -476,6 +533,52 @@ mod tests {
         for n in 0..q.len() {
             assert!(names.reply(&q[..n], now).is_none());
         }
+    }
+
+    #[test]
+    fn ptr_is_local_and_cannot_extend_or_cross_a_virtual_lease() {
+        let now = Instant::now();
+        let mut names = Names::new();
+        assert_eq!(names.assign("item.test".into(), now), Some(4));
+        let ptr = |host: &str| {
+            let mut query = vec![1, 2, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0];
+            crate::dns::push_name(&mut query, host);
+            query.extend([0, 12, 0, 1]);
+            query
+        };
+        let v6 = format!("{:032x}", V6 | 4)
+            .chars()
+            .rev()
+            .map(|d| format!("{d}."))
+            .collect::<String>()
+            + "ip6.arpa";
+        for name in ["4.0.18.198.IN-ADDR.ARPA", v6.as_str()] {
+            let q = ptr(name);
+            let packet = names
+                .reply(&q, now + LEASE - Duration::from_secs(3))
+                .unwrap();
+            assert_eq!(&packet[..8], &[1, 2, 129, 128, 0, 1, 0, 1]);
+            assert_eq!(&packet[12..q.len()], &q[12..]);
+            assert_eq!(
+                &packet[q.len()..],
+                b"\xc0\x0c\0\x0c\0\x01\0\0\0\x03\0\x0b\x04item\x04test\0"
+            );
+            assert_eq!(names.reply(&q, now + LEASE).unwrap()[3], 131);
+        }
+        for bad in [
+            "4.0.18.in-addr.arpa",
+            "4.0.18.198.0.in-addr.arpa",
+            "04.0.18.198.in-addr.arpa",
+            "4.0.0.127.in-addr.arpa",
+            "4.ip6.arpa",
+        ] {
+            assert_eq!(names.reply(&ptr(bad), now).unwrap()[3], 132);
+        }
+        assert_eq!(
+            names.reply(&ptr("5.0.18.198.in-addr.arpa"), now).unwrap()[3],
+            131
+        );
+        assert_eq!(names.leases.len(), 1);
     }
 
     #[test]

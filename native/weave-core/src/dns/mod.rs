@@ -2,7 +2,7 @@
 mod cache;
 mod packet;
 use cache::State;
-pub(crate) use packet::{local_question, Question};
+pub(crate) use packet::{local_question, push_name, Question};
 mod routes;
 mod secure;
 mod stream;
@@ -119,11 +119,18 @@ impl Upstream {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AddressMode {
+    FakeIp,
+    RedirHost,
+}
+
 pub struct Resolver {
     pub(crate) sockets: crate::sockets::Sockets,
     upstreams: Vec<Upstream>,
     default: Route,
     routes: routes::Patterns<Route>,
+    mode: Option<AddressMode>,
     real: routes::Patterns<()>,
     hosts: HashMap<String, Arc<[IpAddr]>>,
     state: Mutex<State>,
@@ -141,6 +148,7 @@ impl Resolver {
             default: Route::new(0, mode)?,
             upstreams: vec![Upstream::new(server, options, tls)?],
             routes: routes::Patterns::default(),
+            mode: None,
             real: routes::Patterns::default(),
             hosts: HashMap::new(),
             state: Mutex::default(),

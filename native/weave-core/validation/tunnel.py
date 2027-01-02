@@ -373,7 +373,17 @@ def traffic(version, tcp_port, udp_port):
     assert reply[:2] == q[:2] and reply[2:8] == b"\x81\x80\0\1\0\1" and reply[12:len(q)] == q[12:]
     addr = str(ipaddress.ip_address(reply[-width:]))
     assert addr == (str(APP_POOL[4]) if version == 4 else "fdfe:dcba:9876:1::4")
-    print(f"TUN_DNS v{version} {addr} via={dns}", flush=True)
+    reverse = ipaddress.ip_address(addr).reverse_pointer.split(".")
+    ptr = q[:12] + b"".join(bytes([len(part)]) + part.encode("ascii") for part in reverse) + b"\0\0\x0c\0\1"
+    with socket.socket(family, socket.SOCK_DGRAM) as client:
+        client.settimeout(LIMIT)
+        client.connect((dns, 53))
+        client.send(ptr)
+        answer = client.recv(512)
+        assert answer[:12] == reply[:12] and answer[12:len(ptr)] == ptr[12:]
+        assert answer[len(ptr):len(ptr)+6] == b"\xc0\x0c\0\x0c\0\1"
+        assert answer[len(ptr)+10:] == b"\0\x0b\4item\4test\0"
+    print(f"TUN_DNS v{version} {addr} via={dns} ptr=ok", flush=True)
     real = q[:13] + b"real" + q[17:-4] + b"\0\1\0\1"
     with socket.socket(family, socket.SOCK_DGRAM) as client:
         client.settimeout(LIMIT)
@@ -441,7 +451,7 @@ def main():
         assert stats.active_tcp == stats.connecting == stats.failed == stats.overloaded == 0
         assert stats.tcp_uploaded == count + 4 * 29 and stats.tcp_downloaded == count + 12*BURSTS
         assert stats.udp_sent == stats.udp_received == 14+2*SAMPLES and stats.udp_dropped == 0
-        assert stats.dns_questions == 8 and dns.names == other.names == 1
+        assert stats.dns_questions == 10 and dns.names == other.names == 1
         assert engine.addresses() == -1
         assert engine.apply(b"MATCH,REJECT") == 0
         assert engine.stats().active_udp == 0

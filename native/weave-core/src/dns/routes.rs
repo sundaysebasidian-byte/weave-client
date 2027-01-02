@@ -1,5 +1,5 @@
 //! Domain routing belongs to the policy generation, just like the cache.
-use super::{DnsTls, Resolver, Route, Upstream};
+use super::{AddressMode, DnsTls, Resolver, Route, Upstream};
 use crate::policy::Host;
 use std::collections::HashMap;
 use std::net::IpAddr;
@@ -61,6 +61,14 @@ impl Resolver {
                     .ok()?;
                 self.hosts.insert(name, ips.into()).is_none().then_some(())
             }
+            ["DNS-MODE", mode] if self.mode.is_none() => {
+                self.mode = Some(match *mode {
+                    "fake-ip" => AddressMode::FakeIp,
+                    "redir-host" => AddressMode::RedirHost,
+                    _ => return None,
+                });
+                Some(())
+            }
             ["DNS-REAL", pattern] => self.real.insert(pattern, ()),
             ["DNS-POLICY", pattern, address, mode, options @ ..] => {
                 let candidate = Upstream::new(address.parse().ok()?, options, tls)?;
@@ -84,6 +92,8 @@ impl Resolver {
     }
 
     pub(crate) fn real_address(&self, name: &str) -> bool {
-        self.hosts.contains_key(name) || self.real.get(name).is_some()
+        self.mode == Some(AddressMode::RedirHost)
+            || self.hosts.contains_key(name)
+            || self.real.get(name).is_some()
     }
 }

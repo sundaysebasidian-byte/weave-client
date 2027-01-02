@@ -207,7 +207,10 @@ impl Policy {
                     Some(crate::Resolver::new(endpoint, mode, options, tls.clone()).ok_or(bad)?);
                 continue;
             }
-            if matches!(parts[0], "DNS-HOST" | "DNS-REAL" | "DNS-POLICY") {
+            if matches!(
+                parts[0],
+                "DNS-HOST" | "DNS-REAL" | "DNS-POLICY" | "DNS-MODE"
+            ) {
                 if in_rules {
                     return Err(bad);
                 }

@@ -1259,3 +1259,36 @@ fn local_whole_udp_opt_in_preserves_mtu_for_input_and_default_output() {
         }
     }
 }
+
+#[test]
+fn redir_host_returns_real_addresses_without_relabeling_traffic_to_shared_ips() {
+    let server = UdpSocket::bind((LOCAL, 0)).unwrap();
+    server.set_read_timeout(Some(WAIT)).unwrap();
+    let endpoint = server.local_addr().unwrap();
+    let rules = format!("DNS,{endpoint},A\nDNS-MODE,redir-host\nDNS-HOST,local.test,::1\nDOMAIN,shared.test,DIRECT\nMATCH,REJECT");
+    let mut tun = Tun::new(Policy::compile(&rules).unwrap(), 1500, 8).unwrap();
+    assert!(local_lookup(&mut tun, "shared.test", 1).is_none());
+    upstream_answer(&server, 0);
+    let packet = pump(&mut tun);
+    let (_, Transport::Udp(data)) = packet::parse(&packet).unwrap() else {
+        panic!()
+    };
+    assert!(data.ends_with(&[192, 0, 2, 20]));
+    assert_eq!(local_lookup(&mut tun, "Shared.TEST", 28).unwrap()[7], 0);
+    assert!(local_lookup(&mut tun, "local.test", 28)
+        .unwrap()
+        .ends_with(&std::net::Ipv6Addr::LOCALHOST.octets()));
+    let flow = from_client("192.0.2.20:80".parse().unwrap());
+    let refused = send(&mut tun, flow, hello());
+    assert_eq!(segment(&refused[0]).flags, RST | ACK);
+    assert_eq!(tun.stats().connecting, 0);
+    assert_eq!(tun.dns_stats().unwrap().udp_queries, 1);
+    tun.reload_rules(&rules.replace("redir-host", "fake-ip"))
+        .unwrap();
+    let virtual_ip = local_lookup(&mut tun, "shared.test", 1).unwrap();
+    assert!(virtual_ip.ends_with(&[198, 18, 0, 4]));
+    assert_eq!(tun.dns_stats().unwrap().udp_queries, 0);
+    assert!(tun
+        .reload_rules("DNS-MODE,redir-host\nMATCH,DIRECT")
+        .is_err());
+}

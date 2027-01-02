@@ -21,13 +21,17 @@ pub(super) fn question(id: [u8; 2], name: &str, kind: u16) -> Vec<u8> {
 pub(super) fn push_question(buf: &mut Vec<u8>, id: [u8; 2], name: &str, kind: u16) {
     buf.extend(id);
     buf.extend([1, 0, 0, 1, 0, 0, 0, 0, 0, 0]); // RD, one question
+    push_name(buf, name);
+    buf.extend(kind.to_be_bytes());
+    buf.extend(IN.to_be_bytes());
+}
+
+pub(crate) fn push_name(buf: &mut Vec<u8>, name: &str) {
     for label in name.split('.') {
         buf.push(label.len() as u8);
         buf.extend(label.as_bytes());
     }
     buf.push(0);
-    buf.extend(kind.to_be_bytes());
-    buf.extend(IN.to_be_bytes());
 }
 
 #[derive(Debug)]

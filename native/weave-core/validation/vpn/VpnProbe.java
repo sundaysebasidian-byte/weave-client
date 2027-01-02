@@ -15,6 +15,7 @@ import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
 import android.util.Log;
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.File;
 import java.io.FileReader;
@@ -211,6 +212,28 @@ public final class VpnProbe extends Activity {
         return Arrays.copyOf(reply.getData(), reply.getLength());
     }
 
+    private static byte[] reverseQuestion(byte[] q, byte[] ip) {
+        ByteArrayOutputStream ptr = new ByteArrayOutputStream();
+        ptr.write(q, 0, 12);
+        for (int i = ip.length - 1; i >= 0; i--) {
+            int value = ip[i] & 255;
+            if (ip.length == 4) {
+                byte[] part = Integer.toString(value).getBytes(StandardCharsets.US_ASCII);
+                ptr.write(part.length);
+                ptr.write(part, 0, part.length);
+            } else {
+                ptr.write(1);
+                ptr.write(Character.forDigit(value & 15, 16));
+                ptr.write(1);
+                ptr.write(Character.forDigit(value >>> 4, 16));
+            }
+        }
+        byte[] end = (ip.length == 4 ? "\7in-addr\4arpa" : "\3ip6\4arpa").getBytes(StandardCharsets.US_ASCII);
+        ptr.write(end, 0, end.length);
+        ptr.write(new byte[]{0,0,12,0,1}, 0, 5);
+        return ptr.toByteArray();
+    }
+
     private static InetAddress traffic(Network net, boolean v6, int tcp, int udp) throws IOException {
         InetAddress dns = InetAddress.getByName(v6 ? "fdfe:dcba:9876::2" : "172.19.0.2");
         byte[] q = {1,2,1,0,0,1,0,0,0,0,0,0,4,'i','t','e','m',4,'t','e','s','t',0,0,1,0,1};
@@ -221,6 +244,9 @@ public final class VpnProbe extends Activity {
             socket.setSoTimeout(WAIT);
             socket.connect(dns, 53);
             response = exchange(socket, q);
+            byte[] ptr = reverseQuestion(q, Arrays.copyOfRange(response, response.length - (v6 ? 16 : 4), response.length));
+            checkAnswer(ptr, exchange(socket, ptr), Arrays.copyOfRange(q, 12, q.length - 4));
+            Log.i(TAG, "TUN_PTR v" + (v6 ? 6 : 4) + " ok");
             byte[] real = q.clone();
             real[13] = 'r';
             real[14] = 'e';
@@ -520,7 +546,7 @@ public final class VpnProbe extends Activity {
             }
             long sent = 2L * SIZE + 2L * 6279 * seconds;
             int packets = 14 + seconds * 2;
-            int queries = 8 + 4 * (seconds == 0 ? DOMAINS : seconds);
+            int queries = 10 + 4 * (seconds == 0 ? DOMAINS : seconds);
             long[] expected = {0, 0, 0, 0, sent + 116 + tcpDns, sent + 2 + (seconds > 0 ? seconds + 1 : 0),
                 packets, packets, 0, queries};
             require(Arrays.equals(Arrays.copyOf(stats, expected.length), expected), "counts");

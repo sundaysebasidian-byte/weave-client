@@ -627,6 +627,9 @@ fn exact_and_closest_split_dns_share_a_cache_without_leaking_names() {
 #[test]
 fn invalid_dns_selectors_cannot_change_resolution() {
     for invalid in [
+        "DNS-MODE,real",
+        "DNS-MODE,redir-host,extra",
+        "DNS-MODE,fake-ip\nDNS-MODE,redir-host",
         "DNS-REAL,*",
         "DNS-REAL,+.",
         "DNS-REAL,127.0.0.1",
