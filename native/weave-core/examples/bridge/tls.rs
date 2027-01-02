@@ -249,26 +249,38 @@ pub unsafe extern "C" fn weave_lab_probe_tls_v2(port: u16, tls: *const Callbacks
         );
         if cycle < 2 {
             assert!(
-                s.tls_opened + s.tls_reused + s.dot_pipelined == 18
+                s.tls_opened + s.tls_reused + s.dot_pipelined + s.doh_pipelined == 18
                     && s.tls_opened <= 2
                     && s.tls_reconnected == 0,
                 "{s:?}"
             );
-            if proto == "DOT" {
-                assert_eq!((s.tls_opened, s.tls_reused, s.dot_pipelined), (1, 8, 9));
-            }
+            let expected = if proto == "DOT" {
+                (1, 8, 9, 0)
+            } else {
+                (1, 9, 0, 8)
+            };
+            assert_eq!(
+                (s.tls_opened, s.tls_reused, s.dot_pipelined, s.doh_pipelined),
+                expected
+            );
             println!(
                 "TLS_POOL {proto} opened={} reused={} idle={} pipelined={}",
-                s.tls_opened, s.tls_reused, s.tls_idle, s.dot_pipelined
+                s.tls_opened,
+                s.tls_reused,
+                s.tls_idle,
+                s.dot_pipelined + s.doh_pipelined
             );
         }
         if cycle >= 2 {
             if batches == u64::from(span) {
-                assert_eq!(s.tls_opened + s.tls_reused + s.dot_pipelined, queries);
+                assert_eq!(
+                    s.tls_opened + s.tls_reused + s.dot_pipelined + s.doh_pipelined,
+                    queries
+                );
                 assert!(s.tls_opened <= 2 && s.tls_idle <= 2, "{s:?}");
                 total_opened += s.tls_opened;
                 total_reused += s.tls_reused;
-                total_pipelined += s.dot_pipelined;
+                total_pipelined += s.dot_pipelined + s.doh_pipelined;
             }
             let n = cycle - 1;
             // A fixed timeline prevents accumulated scheduler slack on macOS.
@@ -284,6 +296,7 @@ pub unsafe extern "C" fn weave_lab_probe_tls_v2(port: u16, tls: *const Callbacks
             continue;
         }
         encrypted_tunnel(unsafe { *tls }, port, proto, path);
+        pair_latency(unsafe { *tls }, port, proto, path);
         burst(unsafe { *tls }, port, proto, path);
         for name in ["wrong.test", "untrusted.test", "stall.test"] {
             assert_eq!(apply(name, "A"), bound);
@@ -404,11 +417,20 @@ fn encrypted_tunnel(tls: Callbacks, port: u16, proto: &str, path: &str) {
         (0, 0, 0, 13, 1)
     );
     assert_eq!(s.dot_queries + s.doh_queries, 26);
-    assert_eq!(s.tls_opened + s.tls_reused + s.dot_pipelined, 26);
+    assert_eq!(
+        s.tls_opened + s.tls_reused + s.dot_pipelined + s.doh_pipelined,
+        26
+    );
     assert!(s.tls_opened <= 2 && s.tls_reconnected == 0);
-    if proto == "DOT" {
-        assert_eq!((s.tls_opened, s.tls_reused, s.dot_pipelined), (1, 12, 13));
-    }
+    let expected = if proto == "DOT" {
+        (1, 12, 13, 0)
+    } else {
+        (1, 13, 0, 12)
+    };
+    assert_eq!(
+        (s.tls_opened, s.tls_reused, s.dot_pipelined, s.doh_pipelined),
+        expected
+    );
     let t = tun.stats();
     assert_eq!(
         (
@@ -420,7 +442,49 @@ fn encrypted_tunnel(tls: Callbacks, port: u16, proto: &str, path: &str) {
         ),
         (12, 12, 14, 0, 0)
     );
-    println!("TLS_TUN {proto} domains=13 queries=26 real=2 opened={} reused={} pipelined={} udp=12 cleartext=0 virtual_us={elapsed}",s.tls_opened,s.tls_reused,s.dot_pipelined);
+    println!("TLS_TUN {proto} domains=13 queries=26 real=2 opened={} reused={} pipelined={} udp=12 cleartext=0 virtual_us={elapsed}",s.tls_opened,s.tls_reused,s.dot_pipelined + s.doh_pipelined);
+}
+
+fn pair_latency(tls: Callbacks, port: u16, proto: &str, path: &str) {
+    let ip = fixture_ip();
+    let cfg = format!("DNS,{ip}:{port},DUAL,{proto},resolver.test{path}\nMATCH,REJECT");
+    let policy =
+        weave_core::Policy::compile_with_tls(&cfg, Some(std::sync::Arc::new(tls))).unwrap();
+    let resolver = policy.resolver().unwrap();
+    for mode in ["single", "split"] {
+        let mut samples = [0u128; 32];
+        for i in 0..=32 {
+            let name = format!("{mode}{i}.test");
+            let start = Instant::now();
+            let answer = resolver.resolve(&name).unwrap();
+            let elapsed = start.elapsed().as_micros();
+            assert_eq!(
+                answer.as_ref(),
+                &[
+                    std::net::IpAddr::from(LOCAL),
+                    std::net::Ipv6Addr::LOCALHOST.into()
+                ]
+            );
+            if i != 0 {
+                samples[i - 1] = elapsed;
+            }
+        }
+        samples.sort_unstable();
+        println!("TLS_LATENCY {proto} response_records={mode} names=32 queries=64 warm_p50_us={} warm_p95_us={} max_us={}",samples[15],samples[30],samples[31]);
+    }
+    let s = resolver.stats();
+    assert_eq!(
+        (
+            s.tls_opened,
+            s.tls_idle,
+            s.tls_reconnected,
+            s.doh_queries + s.dot_queries,
+            s.hits,
+            s.errors
+        ),
+        (1, 1, 0, 132, 0, 0)
+    );
+    assert_eq!(s.tls_reused + s.doh_pipelined + s.dot_pipelined, 131);
 }
 
 // New names prevent the cache or identical-question coalescing from hiding load.

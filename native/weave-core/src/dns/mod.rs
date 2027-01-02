@@ -26,6 +26,7 @@ pub struct DnsStats {
     /// Additional queries sent in a single DoT write, separate from connection reuse.
     pub dot_pipelined: u64,
     pub doh_queries: u64,
+    pub doh_pipelined: u64,
     pub evictions: u64,
     pub tls_opened: u64,
     pub tls_reused: u64,
@@ -240,25 +241,28 @@ impl Query<'_> {
         let (ips, ttl, nxdomain) = if let Some(kind) = self.upstream.kind {
             self.family(name, kind, deadline)?
         } else {
-            let (v4, v6) =
-                if let Some(dot) = self.upstream.secure.as_ref().filter(|s| s.path.is_none()) {
-                    {
-                        let mut state = self.state.lock().unwrap();
+            let (v4, v6) = if let Some(secure) = &self.upstream.secure {
+                {
+                    let mut state = self.state.lock().unwrap();
+                    if secure.path.is_some() {
+                        state.stats.doh_queries += 2;
+                    } else {
                         state.stats.dot_queries += 2;
                         state.stats.dot_pipelined += 1;
                     }
-                    let [a, b] = dot.pair(self.upstream.server, name, deadline)?;
-                    (self.follow(a, A, deadline), self.follow(b, AAAA, deadline))
-                } else {
-                    std::thread::scope(|scope| {
-                        let v6 = std::thread::Builder::new()
-                            .name("weave-aaaa".into())
-                            .stack_size(256 * 1024)
-                            .spawn_scoped(scope, || self.family(name, AAAA, deadline))?;
-                        let v4 = self.family(name, A, deadline);
-                        Ok::<_, io::Error>((v4, v6.join().unwrap()))
-                    })?
-                };
+                }
+                let [a, b] = secure.pair(self.upstream.server, name, deadline)?;
+                (self.follow(a, A, deadline), self.follow(b, AAAA, deadline))
+            } else {
+                std::thread::scope(|scope| {
+                    let v6 = std::thread::Builder::new()
+                        .name("weave-aaaa".into())
+                        .stack_size(256 * 1024)
+                        .spawn_scoped(scope, || self.family(name, AAAA, deadline))?;
+                    let v4 = self.family(name, A, deadline);
+                    Ok::<_, io::Error>((v4, v6.join().unwrap()))
+                })?
+            };
             match (v4, v6) {
                 (Ok((mut a, t, n4)), Ok((b, u, n6))) => {
                     a.extend(b);

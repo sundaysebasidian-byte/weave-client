@@ -125,8 +125,11 @@ class Handler(socketserver.BaseRequestHandler):
                             response += b"Content-Length: %d\r\n\r\n" % len(data) + data
                         else:
                             response += b"Transfer-Encoding: chunked\r\n\r\n%x\r\n" % len(data) + data + b"\r\n0\r\n\r\n"
-                    stream.sendall(response[:1])
-                    stream.sendall(response[1:])
+                    if q[13:19] == b"single":
+                        stream.sendall(response)
+                    else:
+                        stream.sendall(response[:1])
+                        stream.sendall(response[1:])
 
 
 class Server(socketserver.ThreadingTCPServer):
@@ -234,9 +237,9 @@ if __name__ == "__main__":
         finally:
             server.shutdown()
             print("TLS_FIXTURE", dict(server.counts), flush=True)
-        expected = 9 + 13 + CYCLES
+        expected = 9 + 13 + 66 + CYCLES
         handshakes = server.counts.pop("authenticated")
         span = 30 if CYCLES % 60 == 0 else 1
-        assert 6 + CYCLES // span <= handshakes <= 38 + 2*CYCLES // span
+        assert 8 + CYCLES // span <= handshakes <= 38 + CYCLES // span
         assert server.counts == {"DoH1": expected+16, "DoH28": expected, "DoT1": expected+16, "DoT28": expected,
                                  "wrong.test": 2, "untrusted.test": 2, "stall.test": 2}

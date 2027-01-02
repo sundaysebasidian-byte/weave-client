@@ -37,6 +37,7 @@ struct Pool {
     opened: u64,
     reused: u64,
     reconnected: u64,
+    doh_pipelined: u64,
     active: usize,
     peak: usize,
     waits: u64,
@@ -100,6 +101,7 @@ impl Secure {
         stats.tls_opened += p.opened;
         stats.tls_reused += p.reused;
         stats.tls_reconnected += p.reconnected;
+        stats.doh_pipelined += p.doh_pipelined;
         stats.tls_idle += p.idle.len();
         stats.tls_active += p.active;
         stats.tls_peak = stats.tls_peak.max(p.peak);
@@ -137,7 +139,7 @@ impl Secure {
         }
     }
 
-    fn start(&self, server: SocketAddr, request: &[u8], deadline: Instant) -> io::Result<Session> {
+    fn reuse(&self, request: &[u8], deadline: Instant) -> io::Result<Option<Session>> {
         remaining(deadline)?;
         if let Some(mut item) = self.take() {
             let ready = item
@@ -148,7 +150,7 @@ impl Secure {
             match ready {
                 Ok(true) => {
                     self.pool.lock().unwrap().reused += 1;
-                    return Ok(item);
+                    return Ok(Some(item));
                 }
                 // Idle peers may close before the next query. Only retry before
                 // receiving any response byte, once, on the original deadline.
@@ -164,6 +166,17 @@ impl Secure {
             }
             self.pool.lock().unwrap().reconnected += 1;
         }
+        Ok(None)
+    }
+
+    fn start(&self, server: SocketAddr, request: &[u8], deadline: Instant) -> io::Result<Session> {
+        if let Some(s) = self.reuse(request, deadline)? {
+            return Ok(s);
+        }
+        self.open(server, request, deadline)
+    }
+
+    fn open(&self, server: SocketAddr, request: &[u8], deadline: Instant) -> io::Result<Session> {
         remaining(deadline)?;
         let stream = self.tls.request(server, &self.name, request, deadline)?;
         self.pool.lock().unwrap().opened += 1;
@@ -180,13 +193,16 @@ impl Secure {
         deadline: Instant,
     ) -> io::Result<[Reply; 2]> {
         let _permit = self.acquire(deadline)?;
+        if let Some(path) = &self.path {
+            return self.http_pair(server, path, name, deadline);
+        }
         let [a, b, c, d] = crate::random::bytes()?;
         let id4 = [a, b];
         let mut id6 = [c, d];
         if id4 == id6 {
             id6[1] ^= 1;
         }
-        let mut request = Vec::with_capacity((name.len() + 20) * 2);
+        let mut request = Vec::with_capacity((packet::question_len(name) + 2) * 2);
         for (id, kind) in [(id4, packet::A), (id6, packet::AAAA)] {
             let offset = request.len();
             request.extend([0, 0]);
@@ -225,6 +241,56 @@ impl Secure {
         Ok(if reverse { [two, one] } else { [one, two] })
     }
 
+    fn push_http(&self, out: &mut Vec<u8>, path: &str, port: u16, name: &str, kind: u16) {
+        use std::io::Write;
+        write!(out, "POST {path} HTTP/1.1\r\nHost: {}", self.name).unwrap();
+        if port != 443 {
+            write!(out, ":{port}").unwrap();
+        }
+        write!(out, "\r\nAccept: application/dns-message\r\nContent-Type: application/dns-message\r\nContent-Length: {}\r\n\r\n",packet::question_len(name)).unwrap();
+        packet::push_question(out, [0; 2], name, kind);
+    }
+
+    fn http_pair(
+        &self,
+        server: SocketAddr,
+        path: &str,
+        name: &str,
+        deadline: Instant,
+    ) -> io::Result<[Reply; 2]> {
+        let mut request = Vec::with_capacity(2 * (160 + path.len() + self.name.len() + name.len()));
+        self.push_http(&mut request, path, server.port(), name, packet::A);
+        let split = request.len();
+        self.push_http(&mut request, path, server.port(), name, packet::AAAA);
+        // Pipeline only known read-only DNS questions on a peer that has
+        // already accepted persistence. HTTP/1.1 replies must be in order.
+        let (first, mut next) = if let Some(mut session) = self.reuse(&request, deadline)? {
+            let (a, keep) = http_answer(&mut session, name, packet::A)?;
+            remaining(deadline)?;
+            if keep && !session.reader.fill_buf()?.is_empty() {
+                let (aaaa, keep) = http_answer(&mut session, name, packet::AAAA)?;
+                remaining(deadline)?;
+                self.finish(session, keep)?;
+                self.pool.lock().unwrap().doh_pipelined += 1;
+                return Ok([a, aaaa]);
+            }
+            // No bytes of the second reply arrived. Repeat only that
+            // unanswered question once, never a malformed or partial reply.
+            self.finish(session, false)?;
+            self.pool.lock().unwrap().reconnected += 1;
+            (a, self.open(server, &request[split..], deadline)?)
+        } else {
+            let mut session = self.open(server, &request[..split], deadline)?;
+            let (a, keep) = http_answer(&mut session, name, packet::A)?;
+            self.finish(session, keep)?;
+            (a, self.start(server, &request[split..], deadline)?)
+        };
+        let (second, keep) = http_answer(&mut next, name, packet::AAAA)?;
+        remaining(deadline)?;
+        self.finish(next, keep)?;
+        Ok([first, second])
+    }
+
     pub fn exchange(
         &self,
         server: SocketAddr,
@@ -234,35 +300,26 @@ impl Secure {
         deadline: Instant,
     ) -> io::Result<Reply> {
         let _permit = self.acquire(deadline)?;
-        let q = packet::question(id, name, kind);
-        let mut request = if let Some(path) = &self.path {
-            let host = if server.port() == 443 {
-                self.name.clone()
-            } else {
-                format!("{}:{}", self.name, server.port())
-            };
-            format!("POST {path} HTTP/1.1\r\nHost: {host}\r\nAccept: application/dns-message\r\nContent-Type: application/dns-message\r\nContent-Length: {}\r\n\r\n",q.len()).into_bytes()
+        let mut request = Vec::new();
+        if let Some(path) = &self.path {
+            request.reserve(160 + path.len() + self.name.len() + name.len());
+            self.push_http(&mut request, path, server.port(), name, kind);
         } else {
-            (q.len() as u16).to_be_bytes().to_vec()
-        };
-        request.extend(q);
-        remaining(deadline)?;
-        let mut session = self.start(server, &request, deadline)?;
-        let mut stream = &mut session.reader;
-        let (body, age, keep) = if self.path.is_some() {
-            response(&mut stream)?
-        } else {
-            (read_dot(&mut stream)?, 0, true)
-        };
-        remaining(deadline)?;
-        let mut reply = packet::decode(&body, id, name, kind)?;
-        match &mut reply {
-            Reply::Answer(_, ttl) | Reply::Negative(ttl, _) | Reply::Alias(_, ttl) => {
-                *ttl = ttl.saturating_sub(age)
-            }
-            Reply::Truncated => return Err(invalid()),
-            Reply::Failure => (),
+            request.reserve(packet::question_len(name) + 2);
+            request.extend((packet::question_len(name) as u16).to_be_bytes());
+            packet::push_question(&mut request, id, name, kind);
         }
+        let mut session = self.start(server, &request, deadline)?;
+        let (reply, keep) = if self.path.is_some() {
+            http_answer(&mut session, name, kind)?
+        } else {
+            let reply = packet::decode(&read_dot(&mut session.reader)?, id, name, kind)?;
+            if matches!(reply, Reply::Truncated) {
+                return Err(invalid());
+            }
+            (reply, true)
+        };
+        remaining(deadline)?;
         self.finish(session, keep)?;
         Ok(reply)
     }
@@ -311,7 +368,25 @@ fn line(reader: &mut impl BufRead, budget: &mut usize) -> io::Result<String> {
     Ok(line)
 }
 
-fn response(mut reader: impl BufRead) -> io::Result<(Vec<u8>, u32, bool)> {
+struct Freshness {
+    age: u32,
+    max_age: u32,
+}
+
+fn http_answer(session: &mut Session, name: &str, kind: u16) -> io::Result<(Reply, bool)> {
+    let (body, fresh, keep) = response(&mut session.reader)?;
+    let mut reply = packet::decode(&body, [0; 2], name, kind)?;
+    match &mut reply {
+        Reply::Answer(_, ttl) | Reply::Negative(ttl, _) | Reply::Alias(_, ttl) => {
+            *ttl = (*ttl).min(fresh.max_age).saturating_sub(fresh.age)
+        }
+        Reply::Truncated => return Err(invalid()),
+        Reply::Failure => (),
+    }
+    Ok((reply, keep))
+}
+
+fn response(mut reader: impl BufRead) -> io::Result<(Vec<u8>, Freshness, bool)> {
     let mut budget = 16384;
     let status = line(&mut reader, &mut budget)?;
     if !status.starts_with("HTTP/1.1 200 ") {
@@ -322,7 +397,7 @@ fn response(mut reader: impl BufRead) -> io::Result<(Vec<u8>, u32, bool)> {
     let mut chunked = false;
     let mut dns = false;
     let mut age = None;
-    let mut no_cache = false;
+    let mut max_age = u32::MAX;
     loop {
         let header = line(&mut reader, &mut budget)?;
         if header.is_empty() {
@@ -352,7 +427,19 @@ fn response(mut reader: impl BufRead) -> io::Result<(Vec<u8>, u32, bool)> {
             "cache-control" => {
                 for directive in value.split(',') {
                     let directive = directive.trim().to_ascii_lowercase();
-                    no_cache |= matches!(directive.as_str(), "no-cache" | "no-store" | "max-age=0");
+                    let (key, value) = directive.split_once('=').unwrap_or((&directive, ""));
+                    match key.trim_end() {
+                        "no-cache" | "no-store" => max_age = 0,
+                        "max-age" => {
+                            let value = value.trim();
+                            let seconds = value
+                                .strip_prefix('"')
+                                .and_then(|s| s.strip_suffix('"'))
+                                .unwrap_or(value);
+                            max_age = max_age.min(seconds.parse::<u32>().unwrap_or(0));
+                        }
+                        _ => (),
+                    }
                 }
             }
             "content-type" | "content-length" | "transfer-encoding" | "content-encoding"
@@ -363,9 +450,12 @@ fn response(mut reader: impl BufRead) -> io::Result<(Vec<u8>, u32, bool)> {
     if !dns || chunked == length.is_some() {
         return Err(invalid());
     }
-    let age = if no_cache { u32::MAX } else { age.unwrap_or(0) };
+    let fresh = Freshness {
+        age: age.unwrap_or(0),
+        max_age,
+    };
     if let Some(n) = length {
-        return Ok((read_body(&mut reader, n)?, age, keep));
+        return Ok((read_body(&mut reader, n)?, fresh, keep));
     }
     let mut body = Vec::new();
     loop {
@@ -378,7 +468,7 @@ fn response(mut reader: impl BufRead) -> io::Result<(Vec<u8>, u32, bool)> {
             if body.len() < 12 || !line(&mut reader, &mut budget)?.is_empty() {
                 return Err(invalid());
             }
-            return Ok((body, age, keep));
+            return Ok((body, fresh, keep));
         }
         let start = body.len();
         if start + n > 65535 {

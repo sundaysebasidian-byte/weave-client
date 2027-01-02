@@ -7,8 +7,13 @@ const CNAME: u16 = 5;
 const SOA: u16 = 6;
 const IN: u16 = 1;
 
+pub(super) fn question_len(name: &str) -> usize {
+    // Header, initial label length, root label, QTYPE and QCLASS.
+    name.len() + 12 + 2 + 4
+}
+
 pub(super) fn question(id: [u8; 2], name: &str, kind: u16) -> Vec<u8> {
-    let mut buf = Vec::with_capacity(name.len() + 18);
+    let mut buf = Vec::with_capacity(question_len(name));
     push_question(&mut buf, id, name, kind);
     buf
 }

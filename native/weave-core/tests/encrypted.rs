@@ -77,6 +77,32 @@ impl Fixture {
             &request[2..]
         } else {
             let n = request.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+            let length = std::str::from_utf8(&request[..n])
+                .unwrap()
+                .lines()
+                .find_map(|line| line.strip_prefix("Content-Length: "))
+                .unwrap()
+                .parse::<usize>()
+                .unwrap();
+            if request.len() > n + length {
+                let (first, second) = request.split_at(n + length);
+                let a = self.response(first);
+                let mut b = self.response(second);
+                assert_eq!((first[first.len() - 3], second[second.len() - 3]), (1, 28));
+                return match self.0 {
+                    "close-between" => Fixture("close").response(first),
+                    "eof-between" => a,
+                    "reversed" => [b, a].concat(),
+                    "second-short" => {
+                        b.pop();
+                        [a, b].concat()
+                    }
+                    "second-extra" => [a.clone(), b, a].concat(),
+                    "second-wrong" => [a, Fixture("mismatch").response(second)].concat(),
+                    "second-close" => [a, Fixture("close").response(second)].concat(),
+                    _ => [a, b].concat(),
+                };
+            }
             assert_eq!(std::str::from_utf8(&request[..n]).unwrap(),
                 format!("POST /dns-query HTTP/1.1\r\nHost: resolver.test:9443\r\nAccept: application/dns-message\r\nContent-Type: application/dns-message\r\nContent-Length: {}\r\n\r\n",request.len()-n));
             assert_eq!(&request[n..n + 2], &[0, 0]);
@@ -107,6 +133,12 @@ impl Fixture {
                 "close" => format!("Connection: keep-alive, Close\r\nContent-Length: {n}"),
                 "chunked" => "Transfer-Encoding: chunked".to_string(),
                 "stale" => format!("Age: 61\r\nContent-Length: {n}"),
+                "max-age" => {
+                    format!("Age: 10\r\nCache-Control: private, max-age=10\r\nContent-Length: {n}")
+                }
+                "max-quoted" => {
+                    format!("Age: 10\r\nCache-Control: MAX-AGE=\"5\"\r\nContent-Length: {n}")
+                }
                 "uncacheable" => format!("Cache-Control: no-store\r\nContent-Length: {n}"),
                 "duplicate" => format!("Content-Length: {n}\r\nContent-Length: {n}"),
                 "ambiguous" => format!("Content-Length: {n}\r\nTransfer-Encoding: chunked"),
@@ -287,7 +319,7 @@ fn dns_failure_never_uses_cleartext_or_caches_an_error() {
 
 #[test]
 fn doh_age_and_no_store_prevent_stale_hits() {
-    for reply in ["stale", "uncacheable"] {
+    for reply in ["stale", "uncacheable", "max-age", "max-quoted"] {
         let p = policy(DOH, reply);
         let r = p.resolver().unwrap();
         r.resolve("item.test").unwrap();
@@ -413,4 +445,69 @@ fn identical_split_dns_routes_reuse_the_authenticated_endpoint() {
         ),
         (8, 4, 1, 2, 3, 2)
     );
+}
+
+#[test]
+fn warm_dual_cost_includes_dns_decoding_and_cache_insertions() {
+    for mode in [DOT, DOH] {
+        let p = policy(mode, "");
+        let r = p.resolver().unwrap();
+        let mut times = Vec::new();
+        for i in 0..512 {
+            let name = format!("dual{i}.test");
+            let start = Instant::now();
+            let ips = r.resolve(&name).unwrap();
+            times.push(start.elapsed().as_nanos());
+            assert_eq!(ips.len(), 2);
+        }
+        times.sort_unstable();
+        let s = r.stats();
+        assert_eq!((s.entries, s.misses, s.hits, s.errors), (512, 512, 0, 0));
+        assert_eq!(s.doh_queries + s.dot_queries, 1024);
+        println!("TLS_DUAL fixture=in_memory protocol={mode} queries=1024 opened={} reused={} p50_ns={} p95_ns={}",s.tls_opened,s.tls_reused,times[255],times[486]);
+    }
+}
+
+#[test]
+fn dual_doh_reuses_a_persistent_peer_and_checks_each_response() {
+    for mode in [
+        "",
+        "chunked",
+        "close-between",
+        "eof-between",
+        "second-close",
+        "reversed",
+        "second-short",
+        "second-extra",
+        "second-wrong",
+    ] {
+        let p = policy(DOH, mode);
+        let r = p.resolver().unwrap();
+        assert_eq!(r.resolve("first.test").unwrap().len(), 2);
+        let result = r.resolve("second.test");
+        let s = r.stats();
+        match mode {
+            "reversed" | "second-short" | "second-extra" | "second-wrong" => {
+                assert!(result.is_err(), "{mode}");
+                assert_eq!(
+                    (s.tls_opened, s.entries, s.tls_idle, s.errors),
+                    (1, 1, 0, 1)
+                );
+            }
+            "close-between" | "eof-between" => {
+                assert_eq!(result.unwrap().len(), 2);
+                assert_eq!(
+                    (s.tls_opened, s.tls_reused, s.tls_idle, s.entries),
+                    (2, 2, 1, 2)
+                );
+            }
+            _ => {
+                assert_eq!(result.unwrap().len(), 2);
+                assert_eq!(
+                    (s.tls_opened, s.tls_reused, s.tls_idle, s.entries),
+                    (1, 2, usize::from(mode != "second-close"), 2)
+                );
+            }
+        }
+    }
 }
