@@ -15,6 +15,18 @@ struct SecretStore: Sendable {
         return String(decoding: data, as: UTF8.self)
     }
 
+    /// Cold startup distinguishes a genuinely absent item (the normal empty
+    /// value) from an authentication/access/transport failure. No fallback secret
+    /// or protected routing defaults on a failed read.
+    func readForColdStartup(_ account: String,
+                            reader: ([String: Any]) -> (OSStatus, Data?) = { ColdKeychainRead.copy($0) }) -> String? {
+        let (status, data) = reader(base(account))
+        if status == errSecItemNotFound && data == nil { return "" }
+        guard status == errSecSuccess, let data, !data.isEmpty,
+              let value = String(data: data, encoding: .utf8) else { return nil }
+        return value
+    }
+
     /// An empty value removes the item.
     func write(_ value: String, for account: String) throws {
         let query = base(account)
