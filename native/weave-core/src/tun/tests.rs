@@ -458,3 +458,106 @@ fn oversized_real_dns_rrset_is_truncated_only_for_udp() {
     assert_eq!((full[4], full[9]), (0x81, 48));
     assert_eq!(&full[full.len() - 4..], &[192, 0, 2, 48]);
 }
+
+#[test]
+fn idle_tcp_flows_release_large_buffers_and_can_resume() {
+    let mut tun = Tun::new(Policy::compile("MATCH,REJECT").unwrap(), 1500, 128).unwrap();
+    let mut peers = Vec::new();
+    let payload = Q.repeat(45);
+    for i in 0..128 {
+        let mut flow = from_client("198.18.0.2:53".parse().unwrap());
+        flow.remote.set_port(14000 + i);
+        let reply = send(&mut tun, flow, hello());
+        let syn = segment(&reply[0]);
+        let mut request = Segment {
+            seq: syn.ack,
+            ack: syn.seq.wrapping_add(1),
+            flags: ACK,
+            window: 65535,
+            mss: None,
+            data: &[],
+        };
+        for _ in 0..5 {
+            let frames = send(
+                &mut tun,
+                flow,
+                Segment {
+                    data: &payload,
+                    ..request
+                },
+            );
+            assert!(!frames.is_empty());
+            request.seq = request.seq.wrapping_add(payload.len() as u32);
+        }
+        request.ack = request.ack.wrapping_add(45 * 45 * 5);
+        assert!(send(&mut tun, flow, request).is_empty());
+        peers.push((flow, request));
+    }
+    let bytes = tun.tcp_buffer_bytes();
+    assert!(bytes >= 128 * 10000);
+    let start = Instant::now();
+    while tun.tcp_buffer_bytes() > 0 && start.elapsed() < Duration::from_secs(3) {
+        tun.poll(Duration::from_millis(100), |_| {
+            panic!("unexpected retransmission")
+        })
+        .unwrap();
+    }
+    println!(
+        "TUN_BUFFERS active=128 before={bytes} after={} elapsed_ms={}",
+        tun.tcp_buffer_bytes(),
+        start.elapsed().as_millis()
+    );
+    assert_eq!(tun.stats().active_tcp, 128);
+    assert_eq!(tun.tcp_buffer_bytes(), 0);
+    for (flow, request) in peers {
+        let reply = send(&mut tun, flow, Segment { data: Q, ..request });
+        assert_eq!(segment(&reply[0]).data.len(), 45);
+    }
+}
+
+#[test]
+fn expired_udp_address_is_rechecked_off_thread_without_changing_the_source_port() {
+    let dns = UdpSocket::bind((LOCAL, 0)).unwrap();
+    dns.set_read_timeout(Some(WAIT)).unwrap();
+    let echo = UdpSocket::bind((LOCAL, 0)).unwrap();
+    echo.set_nonblocking(true).unwrap();
+    let policy = Policy::compile(&format!(
+        "DNS,{},A\nDOMAIN,item.test,DIRECT\nMATCH,REJECT",
+        dns.local_addr().unwrap()
+    ))
+    .unwrap();
+    let mut tun = Tun::new(policy, 1500, 4).unwrap();
+    let addr = local_lookup(&mut tun, "item.test", 1).unwrap();
+    let ip = Ipv4Addr::from(<[u8; 4]>::try_from(&addr[addr.len() - 4..]).unwrap());
+    let key = from_client((ip, echo.local_addr().unwrap().port()).into());
+    let mut first = None;
+    for i in 0..2u8 {
+        let mut packet = Vec::new();
+        key.udp(&mut packet, &[i]);
+        tun.input(&packet, |_| panic!()).unwrap();
+        assert_eq!(tun.stats().connecting, 1);
+        let mut buf = [0; 512];
+        let (n, peer) = dns.recv_from(&mut buf).unwrap();
+        let mut reply = buf[..n].to_vec();
+        reply[2] = 0x81;
+        reply[3] = 0x80;
+        reply[7] = 1;
+        reply.extend([192, 12, 0, 1, 0, 1, 0, 0, 0, 0, 0, 4, 127, 0, 0, 1]);
+        dns.send_to(&reply, peer).unwrap();
+        let start = Instant::now();
+        let remote = loop {
+            assert!(start.elapsed() < WAIT);
+            tun.poll(Duration::from_millis(30), |_| panic!()).unwrap();
+            if let Ok((n, source)) = echo.recv_from(&mut buf) {
+                assert_eq!(&buf[..n], &[i]);
+                break source;
+            }
+        };
+        assert_eq!(*first.get_or_insert(remote), remote);
+        echo.send_to(&[i, 2, 3], remote).unwrap();
+        let reply = pump(&mut tun);
+        assert_eq!(&reply[reply.len() - 3..], &[i, 2, 3]);
+    }
+    assert_eq!(tun.dns_stats().unwrap().udp_queries, 2);
+    assert_eq!(tun.stats().udp_dropped, 0);
+}

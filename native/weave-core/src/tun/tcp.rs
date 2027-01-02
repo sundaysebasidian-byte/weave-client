@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 const WINDOW: usize = u16::MAX as usize;
 const IDLE: Duration = Duration::from_secs(2 * 3600);
+const RECLAIM: Duration = Duration::from_secs(2);
 const CLOSING: Duration = Duration::from_secs(120);
 
 pub(super) enum Backend {
@@ -44,6 +45,7 @@ pub(super) struct Session {
     retry: Option<Instant>,
     retries: u8,
     idle: Instant,
+    reclaim: Option<Instant>,
 }
 
 impl Session {
@@ -88,10 +90,15 @@ impl Session {
             retry: None,
             retries: 0,
             idle: now + IDLE,
+            reclaim: None,
         };
         session.syn_ack(output);
         session.arm(now);
         Ok(session)
+    }
+
+    pub fn buffer_bytes(&self) -> usize {
+        self.upload.capacity() + self.download.capacity()
     }
 
     fn in_flight(&self) -> usize {
@@ -151,6 +158,10 @@ impl Session {
     }
 
     fn transmit(&mut self, now: Instant, out: &mut Output<'_>) {
+        // Reuse queues during a burst. Reclaim surplus capacity only once idle.
+        if self.buffer_bytes() > 4096 {
+            self.reclaim = Some(now + RECLAIM);
+        }
         let end = self.download.len().min(self.peer_window).min(self.burst);
         while self.sent < end {
             self.sent += self.segment(self.sent, end - self.sent, out);
@@ -391,7 +402,9 @@ impl Session {
                     ready.interest(socket, self.read_budget() > 0, !self.upload.is_empty());
             }
         }
-        self.idle.min(self.retry.unwrap_or(self.idle))
+        self.idle
+            .min(self.retry.unwrap_or(self.idle))
+            .min(self.reclaim.unwrap_or(self.idle))
     }
 
     pub fn poll(
@@ -430,6 +443,14 @@ impl Session {
                 self.ack(out);
             }
             self.transmit(now, out);
+        }
+        if self.reclaim.is_some_and(|t| now >= t) {
+            self.reclaim = None;
+            for queue in [&mut self.upload, &mut self.download] {
+                if queue.len() <= queue.capacity() / 4 {
+                    queue.shrink_to_fit();
+                }
+            }
         }
         if self.retry.is_some_and(|t| now >= t) {
             self.retry = None;

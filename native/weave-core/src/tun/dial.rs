@@ -17,6 +17,7 @@ use std::time::Instant;
 
 pub(super) enum Work {
     Dial(Target),
+    Refresh(Box<super::Datagram>),
     Resolve(Real),
 }
 
@@ -54,6 +55,16 @@ impl Job {
                     answer,
                     generation: Arc::downgrade(&self.policy),
                 }));
+            }
+            Work::Refresh(udp) if valid => {
+                let super::Datagram {
+                    mut path,
+                    target,
+                    header,
+                    ..
+                } = *udp;
+                path.refresh(&self.policy)?;
+                return Ok(Connected::Datagram(path, target, header));
             }
             Work::Dial(target) if valid => target,
             _ => return Err(ErrorKind::Interrupted.into()),

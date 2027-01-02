@@ -64,7 +64,11 @@ impl Path {
         }
     }
 
-    fn refresh(&mut self, policy: &Policy) -> io::Result<bool> {
+    pub(crate) fn needs_refresh(&self, now: Instant) -> bool {
+        matches!(&self.via,Via::Direct{expires:Some(end),..} if *end <= now)
+    }
+
+    pub(crate) fn refresh(&mut self, policy: &Policy) -> io::Result<bool> {
         let Via::Direct {
             target:
                 Target {
@@ -201,15 +205,23 @@ impl Path {
         Ok(ready.signaled(self.data_index))
     }
 
-    pub(crate) fn tunnel_send(&mut self, header: &mut Vec<u8>, data: &[u8]) -> io::Result<()> {
+    pub(crate) fn tunnel_send(
+        &mut self,
+        header: &[u8],
+        data: &[u8],
+        scratch: &mut [u8],
+    ) -> io::Result<()> {
         if matches!(self.via, Via::Direct { .. }) {
             self.socket.send(data)?;
         } else {
-            let n = header.len();
-            header.extend_from_slice(data);
-            let result = self.socket.send(header);
-            header.truncate(n);
-            result?;
+            let n = header.len() + data.len();
+            if n > MAX_PACKET {
+                return Err(ErrorKind::InvalidData.into());
+            }
+            let (prefix, payload) = scratch[..n].split_at_mut(header.len());
+            prefix.copy_from_slice(header);
+            payload.copy_from_slice(data);
+            self.socket.send(&scratch[..n])?;
         }
         self.used = Instant::now();
         Ok(())

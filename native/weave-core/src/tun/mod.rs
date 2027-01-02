@@ -102,14 +102,20 @@ struct Datagram {
 }
 
 impl Datagram {
-    fn send(&mut self, data: &[u8], now: Instant, out: &mut Output<'_>) -> bool {
-        match self.path.tunnel_send(&mut self.header, data) {
+    fn send(
+        &mut self,
+        data: &[u8],
+        scratch: &mut [u8],
+        now: Instant,
+        out: &mut Output<'_>,
+    ) -> bool {
+        match self.path.tunnel_send(&self.header, data, scratch) {
             Ok(()) => {
                 self.until = now + UDP_IDLE;
                 out.stats.udp_sent += 1;
                 true
             }
-            Err(e) if e.kind() == ErrorKind::WouldBlock => {
+            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::InvalidData) => {
                 out.stats.udp_dropped += 1;
                 true
             }
@@ -196,6 +202,16 @@ impl Tun {
             connecting: self.engine.pending.len(),
             ..self.stats
         }
+    }
+
+    /// Reserved bytes in the two TCP payload queues. Excludes sockets,
+    /// shared scratch space, DNS state and allocator metadata.
+    pub fn tcp_buffer_bytes(&self) -> usize {
+        self.engine
+            .tcp
+            .values()
+            .map(tcp::Session::buffer_bytes)
+            .sum()
     }
 
     pub fn dns_stats(&self) -> Option<crate::DnsStats> {
@@ -340,6 +356,18 @@ impl Engine {
             out.stats.rejected += 1;
             return false;
         }
+        self.start(key, first, policy, Work::Dial(target), now, out)
+    }
+
+    fn start(
+        &mut self,
+        key: (Flow, Network),
+        first: First,
+        policy: Arc<Policy>,
+        work: Work,
+        now: Instant,
+        out: &mut Output<'_>,
+    ) -> bool {
         let until = now + wire::HANDSHAKE;
         self.next = self.next.wrapping_add(1);
         let ticket = self.next;
@@ -349,7 +377,7 @@ impl Engine {
                 key,
                 ticket,
                 policy,
-                work: Work::Dial(target),
+                work,
                 until,
             })
             .is_err()
@@ -387,13 +415,14 @@ impl Engine {
             return;
         }
         if let Some(datagram) = self.udp.get_mut(&key) {
-            if now < datagram.until {
-                if !datagram.send(data, now, out) {
+            if now >= datagram.until {
+                self.udp.remove(&key);
+            } else if !datagram.path.needs_refresh(now) {
+                if !datagram.send(data, &mut self.buffer, now, out) {
                     self.udp.remove(&key);
                 }
                 return;
             }
-            self.udp.remove(&key);
         }
         if self.queued_bytes + data.len() > PENDING_BYTES {
             out.stats.udp_dropped += 1;
@@ -412,7 +441,20 @@ impl Engine {
             }
             return;
         }
-        self.open(id, First::Udp(vec![data.into()]), now, out);
+        let first = First::Udp(vec![data.into()]);
+        if let Some(expired) = self.udp.remove(&key) {
+            let policy = self.shared.policy.read().unwrap().clone();
+            self.start(
+                id,
+                first,
+                policy,
+                Work::Refresh(Box::new(expired)),
+                now,
+                out,
+            );
+        } else {
+            self.open(id, first, now, out);
+        }
     }
 
     fn segment(
@@ -528,7 +570,10 @@ impl Engine {
                         header,
                         until: now + UDP_IDLE,
                     };
-                    if messages.iter().all(|data| udp.send(data, now, out)) {
+                    if messages
+                        .iter()
+                        .all(|data| udp.send(data, &mut self.buffer, now, out))
+                    {
                         self.udp.insert(key, udp);
                     }
                 }
