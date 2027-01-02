@@ -144,12 +144,16 @@ import WeaveCoreRuntime
     @MainActor private final class Fixture {
         let model: AppModel
         private let defaults: UserDefaults
-        private let suite = "weave.tests.interaction.\(UUID())"
+        private let suite: String
         private let folder: URL
 
         init() throws {
-            folder = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
-            defaults = try #require(UserDefaults(suiteName: suite))
+            let suite = "weave.tests.interaction.\(UUID())"
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+            let defaults = try #require(UserDefaults(suiteName: suite))
+            self.suite = suite
+            self.folder = folder
+            self.defaults = defaults
             let proxy = SystemProxyManager(transactionURL: folder.appendingPathComponent("proxy.json"), runCommand: { _, _ in
                 throw WeaveMacError.message("No system commands expected")
             })
