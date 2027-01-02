@@ -161,7 +161,7 @@ JNIEXPORT jint JNICALL Java_io_weave_lab_VpnProbe_step(JNIEnv *env, jclass cls, 
         int rc = weave_lab_tun_step(t, data, (size_t)n, 0, write_frame, &fd);
         if (rc) return rc;
     }
-    return weave_lab_tun_step(t, NULL, 0, count == 0, write_frame, &fd);
+    return weave_lab_tun_wait_fd(t, fd, count == 0 ? 50 : 0, write_frame, &fd);
 }
 
 JNIEXPORT jlongArray JNICALL Java_io_weave_lab_VpnProbe_finish(JNIEnv *env, jclass cls, jlong handle) {
@@ -172,7 +172,8 @@ JNIEXPORT jlongArray JNICALL Java_io_weave_lab_VpnProbe_finish(JNIEnv *env, jcla
     if (rc != 0) return NULL;
     jlong values[] = {(jlong)s.active_tcp, (jlong)s.connecting, (jlong)s.failed, (jlong)s.overloaded,
         (jlong)s.tcp_uploaded, (jlong)s.tcp_downloaded, (jlong)s.udp_sent, (jlong)s.udp_received,
-        (jlong)s.udp_dropped, (jlong)s.dns_questions, (jlong)s.invalid, (jlong)s.tcp_retransmits};
+        (jlong)s.udp_dropped, (jlong)s.dns_questions, (jlong)s.invalid, (jlong)s.tcp_retransmits,
+        (jlong)s.received, (jlong)s.emitted, (jlong)s.rejected, (jlong)s.link_control};
     const jsize n = sizeof(values) / sizeof(values[0]);
     jlongArray result = (*env)->NewLongArray(env, n);
     if (result) (*env)->SetLongArrayRegion(env, result, 0, n, values);

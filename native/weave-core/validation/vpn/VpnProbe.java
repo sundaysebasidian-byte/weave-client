@@ -5,6 +5,11 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.content.Intent;
+import android.net.ConnectivityManager;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
 import android.net.VpnService;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
@@ -22,6 +27,8 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -46,6 +53,30 @@ public final class VpnProbe extends Activity {
     }
 
     public static final class Tunnel extends VpnService {
+        private Network waitForAdapter() throws InterruptedException {
+            ConnectivityManager manager = getSystemService(ConnectivityManager.class);
+            ArrayBlockingQueue<Network> ready = new ArrayBlockingQueue<>(1);
+            NetworkRequest request = new NetworkRequest.Builder()
+                .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                .addTransportType(NetworkCapabilities.TRANSPORT_VPN).build();
+            ConnectivityManager.NetworkCallback callback = new ConnectivityManager.NetworkCallback() {
+                @Override public void onLinkPropertiesChanged(Network network, LinkProperties link) {
+                    if (link.getRoutes().size() >= 2 && link.getLinkAddresses().size() >= 2) {
+                        Log.i(TAG, "TUN_READY routes=" + link.getRoutes().size());
+                        ready.offer(network);
+                    }
+                }
+            };
+            manager.registerNetworkCallback(request, callback);
+            try {
+                Network net = ready.poll(WAIT, TimeUnit.MILLISECONDS);
+                require(net != null, "VPN routes not ready");
+                return net;
+            } finally {
+                manager.unregisterNetworkCallback(callback);
+            }
+        }
+
         @Override public int onStartCommand(Intent intent, int flags, int startId) {
             NotificationManager manager = getSystemService(NotificationManager.class);
             manager.createNotificationChannel(new NotificationChannel("test", "Test", NotificationManager.IMPORTANCE_LOW));
@@ -62,7 +93,7 @@ public final class VpnProbe extends Activity {
                         .addAddress("fdfe:dcba:9876:1::1", 112).addRoute("fdfe:dcba:9876:1::", 112)
                         .establish()) {
                         require(device != null, "VPN not established");
-                        test(device.getFd());
+                        test(device.getFd(), waitForAdapter());
                     }
                     Log.i(TAG, "TUN_DEVICE_OK Android ipv4 ipv6 dns tcp udp VpnService");
                 } catch (Throwable failure) {
@@ -79,8 +110,8 @@ public final class VpnProbe extends Activity {
         if (!ok) throw new AssertionError(reason);
     }
 
-    private static Socket connect(InetAddress host, int port) throws IOException {
-        Socket socket = new Socket();
+    private static Socket connect(Network net, InetAddress host, int port) throws IOException {
+        Socket socket = net.getSocketFactory().createSocket();
         socket.connect(new InetSocketAddress(host, port), WAIT);
         socket.setSoTimeout(WAIT);
         return socket;
@@ -93,12 +124,13 @@ public final class VpnProbe extends Activity {
         return Arrays.copyOf(reply.getData(), reply.getLength());
     }
 
-    private static void traffic(boolean v6, int tcp, int udp) throws IOException {
+    private static void traffic(Network net, boolean v6, int tcp, int udp) throws IOException {
         InetAddress dns = InetAddress.getByName(v6 ? "fdfe:dcba:9876:1::2" : "198.18.0.2");
         byte[] q = {1,2,1,0,0,1,0,0,0,0,0,0,4,'i','t','e','m',4,'t','e','s','t',0,0,1,0,1};
         if (v6) q[24] = 28;
         byte[] response;
         try (DatagramSocket socket = new DatagramSocket()) {
+            net.bindSocket(socket);
             socket.setSoTimeout(WAIT);
             socket.connect(dns, 53);
             response = exchange(socket, q);
@@ -107,7 +139,7 @@ public final class VpnProbe extends Activity {
         InetAddress mapped = InetAddress.getByAddress(Arrays.copyOfRange(response,
             response.length - (v6 ? 16 : 4), response.length));
         Log.i(TAG, "TUN_DNS " + mapped.getHostAddress());
-        try (Socket socket = connect(dns, 53)) {
+        try (Socket socket = connect(net, dns, 53)) {
             DataOutputStream out = new DataOutputStream(socket.getOutputStream());
             DataInputStream in = new DataInputStream(socket.getInputStream());
             for (int i = 0; i < 2; ++i) { out.writeShort(q.length); out.write(q); }
@@ -120,6 +152,7 @@ public final class VpnProbe extends Activity {
             require(in.read() == -1, "DNS EOF");
         }
         try (DatagramSocket socket = new DatagramSocket()) {
+            net.bindSocket(socket);
             socket.setSoTimeout(WAIT);
             socket.connect(mapped, udp);
             for (int n : new int[]{1, 128, 1451, 1024, 17}) {
@@ -128,7 +161,7 @@ public final class VpnProbe extends Activity {
                 require(Arrays.equals(exchange(socket, data), data), "UDP content");
             }
         }
-        try (Socket socket = connect(mapped, tcp)) {
+        try (Socket socket = connect(net, mapped, tcp)) {
             byte[] payload = new byte[SIZE];
             for (int i = 0; i < SIZE; ++i) payload[i] = (byte)(i % 251);
             socket.getOutputStream().write(payload);
@@ -142,7 +175,7 @@ public final class VpnProbe extends Activity {
         Log.i(TAG, "TUN_TRAFFIC v" + (v6 ? 6 : 4) + " tcp_bytes=" + SIZE + " udp=5 half_close=ok");
     }
 
-    private static void test(int fd) throws Exception {
+    private static void test(int fd, Network net) throws Exception {
         ExecutorService tasks = Executors.newFixedThreadPool(4);
         InetAddress local = InetAddress.getByName("127.0.0.1");
         try (DatagramSocket dns = new DatagramSocket(0, local);
@@ -198,8 +231,8 @@ public final class VpnProbe extends Activity {
             });
             long[] stats;
             try {
-                traffic(false, tcp.getLocalPort(), udp.getLocalPort());
-                traffic(true, tcp.getLocalPort(), udp.getLocalPort());
+                traffic(net, false, tcp.getLocalPort(), udp.getLocalPort());
+                traffic(net, true, tcp.getLocalPort(), udp.getLocalPort());
                 resolve.get();
                 datagrams.get();
                 streams.get();

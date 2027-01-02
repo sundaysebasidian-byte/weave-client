@@ -16,6 +16,8 @@ use names::Names;
 use packet::{Flow, Segment, Transport, ACK, RST, SYN};
 use std::collections::HashMap;
 use std::io::{self, ErrorKind};
+#[cfg(unix)]
+use std::os::fd::BorrowedFd;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -221,6 +223,27 @@ impl Tun {
     pub fn poll(&mut self, wait: Duration, mut emit: impl FnMut(&[u8])) -> io::Result<()> {
         self.engine.poll(
             wait,
+            #[cfg(unix)]
+            None,
+            &mut Output {
+                frame: &mut self.frame,
+                stats: &mut self.stats,
+                emit: &mut emit,
+            },
+        )
+    }
+
+    /// Also wake on the host adapter. The caller keeps ownership and reads it.
+    #[cfg(unix)]
+    pub fn poll_fd(
+        &mut self,
+        device: BorrowedFd<'_>,
+        wait: Duration,
+        mut emit: impl FnMut(&[u8]),
+    ) -> io::Result<()> {
+        self.engine.poll(
+            wait,
+            Some(device),
             &mut Output {
                 frame: &mut self.frame,
                 stats: &mut self.stats,
@@ -417,9 +440,18 @@ impl Engine {
         Ok(())
     }
 
-    fn poll(&mut self, wait: Duration, out: &mut Output<'_>) -> io::Result<()> {
+    fn poll(
+        &mut self,
+        wait: Duration,
+        #[cfg(unix)] device: Option<BorrowedFd<'_>>,
+        out: &mut Output<'_>,
+    ) -> io::Result<()> {
         let ready = &mut self.ready;
         ready.clear();
+        #[cfg(unix)]
+        if let Some(fd) = device {
+            ready.watch(&fd);
+        }
         let signal = ready.watch(&self.dialers.signal);
         let start = Instant::now();
         let mut end = start + wait.min(Duration::from_secs(60));

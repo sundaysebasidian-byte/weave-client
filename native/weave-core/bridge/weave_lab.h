@@ -38,6 +38,10 @@ int32_t weave_lab_tun_apply_v2(weave_tun *, const uint8_t *, size_t, const weave
 // The writer receives borrowed frames and returns 0 on success. Do not re-enter.
 // Returns 0, -1 for invalid arguments, -2 on I/O error or -3 on writer error.
 int32_t weave_lab_tun_step(weave_tun *, const uint8_t *, size_t, uint32_t, weave_tun_writer, void *);
+#ifndef _WIN32
+// Poll the adapter descriptor and network sockets together. The caller owns fd.
+int32_t weave_lab_tun_wait_fd(weave_tun *, int fd, uint32_t, weave_tun_writer, void *);
+#endif
 int32_t weave_lab_tun_stats_v1(weave_tun *, weave_tun_stats *, size_t size);
 void weave_lab_tun_close(weave_tun *);
 // Synthetic TLS fixture only. Uses a fresh lab instance, then stops it.

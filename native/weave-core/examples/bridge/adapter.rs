@@ -107,3 +107,34 @@ pub unsafe extern "C" fn weave_lab_tun_close(handle: *mut Tun) {
         drop(unsafe { Box::from_raw(handle) });
     }
 }
+
+/// # Safety
+/// The same ownership rules as step. The descriptor must stay open through return.
+#[cfg(unix)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weave_lab_tun_wait_fd(
+    handle: *mut Tun,
+    fd: i32,
+    ms: u32,
+    write: Option<Writer>,
+    context: *mut c_void,
+) -> i32 {
+    use std::os::fd::BorrowedFd;
+    let (Some(tun), Some(write)) = (unsafe { handle.as_mut() }, write) else {
+        return -1;
+    };
+    if fd < 0 {
+        return -1;
+    }
+    let device = unsafe { BorrowedFd::borrow_raw(fd) };
+    let mut rc = 0;
+    let result = tun.poll_fd(device, Duration::from_millis(ms.into()), |frame| {
+        if rc == 0 && unsafe { write(context, frame.as_ptr(), frame.len()) } != 0 {
+            rc = -3;
+        }
+    });
+    if result.is_err() {
+        return -2;
+    }
+    rc
+}

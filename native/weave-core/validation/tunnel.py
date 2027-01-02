@@ -21,6 +21,7 @@ V4 = "198.18.0.2"
 V6 = "fdfe:dcba:9876:1::2"
 LOCAL = ("127.0.0.1", 0)
 LIMIT = 8
+SAMPLES = 128
 
 
 class Stats(c.Structure):
@@ -39,6 +40,8 @@ class Engine:
         lib.weave_lab_tun_open_v2.restype = PTR
         lib.weave_lab_tun_apply_v2.argtypes = [PTR, PTR, SIZE, PTR]
         lib.weave_lab_tun_step.argtypes = [PTR, PTR, SIZE, U32, WRITE, PTR]
+        if platform.system() != "Windows":
+            lib.weave_lab_tun_wait_fd.argtypes = [PTR, c.c_int, U32, WRITE, PTR]
         lib.weave_lab_tun_stats_v1.argtypes = [PTR, c.POINTER(Stats), SIZE]
         lib.weave_lab_tun_close.argtypes = [PTR]
         lib.weave_lab_tun_close.restype = None
@@ -73,6 +76,7 @@ class Dns(socketserver.BaseRequestHandler):
 class Tcp(socketserver.BaseRequestHandler):
     def handle(self):
         self.request.settimeout(LIMIT)
+        self.request.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         while data := self.request.recv(32768):
             self.request.sendall(data)
         self.request.sendall(b"closed")
@@ -114,7 +118,7 @@ def linux():
         ip("link", "set", device, "mtu", "1500", "up")
         ip("addr", "add", "198.18.0.1/16", "dev", device)
         ip("-6", "addr", "add", "fdfe:dcba:9876:1::1/112", "dev", device, "nodad")
-        yield lambda: os.read(fd, 65535), lambda data: os.write(fd, data) == len(data)
+        yield lambda: os.read(fd, 65535), lambda data: os.write(fd, data) == len(data), fd
     finally:
         os.close(fd)
 
@@ -135,6 +139,11 @@ def macos():
             if "interface: " + name not in current.stdout:
                 subprocess.run(["route", "-n", "add", family, "-host", dest, "-interface", name], check=True)
             assert "interface: " + name in subprocess.check_output(query, text=True)
+        # Keep a kernel burst of client frames while userspace returns replies.
+        before = dev.getsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF)
+        if before < 512 * 1024:
+            dev.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 512 * 1024)
+        print("UTUN_RXBUF", before, dev.getsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF), flush=True)
         dev.setblocking(False)
 
         def read():
@@ -146,7 +155,7 @@ def macos():
             family = socket.AF_INET if data[0] >> 4 == 4 else socket.AF_INET6
             return dev.send(struct.pack("!I", family) + data) == len(data) + 4
 
-        yield read, write
+        yield read, write, dev.fileno()
 
 
 @contextmanager
@@ -219,20 +228,33 @@ def windows():
             send(session, packet)
             return True
 
-        yield read, write
+        yield read, write, None
 
 
 @contextmanager
 def pump(engine, adapter):
     stop = threading.Event()
     errors = []
-    read, write = adapter
+    read, write, fd = adapter
     ignored = Counter()
+    sent = set()
+    repeats = Counter()
 
     @WRITE
     def send(_, data, n):
         try:
-            return 0 if write(c.string_at(data, n)) else -1
+            packet = c.string_at(data, n)
+            v = packet[0] >> 4
+            off, proto = (40, packet[6]) if v == 6 else (20, packet[9])
+            if proto == 6:
+                flags = packet[off+13]
+                size = n - off - (packet[off+12] >> 4)*4
+                if size or flags & 3:
+                    key = (v, packet[off:off+8], flags, size)
+                    if key in sent:
+                        repeats[(v, flags, size)] += 1
+                    sent.add(key)
+            return 0 if write(packet) else -1
         except OSError as error:
             errors.append(error)
             return -1
@@ -263,7 +285,11 @@ def pump(engine, adapter):
                             service = port if port in (53, 67, 68, 137, 138, 546, 547, 1900, 5353, 5355) else -1
                         ignored[(v, proto, ip.is_multicast, service, after.rejected > before.rejected)] += 1
                     count += 1
-                engine.step(None, 0 if count else 1, send)
+                if fd is not None:
+                    status = engine.lib.weave_lab_tun_wait_fd(engine.handle, fd, 0 if count else 50, send, None)
+                    assert status == 0, f"TUN wait failed {status}"
+                else:
+                    engine.step(None, 0 if count else 1, send)
         except Exception as error:
             errors.append(error)
 
@@ -274,6 +300,8 @@ def pump(engine, adapter):
     finally:
         stop.set()
         worker.join()
+        if repeats:
+            print("TUN_REPEATS version/flags/length", dict(repeats), flush=True)
         if ignored:
             print("TUN_UNHANDLED version/protocol/multicast/service/rejected", dict(ignored), flush=True)
         if errors:
@@ -287,6 +315,18 @@ def exact(sock, size):
         assert part
         data.extend(part)
     return data
+
+
+def measure(kind, version, send, recv):
+    times = []
+    for i in range(SAMPLES):
+        block = bytes([i % 251])*64
+        start = time.perf_counter_ns()
+        send(block)
+        assert recv() == block
+        times.append((time.perf_counter_ns() - start) / 1000)
+    times.sort()
+    print(f"TUN_LATENCY v{version} {kind} samples={SAMPLES} p50_us={times[63]:.1f} p95_us={times[121]:.1f}", flush=True)
 
 
 def traffic(version, tcp_port, udp_port):
@@ -315,15 +355,18 @@ def traffic(version, tcp_port, udp_port):
             data = bytes(i % 251 for i in range(n))
             client.send(data)
             assert client.recv(2048) == data
+        measure("udp", version, client.send, lambda: client.recv(2048))
     with socket.create_connection((addr, tcp_port), timeout=LIMIT) as client:
+        client.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        measure("tcp", version, client.sendall, lambda: exact(client, 64))
         payload = bytes(range(251))*1045
         client.sendall(payload)
         client.shutdown(socket.SHUT_WR)
         assert exact(client, len(payload)) == payload
         assert exact(client, 6) == b"closed"
         assert client.recv(1) == b""
-    print(f"TUN_TRAFFIC v{version} tcp_bytes={len(payload)} udp=5 half_close=ok", flush=True)
-    return len(payload)
+    print(f"TUN_TRAFFIC v{version} tcp_bytes={len(payload)} udp={5+SAMPLES} half_close=ok", flush=True)
+    return len(payload)+64*SAMPLES
 
 
 def main():
@@ -348,7 +391,7 @@ def main():
             print("TUN_STATS", stats.values(), flush=True)
         assert stats.active_tcp == stats.connecting == stats.failed == stats.overloaded == 0
         assert stats.tcp_uploaded == count + 4 * 29 and stats.tcp_downloaded == count + 12
-        assert stats.udp_sent == stats.udp_received == 10 and stats.udp_dropped == 0
+        assert stats.udp_sent == stats.udp_received == 10+2*SAMPLES and stats.udp_dropped == 0
         assert stats.dns_questions == 6 and dns.names == 1
         assert engine.apply(b"MATCH,REJECT") == 0
         assert engine.stats().active_udp == 0
