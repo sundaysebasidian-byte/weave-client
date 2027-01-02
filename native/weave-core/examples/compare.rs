@@ -1,7 +1,7 @@
 //! Paired local measurements. All measurements sample only the proxy process.
 #![forbid(unsafe_code)]
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::thread::{self, sleep};
@@ -112,10 +112,14 @@ fn start_proxy(
     lines: &str,
     extra: &str,
 ) -> (Proxy, SocketAddr) {
-    let addr = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-        .unwrap()
-        .local_addr()
-        .unwrap();
+    // Windows can reserve a UDP port independently of TCP. Mihomo needs both.
+    let addr = (0..16)
+        .find_map(|_| {
+            let tcp = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+            let candidate = tcp.local_addr().unwrap();
+            UdpSocket::bind(candidate).ok().map(|_| candidate)
+        })
+        .expect("no loopback port available for both TCP and UDP");
     let label = if rust { "weave" } else { "mihomo" };
     let mut cmd = Command::new(program);
     if rust {

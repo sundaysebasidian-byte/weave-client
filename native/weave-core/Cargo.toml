@@ -11,3 +11,7 @@ crate-type = ["rlib", "staticlib"]
 
 [profile.release]
 strip = true
+
+[[example]]
+name = "weave_lab"
+crate-type = ["cdylib"]

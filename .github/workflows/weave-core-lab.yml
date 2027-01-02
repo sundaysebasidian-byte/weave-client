@@ -36,6 +36,23 @@ jobs:
         run: |
           cargo build --locked --offline --release
           cargo test --locked --offline --release --all-targets
+      - name: Load the Rust library from the platform language
+        run: |
+          cargo build --locked --offline --release --example weave_lab
+          case "$RUNNER_OS" in
+            macOS)
+              swiftc -import-objc-header bridge/weave_lab.h bridge/Probe.swift \
+                -L target/release/examples -lweave_lab -o target/probe
+              DYLD_LIBRARY_PATH="$PWD/target/release/examples" target/probe
+              ;;
+            Windows)
+              pwsh -NoProfile -Command '$ErrorActionPreference="Stop"; $env:PATH="$(Resolve-Path target/release/examples);$env:PATH"; Add-Type -Path bridge/Probe.cs; [WeaveProbe]::Run()'
+              ;;
+            Linux)
+              cc -Wall -Wextra -Werror -Ibridge bridge/probe.c -Ltarget/release/examples -lweave_lab -o target/probe
+              LD_LIBRARY_PATH="$PWD/target/release/examples" target/probe
+              ;;
+          esac
       - name: Verify Mihomo interoperability and compare paired processes
         run: |
           cargo build --offline --locked --release --example compare

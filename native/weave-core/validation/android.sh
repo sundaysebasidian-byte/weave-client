@@ -8,10 +8,15 @@ export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$bin/x86_64-linux-android26-cla
 export ANDROID_SERIAL=emulator-5554
 rustc -Vv
 rustup target add aarch64-linux-android x86_64-linux-android
-sdkmanager --install "ndk;$ndk" emulator platform-tools "$image" > "$RUNNER_TEMP/sdk.log" || { tail -c 1500 "$RUNNER_TEMP/sdk.log"; exit 1; }
+sdkmanager --install "ndk;$ndk" emulator platform-tools "build-tools;36.0.0" "platforms;android-35" "$image" > "$RUNNER_TEMP/sdk.log" || { tail -c 1500 "$RUNNER_TEMP/sdk.log"; exit 1; }
 for target in aarch64-linux-android x86_64-linux-android; do
     cargo build --locked --offline --release --target "$target"
     cargo test --locked --offline --release --target "$target" --tests --no-run
+    cargo build --offline --locked --release --target "$target" --example weave_lab
+    triple=${target%%-*}
+    out="target/$target/release/examples"
+    "$bin/${triple}-linux-android26-clang" -shared -fPIC bridge/android.c -o "$out/libprobe.so" \
+        -L"$out" -lweave_lab -Wl,-z,defs -Wl,-rpath,'$ORIGIN'
 done
 sudo setfacl -m "u:$(id -un):rw" /dev/kvm
 echo no | avdmanager create avd -n weave-lab -k "$image"
@@ -30,5 +35,14 @@ adb shell getprop ro.build.version.sdk
 adb shell getprop ro.product.cpu.abi
 export CARGO_TARGET_X86_64_LINUX_ANDROID_RUNNER="bash $PWD/validation/run-android.sh"
 cargo test --locked --offline --release --target x86_64-linux-android --tests -- --test-threads=1
+mkdir -p target/java
+javac --release 8 -d target/java bridge/WeaveProbe.java
+"$ANDROID_HOME/build-tools/36.0.0/d8" --min-api 26 --output target/java \
+    --lib "$ANDROID_HOME/platforms/android-35/android.jar" target/java/WeaveProbe.class
+out=target/x86_64-linux-android/release/examples
+guest=/data/local/tmp
+adb push target/java/classes.dex "$out/libweave_lab.so" "$out/libprobe.so" "$guest/"
+adb shell chmod 444 "$guest/classes.dex"
+adb shell "CLASSPATH=$guest/classes.dex app_process /system/bin WeaveProbe $guest/libweave_lab.so $guest/libprobe.so"
 cargo build --offline --locked --release --example compare --target x86_64-linux-android
 python3 validation/compare.py android
