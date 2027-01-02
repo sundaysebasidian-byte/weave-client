@@ -12,9 +12,19 @@ try NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]
 SWIFT
 swift "$w/make.swift" "$link" /tmp/code.png && ls -l /tmp/code.png
 defaults write io.weave.client.macos weave.macos.permission-guide -bool true
+cat > "$w/click.swift" <<'SWIFT'
+import CoreGraphics
+import Foundation
+let p = CGPoint(x: Double(CommandLine.arguments[1])!, y: Double(CommandLine.arguments[2])!)
+for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
+    CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: p, mouseButton: .left)!.post(tap: .cghidEventTap)
+    usleep(120000)
+}
+SWIFT
+swiftc "$w/click.swift" -o "$w/click"
 open "$app"; sleep 12
 for turn in 1 2; do
-osascript - <<'APPLE'
+spot=$(osascript - <<'APPLE'
 on run
   tell application "System Events" to tell process "WeaveMac"
     set frontmost to true
@@ -29,13 +39,14 @@ on run
         end if
       end try
     end repeat
-    click at {ex + 146, ey + eh / 2 + 63}
-    set seen to "field " & ex & "," & ey & " " & ew & "x" & eh
+    set seen to ((ex + 146) as integer as text) & " " & ((ey + eh / 2 + 63) as integer as text)
     return seen
   end tell
 end run
 APPLE
-sleep 3; screencapture -x "$out/panel-$turn.png"
+)
+echo "button at $spot"; "$w/click" $spot
+sleep 3; osascript -e 'tell application "System Events" to tell process "WeaveMac" to get {name, subrole} of windows'; screencapture -x "$out/panel-$turn.png"
 osascript -e 'tell application "System Events"
  keystroke "g" using {command down, shift down}
  delay 1.5

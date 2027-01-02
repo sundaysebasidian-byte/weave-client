@@ -1,4 +1,4 @@
-# Temporary, not for main. (3)
+# Temporary, not for main. (4)
 name: mac scratch qr
 on:
   push:
@@ -18,7 +18,7 @@ jobs:
       fail-fast: false
       matrix:
         which: [old, new]
-        os: [macos-15, macos-26]
+        os: [macos-26]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
