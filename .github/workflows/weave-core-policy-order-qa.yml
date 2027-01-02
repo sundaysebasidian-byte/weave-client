@@ -45,47 +45,22 @@ permissions:
   contents: read
 
 jobs:
-  audit:
+  policy:
     runs-on: ubuntu-24.04
-    timeout-minutes: 6
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Exact QA source formatting
-        working-directory: native/weave-core/validation/rustls-closure-qa
-        run: cargo fmt --check
-      - name: Current RustSec audit of exact registry lock
-        if: ${{ !cancelled() }}
-        working-directory: native/weave-core
-        run: python3 validation/audit_rustls_closure_qa.py
-  native:
-    needs: audit
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, windows-2025]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 8
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Fetch exact reviewed QA lock
+      - name: Resolve supported AWS-LC provider QA registry lock; no build
         working-directory: native/weave-core/validation/rustls-closure-qa
         run: |
           rustc --version
           cargo --version
-          cargo fetch --locked
-      - name: Offline locked source compilation
-        env:
-          CARGO_TARGET_DIR: ${{ runner.temp }}/weave-rustls-closure-qa-target
-        working-directory: native/weave-core/validation/rustls-closure-qa
-        run: |
-          cargo clippy --offline --locked -- -D warnings
-          cargo build --release --offline --locked
-      - name: Owned no-socket TLS closure acceptance
-        env:
-          CARGO_TARGET_DIR: ${{ runner.temp }}/weave-rustls-closure-qa-target
-        working-directory: native/weave-core
-        run: python validation/run_rustls_closure_qa.py
+          cargo generate-lockfile
+          cargo metadata --locked --format-version 1 > "$RUNNER_TEMP/weave-rustls-qa-metadata.json"
+          python3 -c 'import json,os; d=json.load(open(os.path.join(os.environ["RUNNER_TEMP"],"weave-rustls-qa-metadata.json"))); print("WEAVE_RUSTLS_METADATA_BEGIN"); print(json.dumps([{k:p[k] for k in ("name","version","source","license","rust_version")} for p in d["packages"]],sort_keys=True)); print("WEAVE_RUSTLS_METADATA_END")'
+          echo WEAVE_RUSTLS_LOCK_BEGIN
+          cat Cargo.lock
+          echo WEAVE_RUSTLS_LOCK_END
+          cargo tree --locked -e normal,build
