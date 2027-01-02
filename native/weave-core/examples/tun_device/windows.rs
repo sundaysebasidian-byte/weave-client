@@ -34,6 +34,38 @@ impl Drop for Ring {
         unsafe { WintunEndSession(self.0) }
     }
 }
+impl Ring {
+    fn send(&self, packet: &[u8], stalled: &mut usize) -> io::Result<()> {
+        const ERROR_BUFFER_OVERFLOW: i32 = 111;
+        let mut deadline = None;
+        loop {
+            // SAFETY: one owner, exact-length copy before releasing to the driver.
+            let buf = unsafe { WintunAllocateSendPacket(self.0, packet.len() as u32) };
+            if !buf.is_null() {
+                unsafe {
+                    ptr::copy_nonoverlapping(packet.as_ptr(), buf, packet.len());
+                    WintunSendPacket(self.0, buf);
+                }
+                return Ok(());
+            }
+            let error = io::Error::last_os_error();
+            if error.raw_os_error() != Some(ERROR_BUFFER_OVERFLOW) {
+                return Err(error);
+            }
+            // Wintun has a read event but no send-space event. Give the driver
+            // a bounded turn to consume a burst before reporting ring pressure.
+            let now = std::time::Instant::now();
+            let end = deadline.get_or_insert_with(|| {
+                *stalled += 1;
+                now + Duration::from_millis(10)
+            });
+            if now >= *end {
+                return Err(error);
+            }
+            std::thread::yield_now();
+        }
+    }
+}
 fn checked(handle: Handle) -> io::Result<Handle> {
     if handle.is_null() {
         Err(io::Error::last_os_error())
@@ -93,19 +125,7 @@ pub(super) fn run(tun: &mut Tun, stop: &AtomicBool) -> io::Result<()> {
         WintunStartSession(adapter.0, 1024 * 1024)
     })?);
     let event = checked(unsafe { WintunGetReadWaitEvent(ring.0) })? as usize;
-    let mut send = |packet: &[u8]| {
-        // SAFETY: one owner, exact-length copy before releasing to the driver.
-        unsafe {
-            let buf = WintunAllocateSendPacket(ring.0, packet.len() as u32);
-            assert!(
-                !buf.is_null(),
-                "Wintun send: {}",
-                io::Error::last_os_error()
-            );
-            ptr::copy_nonoverlapping(packet.as_ptr(), buf, packet.len());
-            WintunSendPacket(ring.0, buf);
-        }
-    };
+    let mut stalled = 0;
     let wake = tun.waker();
     let (tx, rx) = mpsc::sync_channel(1);
     std::thread::scope(|scope| {
@@ -150,7 +170,12 @@ pub(super) fn run(tun: &mut Tun, stop: &AtomicBool) -> io::Result<()> {
                     let frame = unsafe { std::slice::from_raw_parts(packet, n as usize) };
                     #[cfg(feature = "device-test")]
                     let before = tun.stats();
-                    let result = tun.input(frame, &mut send);
+                    let mut sent = Ok(());
+                    let result = tun.input(frame, |packet| {
+                        if sent.is_ok() {
+                            sent = ring.send(packet, &mut stalled);
+                        }
+                    });
                     #[cfg(feature = "device-test")]
                     {
                         let after = tun.stats();
@@ -162,20 +187,28 @@ pub(super) fn run(tun: &mut Tun, stop: &AtomicBool) -> io::Result<()> {
                     }
                     unsafe { WintunReleaseReceivePacket(ring.0, packet) };
                     result?;
+                    sent?;
                 }
+                let mut sent = Ok(());
                 tun.poll(
                     if drained {
                         Duration::from_millis(250)
                     } else {
                         Duration::ZERO
                     },
-                    &mut send,
+                    |packet| {
+                        if sent.is_ok() {
+                            sent = ring.send(packet, &mut stalled);
+                        }
+                    },
                 )?;
+                sent?;
             }
             Ok(())
         })();
         #[cfg(feature = "device-test")]
         println!("LIVE_OTHER version/proto/service/destination/invalid {other:?}");
+        println!("DEVICE_RING backpressure={stalled}");
         finished.store(true, Ordering::Relaxed);
         drop(tx);
         waiter.join().unwrap()?;
