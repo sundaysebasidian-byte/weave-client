@@ -846,6 +846,124 @@ pub fn run_isolated_acceptance() -> FixtureResult<()> {
     Ok(())
 }
 
+// Separate private installed-component validation acceptance. Ordinary core
+// fixture and default desktop cannot compile or invoke this feature.
+#[cfg(feature="installed-validation")]
+fn installed_test_root()->Result<PathBuf> {
+    use std::os::unix::fs::MetadataExt;
+    let root=PathBuf::from(std::env::var_os("WEAVE_SMOKE_ROOT").ok_or("missing private validation root")?);
+    if root.parent()!=Some(Path::new("/tmp")) || !root.file_name().and_then(|n|n.to_str()).is_some_and(|n|n.starts_with("weave-linux-smoke.")){
+        return Err("private validation root not admitted");
+    }
+    let info=fs::symlink_metadata(&root).map_err(fail)?;
+    if !info.is_dir()||info.uid()!=10001||info.mode()&0o077!=0 {return Err("private validation root unsafe");}
+    let marker=root.join("test-only");
+    let info=fs::symlink_metadata(&marker).map_err(fail)?;
+    if !info.is_file()||info.uid()!=10001||info.nlink()!=1||info.mode()&0o077!=0||info.len()>64{
+        return Err("private validation marker unsafe");
+    }
+    if fs::read(&marker).map_err(fail)?!=b"WEAVE_LINUX_SYNTHETIC_TEST_ONLY\n" {
+        return Err("private validation marker missing");
+    }
+    Ok(root)
+}
+#[cfg(feature="installed-validation")]
+fn installed_private_write(path:&Path,bytes:&[u8])->Result<()> {
+    use std::{fs::OpenOptions,os::unix::fs::OpenOptionsExt};
+    let mut file=OpenOptions::new().write(true).create_new(true).mode(0o600).open(path).map_err(fail)?;
+    file.write_all(bytes).map_err(fail)
+}
+#[cfg(feature="installed-validation")]
+fn validate_installed_descriptor(handle:&weave_linux_custody_check::VerifiedInstalled,workspace:&Path,configuration:&Path)
+    ->Result<bool> {
+    // No caller-controlled executable or command line; this private adapter
+    // takes only its own bounded canonical and fixed malformed fixture files.
+    if configuration.parent()!=Some(workspace)
+        || !matches!(configuration.file_name().and_then(|n|n.to_str()),Some("validated.yaml"|"invalid.yaml"))
+    {return Err("installed validation input outside private fixture");}
+    let descriptor=handle.checked_descriptor_path().map_err(|_|"installed custody changed before validation")?;
+    let mut command=Command::new(descriptor);
+    command.env_clear().env("HOME",workspace).env("PATH","/usr/bin:/bin")
+        .current_dir(workspace).arg("-d").arg(workspace).arg("-f").arg(configuration).arg("-t")
+        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    // The checked descriptor remains live in handle throughout spawn/wait.
+    // No fallback execution by installed pathname is permitted.
+    let child=command.spawn().map_err(|_|"verified descriptor execution refused")?;
+    let mut owned=OwnedProcess::new(child);
+    let status=owned.wait_bounded(TIMEOUT)?.ok_or("installed validation deadline expired")?;
+    handle.revalidate().map_err(|_|"installed custody changed during validation")?;
+    Ok(status.success())
+}
+#[cfg(feature="installed-validation")]
+pub fn run_installed_validation_acceptance(mode:&str)->FixtureResult<()> {
+    use weave_linux_custody_check::{State,verify_installed};
+    use weave_linux_foundation::{fixture_config::FixtureConfig,local_workspace::{TemplateStore,TemplateMutation}};
+    use std::os::unix::fs::MetadataExt;
+    let _isolation=Isolation::verify()?;
+    let root=installed_test_root()?;
+    let refused=match mode {
+        "missing"=>Some(State::Missing),
+        "unsafe"=>Some(State::UnsafeCustody),
+        "wrong-architecture"=>Some(State::WrongArchitecture),
+        "wrong-digest"=>Some(State::WrongDigest),
+        "validate"|"changed"=>None,
+        _=>return Err("unknown private validation case"),
+    };
+    if let Some(expected)=refused {
+        match verify_installed(){
+            Err(actual) if actual==expected=>{
+                println!("WEAVE_INSTALLED_VALIDATION_REFUSED {actual:?} before-execution");
+                return Ok(());
+            }
+            _=>return Err("installed custody refusal did not match fixed adverse case"),
+        }
+    }
+    let handle=verify_installed().map_err(|_|"installed fixed core custody unconfirmed")?;
+    if mode=="changed" {
+        // Disposable root-side harness atomically replaces the fixed file with
+        // identical bytes but a new inode while this verified handle is live.
+        installed_private_write(&root.join("installed-handle-held"),b"held\n")?;
+        println!("WEAVE_INSTALLED_VALIDATION_HANDLE_HELD no-execution");
+        std::io::stdout().flush().map_err(fail)?;
+        let signal=root.join("installed-handle-continue");
+        let started=Instant::now();
+        loop {
+            match fs::symlink_metadata(&signal) {
+                Ok(info) if info.is_file()&&info.uid()==10001&&info.mode()&0o077==0&&info.nlink()==1&&info.len()==9=>{
+                    if fs::read(&signal).map_err(fail)?==b"continue\n"{break;}
+                    return Err("invalid private replacement signal");
+                }
+                Err(e) if e.kind()==std::io::ErrorKind::NotFound && started.elapsed()<TIMEOUT=>{},
+                _=>return Err("private replacement signal unconfirmed"),
+            }
+            thread::sleep(Duration::from_millis(25));
+        }
+        if handle.checked_descriptor_path()!=Err(State::UnsafeCustody){
+            return Err("changed installed identity not refused");
+        }
+        println!("WEAVE_INSTALLED_VALIDATION_CHANGED_REFUSED same-bytes-new-inode before-execution");
+        return Ok(());
+    }
+    let workspace=Workspace::create()?;
+    let store=TemplateStore::new(workspace.0.join("template-data")).map_err(fail)?;
+    let empty=store.load().map_err(fail)?;
+    let fixture=FixtureConfig::from_port(42424).map_err(fail)?;
+    let saved=store.mutate(&empty,TemplateMutation::Save(fixture)).map_err(fail)?;
+    let selected=store.reviewed_template(&saved,42424).map_err(fail)?;
+    let valid=workspace.0.join("validated.yaml");
+    let invalid=workspace.0.join("invalid.yaml");
+    installed_private_write(&valid,selected.encode().as_bytes())?;
+    installed_private_write(&invalid,b"synthetic-invalid: [unterminated\n")?;
+    require_port_free(selected.port())?;
+    if !validate_installed_descriptor(&handle,&workspace.0,&valid)?{return Err("installed valid saved template rejected");}
+    require_port_free(selected.port())?;
+    if validate_installed_descriptor(&handle,&workspace.0,&invalid)?{return Err("installed malformed fixture accepted");}
+    require_port_free(selected.port())?;
+    if store.load().map_err(fail)?!=saved{return Err("installed validation altered typed template state");}
+    println!("WEAVE_INSTALLED_VALIDATION_OK descriptor-bound exact-saved-typed-valid malformed-rejected no-listener-retained child-reaped");
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

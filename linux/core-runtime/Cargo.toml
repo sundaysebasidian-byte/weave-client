@@ -10,3 +10,12 @@ publish = false
 weave-linux-foundation = { path = ".." }
 sha2 = "=0.10.9"
 nix = { version = "=0.30.1", default-features = false, features = ["signal", "process"] }
+weave-linux-custody-check = { path = "../core-custody/check", optional = true }
+
+[features]
+installed-validation = ["dep:weave-linux-custody-check", "weave-linux-custody-check/isolated-validation"]
+
+[[bin]]
+name = "weave-linux-installed-validation-check"
+path = "src/bin/installed-validation.rs"
+required-features = ["installed-validation"]

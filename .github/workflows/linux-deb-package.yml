@@ -3,9 +3,9 @@ name: Linux development Debian package integrity
 on:
   push:
     branches: ['feat/linux-foundation-20270101']
-    paths: ['linux/deb/**', 'linux/core-custody/**', 'linux/core-fixture/upstream-lock.json', 'linux/core-fixture/prepare.py', 'linux/ui/Cargo.toml', 'linux/ui/Cargo.lock', 'linux/ui/src/**', 'linux/ui/prototype-icon.svg', 'linux/src/**', '.github/workflows/linux-deb-package.yml']
+    paths: ['linux/deb/**', 'linux/core-custody/**', 'linux/core-runtime/Cargo.toml', 'linux/core-runtime/Cargo.lock', 'linux/core-runtime/src/lib.rs', 'linux/core-runtime/src/bin/installed-validation.rs', 'linux/core-fixture/upstream-lock.json', 'linux/core-fixture/prepare.py', 'linux/ui/Cargo.toml', 'linux/ui/Cargo.lock', 'linux/ui/src/**', 'linux/ui/prototype-icon.svg', 'linux/src/**', '.github/workflows/linux-deb-package.yml']
   pull_request:
-    paths: ['linux/deb/**', 'linux/core-custody/**', 'linux/core-fixture/upstream-lock.json', 'linux/core-fixture/prepare.py', 'linux/ui/Cargo.toml', 'linux/ui/Cargo.lock', 'linux/ui/src/**', 'linux/ui/prototype-icon.svg', 'linux/src/**', '.github/workflows/linux-deb-package.yml']
+    paths: ['linux/deb/**', 'linux/core-custody/**', 'linux/core-runtime/Cargo.toml', 'linux/core-runtime/Cargo.lock', 'linux/core-runtime/src/lib.rs', 'linux/core-runtime/src/bin/installed-validation.rs', 'linux/core-fixture/upstream-lock.json', 'linux/core-fixture/prepare.py', 'linux/ui/Cargo.toml', 'linux/ui/Cargo.lock', 'linux/ui/src/**', 'linux/ui/prototype-icon.svg', 'linux/src/**', '.github/workflows/linux-deb-package.yml']
 
 permissions:
   contents: read
@@ -30,6 +30,7 @@ jobs:
           bash -n linux/deb/build-deb.sh
           bash -n linux/deb/run-package.sh
           bash -n linux/core-custody/run-custody.sh
+          bash -n linux/core-custody/run-validation.sh
           python3 -B -c 'import ast; ast.parse(open("linux/core-custody/build.py").read())'
       - name: Install official native packaging and build dependencies
         run: |
@@ -41,6 +42,8 @@ jobs:
           export CARGO_TARGET_DIR="$RUNNER_TEMP/weave-release-target"
           cargo tree --locked --no-default-features --manifest-path linux/ui/Cargo.toml >"$RUNNER_TEMP/weave-package/dependency-tree"
           if grep -Fq 'weave-linux-core-runtime-check' "$RUNNER_TEMP/weave-package/dependency-tree"; then exit 1; fi
+          cargo tree --locked --no-default-features -e features --manifest-path linux/ui/Cargo.toml >"$RUNNER_TEMP/weave-package/feature-tree"
+          if grep -Fq 'isolated-validation' "$RUNNER_TEMP/weave-package/feature-tree"; then exit 1; fi
           t="$(date +%s)"
           cargo build --release --locked --no-default-features --manifest-path linux/ui/Cargo.toml
           echo "WEAVE_RELEASE_BUILD current_seconds=$(($(date +%s)-t))"
@@ -92,3 +95,19 @@ jobs:
             --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=256m \
             --mount "type=bind,source=$RUNNER_TEMP/weave-package,target=/fixture,readonly" \
             weave-deb-test-local bash /fixture/run-custody.sh
+
+      - name: Build private installed validation checker (not part of desktop package)
+        run: |
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/weave-release-target"
+          cargo test --locked --manifest-path linux/core-custody/check/Cargo.toml
+          cargo build --release --locked --features installed-validation --bin weave-linux-installed-validation-check --manifest-path linux/core-runtime/Cargo.toml
+          install -m 755 "$CARGO_TARGET_DIR/release/weave-linux-installed-validation-check" "$RUNNER_TEMP/weave-package/installed-validation-check"
+          install -m 755 linux/core-custody/run-validation.sh "$RUNNER_TEMP/weave-package/run-validation.sh"
+      - name: Actual installed companion descriptor-bound typed validation in separate network-none container
+        run: |
+          docker run --rm --network none --cap-drop ALL \
+            --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add SETUID --cap-add SETGID \
+            --security-opt=no-new-privileges --pids-limit 128 --memory 1024m \
+            --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=256m \
+            --mount "type=bind,source=$RUNNER_TEMP/weave-package,target=/fixture,readonly" \
+            weave-deb-test-local bash /fixture/run-validation.sh

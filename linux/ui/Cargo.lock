@@ -724,6 +724,16 @@ version = "0.1.0"
 dependencies = [
  "nix",
  "sha2",
+ "weave-linux-custody-check",
+ "weave-linux-foundation",
+]
+
+[[package]]
+name = "weave-linux-custody-check"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "sha2",
  "weave-linux-foundation",
 ]
 
@@ -735,8 +745,8 @@ dependencies = [
  "futures-util",
  "gtk4",
  "libc",
- "sha2",
  "weave-linux-core-runtime-check",
+ "weave-linux-custody-check",
  "weave-linux-foundation",
 ]
 

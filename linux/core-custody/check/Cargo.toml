@@ -1,0 +1,15 @@
+[package]
+name = "weave-linux-custody-check"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.89"
+license = "GPL-3.0-or-later"
+publish = false
+
+[dependencies]
+weave-linux-foundation = { path = "../.." }
+sha2 = "=0.10.9"
+libc = "=0.2.192"
+
+[features]
+isolated-validation = []

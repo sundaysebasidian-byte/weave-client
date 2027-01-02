@@ -3,9 +3,9 @@ name: Linux isolated Rust core-runtime integrity
 on:
   push:
     branches: ['feat/linux-foundation-20270101']
-    paths: ['linux/core-runtime/**', 'linux/src/core_identity.rs', 'linux/src/fixture_config.rs', 'linux/core-fixture/upstream-lock.json', '.github/workflows/linux-core-runtime.yml']
+    paths: ['linux/core-runtime/**', 'linux/core-custody/check/**', 'linux/src/core_identity.rs', 'linux/src/fixture_config.rs', 'linux/core-fixture/upstream-lock.json', '.github/workflows/linux-core-runtime.yml']
   pull_request:
-    paths: ['linux/core-runtime/**', 'linux/src/core_identity.rs', 'linux/src/fixture_config.rs', 'linux/core-fixture/upstream-lock.json', '.github/workflows/linux-core-runtime.yml']
+    paths: ['linux/core-runtime/**', 'linux/core-custody/check/**', 'linux/src/core_identity.rs', 'linux/src/fixture_config.rs', 'linux/core-fixture/upstream-lock.json', '.github/workflows/linux-core-runtime.yml']
 
 permissions:
   contents: read
@@ -44,9 +44,11 @@ jobs:
               item = lock["archives"][key]
               assert int(size) == item["binary_size"] and digest == item["binary_sha256"]
           runtime = Path("linux/core-runtime/src/lib.rs").read_text()
+          custody = Path("linux/core-custody/check/src/lib.rs").read_text()
           ui = Path("linux/ui/src/core_custody.rs").read_text()
           assert "core_identity::for_arch(std::env::consts::ARCH)" in runtime
-          assert "core_identity::for_arch(std::env::consts::ARCH)" in ui
+          assert "core_identity::for_arch(std::env::consts::ARCH)" in custody
+          assert "weave_linux_custody_check::{check_installed,State}" in ui
           PY
       - name: Compile and test pinned Rust runtime fixture
         run: |
