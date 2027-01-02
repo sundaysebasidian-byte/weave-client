@@ -1111,6 +1111,13 @@ fn build(app: &gtk::Application) {
                 catalog_harness.verify_pending_close(&window);
                 return;
             }
+            if matches!(target.as_str(),"catalog-history-close"|"catalog-recovery-close"){
+                let application=window.application().expect("ordinary application");
+                let quit=application.lookup_action("prototype-quit").expect("explicit quit action");
+                catalog_harness.verify_restore_pending_close(&window,target=="catalog-recovery-close",
+                    ||quit.activate(None),||tray.quit_pending());
+                return;
+            }
             catalog_harness.verify(if target == "diagnostics-wayland" { "wide" } else { &target });
             nav_home.emit_clicked();
             assert!(!home.start.is_sensitive());

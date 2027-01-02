@@ -273,20 +273,45 @@ enum MutationFinish {
     Import,
 }
 
+/// Catalog writes share the same window/application lifetime contract,
+/// including reviewed history and recovery (not only add/rename/remove).
+fn begin_commit(s: &Rc<RefCell<State>>) {
+    let mut st=s.borrow_mut();
+    st.file_busy=true;
+    st.commit_pending=true;
+    st.close_after_commit=false;
+    st.pending=None;
+    st.remove_confirm=None;
+}
+
+struct DeferredClose {
+    requested: bool,
+    window: Option<gtk::ApplicationWindow>,
+    refused: Option<Rc<dyn Fn()>>,
+}
+impl DeferredClose {
+    fn resolve(self, committed: bool) {
+        if self.requested {
+            if committed {if let Some(window)=self.window {window.close();}}
+            else if let Some(refused)=self.refused {refused();}
+        }
+    }
+}
+fn end_commit(s: &Rc<RefCell<State>>) -> DeferredClose {
+    let mut st=s.borrow_mut();
+    st.file_busy=false;
+    st.commit_pending=false;
+    let requested=std::mem::take(&mut st.close_after_commit);
+    DeferredClose {requested,window:st.window.upgrade(),refused:st.close_refused.clone()}
+}
+
 /// The immutable candidate and expected snapshot move to the existing bounded
 /// local worker. GTK receives the actual commit receipt, not an optimistic row.
 fn persist(s: &Rc<RefCell<State>>, w: &Widgets, store: LocalStore, expected: Snapshot, candidate: Catalog,
            success: &'static str, completion: MutationFinish) {
     if s.borrow().file_busy { return; }
     clear_previous(s,w);
-    {
-        let mut st=s.borrow_mut();
-        st.file_busy=true;
-        st.commit_pending=true;
-        st.close_after_commit=false;
-        st.pending=None;
-        st.remove_confirm=None;
-    }
+    begin_commit(s);
     clear_review(w);
     status(w, "正在保存本地资料…");
     w.import_feedback.set_text("正在保存本地资料…");
@@ -301,13 +326,7 @@ fn persist(s: &Rc<RefCell<State>>, w: &Widgets, store: LocalStore, expected: Sna
         let result=gio::spawn_blocking(move||store.commit(&expected,&candidate)).await
             .unwrap_or(Err(LocalError::Io));
         let committed=result.is_ok();
-        let (close_requested, window,refused)={
-            let mut st=s.borrow_mut();
-            st.file_busy=false;
-            st.commit_pending=false;
-            let close_requested=std::mem::take(&mut st.close_after_commit);
-            (close_requested,st.window.upgrade(),st.close_refused.clone())
-        };
+        let deferred=end_commit(&s);
         finish_persist(&s,&w,result,success);
         match completion {
             MutationFinish::Add(draft)=>w.name.set_text(if committed {""} else {&draft}),
@@ -315,10 +334,7 @@ fn persist(s: &Rc<RefCell<State>>, w: &Widgets, store: LocalStore, expected: Sna
             MutationFinish::Import=>w.import_feedback.set_text(w.status.text().as_str()),
             _=>{},
         }
-        if close_requested {
-            if committed{if let Some(window)=window {window.close();}}
-            else if let Some(refused)=refused{refused();}
-        }
+        deferred.resolve(committed);
         // On refusal retain the visible draft and error; do not close the
         // window on a failed commit merely because the user requested close.
     });
@@ -520,11 +536,13 @@ fn confirm_previous(s:&Rc<RefCell<State>>,w:&Widgets){
     let store=s.borrow().store.clone();
     let (Some(review),Some(store))=(review,store) else{return;};
     clear_previous(s,w);
-    s.borrow_mut().file_busy=true;
+    begin_commit(s);
     status(w,"正在恢复已审阅的资料…");
     sync_controls(s,w);
     let s=s.clone();let w=w.clone();
+    let hold=s.borrow().window.upgrade().and_then(|window|window.application()).map(|app|app.hold());
     glib::MainContext::default().spawn_local(async move{
+        let _hold=hold;
         let (result,success)=gio::spawn_blocking(move||match review{
             RestoreReview::History(review)=>(store.restore_reviewed(&review),
                 "已恢复所审阅的上一版本；恢复前版本已保留。"),
@@ -536,8 +554,10 @@ fn confirm_previous(s:&Rc<RefCell<State>>,w:&Widgets){
                 (store.restore_recovery(&review),success)
             }
         }).await.unwrap_or((Err(LocalError::Io),""));
-        s.borrow_mut().file_busy=false;
+        let committed=result.is_ok();
+        let deferred=end_commit(&s);
         finish_persist(&s,&w,result,success);
+        deferred.resolve(committed);
     });
 }
 
@@ -1022,6 +1042,60 @@ impl Harness {
         assert!(self.state.borrow().close_after_commit && window.is_visible());
         eprintln!("WEAVE_CATALOG_PENDING_CLOSE_DEFERRED actual-gtk-close-during-durable-worker");
         // The real worker result, not this harness, performs the final close.
+    }
+
+    // Separate synthetic roots exercise actual reviewed restore commands,
+    // including close/explicit Quit before the asynchronous result is delivered.
+    pub fn verify_restore_pending_close(&self, window:&gtk::ApplicationWindow, recovery:bool,
+                                        request_quit:impl Fn(), quit_pending:impl Fn()->bool) {
+        self.await_file_worker();
+        assert!(self.names().is_empty());
+        let w=&self.widgets;
+        w.name.set_text("恢复基线");w.add.emit_clicked();self.await_file_worker();
+        w.name.set_text("恢复新增");w.add.emit_clicked();self.await_file_worker();
+        assert_eq!(self.names(), ["恢复基线","恢复新增"]);
+        let dir=self.state.borrow().path.clone().expect("synthetic catalog directory");
+        if recovery {
+            std::fs::write(dir.join("catalog"),b"broken synthetic recovery fixture").unwrap();
+            w.refresh.emit_clicked();
+            assert!(self.state.borrow().snapshot.is_none() && w.restore.is_visible());
+        }
+        let disk=|| (std::fs::read(dir.join("catalog")).unwrap(),
+                     std::fs::read(dir.join("catalog.previous")).unwrap());
+        let archives=|| std::fs::read_dir(&dir).unwrap().filter_map(Result::ok)
+            .filter(|e|e.file_name().to_string_lossy().starts_with("catalog.corrupt-")).count();
+        let before=disk();
+        assert_eq!(archives(),0);
+        let preview=||{
+            if recovery {w.restore.emit_clicked();} else {w.previous.emit_clicked();}
+            self.await_file_worker();
+            assert!(w.previous_confirm.is_sensitive());
+            let state=self.state.borrow();
+            assert!(if recovery {matches!(&state.previous_pending,Some(RestoreReview::Recovery(_)))}
+                    else {matches!(&state.previous_pending,Some(RestoreReview::History(_)))});
+        };
+        preview();
+        let lock=std::fs::File::options().read(true).write(true).open(dir.join("write.lock")).unwrap();
+        lock.try_lock().unwrap();
+        w.previous_confirm.emit_clicked();
+        assert!(self.state.borrow().file_busy && self.state.borrow().commit_pending);
+        request_quit();
+        assert!(window.is_visible() && self.state.borrow().close_after_commit && quit_pending());
+        self.await_file_worker();
+        assert!(window.is_visible() && !self.state.borrow().commit_pending
+                && !self.state.borrow().close_after_commit && !quit_pending());
+        assert_eq!(disk(),before);
+        assert_eq!(archives(),0);
+        drop(lock);
+        let kind=if recovery{"recovery"}else{"history"};
+        eprintln!("WEAVE_CATALOG_RESTORE_CLOSE_REFUSAL_OK {kind} visible exact-current-prior no-archive quit-cleared");
+        preview();
+        w.previous_confirm.emit_clicked();
+        assert!(self.state.borrow().file_busy && self.state.borrow().commit_pending);
+        if recovery {request_quit();} else {window.close();}
+        assert!(window.is_visible() && self.state.borrow().close_after_commit);
+        eprintln!("WEAVE_CATALOG_RESTORE_CLOSE_DEFERRED {kind} actual-durable-worker");
+        // The real worker result closes the window on success, not this harness.
     }
 
     fn names(&self) -> Vec<String> {

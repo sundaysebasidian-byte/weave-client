@@ -5,10 +5,12 @@ binary="$(realpath linux/ui/target/debug/weave-linux-desktop)"
 work="$(mktemp -d "${TMPDIR:-/tmp}/weave-linux-smoke.XXXXXXXX")"
 pid=''
 close_work=''
+restore_work=''
 cleanup() {
   if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi
   rm -rf -- "$work"
   if [[ -n "$close_work" ]]; then rm -rf -- "$close_work"; fi
+  if [[ -n "$restore_work" ]]; then rm -rf -- "$restore_work"; fi
 }
 trap cleanup EXIT
 export XDG_CONFIG_HOME="$work/config"
@@ -145,3 +147,36 @@ cmp <(printf 'WEAVE_LOCAL_CATALOG_V1\n1000\n') "$catalog.previous"
 test "$(stat -c %a "$catalog")" = 600
 test "$(stat -c %a "$catalog.previous")" = 600
 echo WEAVE_CATALOG_PENDING_CLOSE_NATIVE_GREEN exact-current-exact-previous-private-clean-exit
+
+
+# Both reviewed durable restore paths must use the ordinary close guard.
+# The worker actually refuses a held writer lock first, then completes a
+# newly reviewed confirmation. Post-exit bytes distinguish valid history
+# (allocator high-water unchanged) from exact corrupt-recovery archival.
+for kind in history recovery; do
+  restore_work="$(mktemp -d "${TMPDIR:-/tmp}/weave-linux-smoke.XXXXXXXX")"
+  (umask 077; printf '%s\n' 'WEAVE_LINUX_SYNTHETIC_TEST_ONLY' >"$restore_work/test-only")
+  env -u GSK_RENDERER XDG_CONFIG_HOME="$restore_work/config" WEAVE_SMOKE_ROOT="$restore_work" \
+    WEAVE_UI_SMOKE="catalog-$kind-close" timeout 20s "$binary" >"$restore_work/restore.log" 2>&1
+  cat "$restore_work/restore.log"
+  grep -Fxq "WEAVE_CATALOG_RESTORE_CLOSE_REFUSAL_OK $kind visible exact-current-prior no-archive quit-cleared" "$restore_work/restore.log"
+  grep -Fxq "WEAVE_CATALOG_RESTORE_CLOSE_DEFERRED $kind actual-durable-worker" "$restore_work/restore.log"
+  catalog="$restore_work/config/weave-linux-prototype/catalog-data/catalog"
+  if [[ "$kind" == history ]]; then
+    cmp <(printf 'WEAVE_LOCAL_CATALOG_V1\n1002\n1000\t恢复基线\n') "$catalog"
+    cmp <(printf 'WEAVE_LOCAL_CATALOG_V1\n1002\n1000\t恢复基线\n1001\t恢复新增\n') "$catalog.previous"
+    test "$(find "$(dirname "$catalog")" -maxdepth 1 -type f -name 'catalog.corrupt-*' | wc -l)" -eq 0
+  else
+    cmp <(printf 'WEAVE_LOCAL_CATALOG_V1\n1001\n1000\t恢复基线\n') "$catalog"
+    cmp "$catalog" "$catalog.previous"
+    mapfile -t archived < <(find "$(dirname "$catalog")" -maxdepth 1 -type f -name 'catalog.corrupt-*')
+    test "${#archived[@]}" -eq 1
+    cmp <(printf '%s' 'broken synthetic recovery fixture') "${archived[0]}"
+    test "$(stat -c %a "${archived[0]}")" = 600
+  fi
+  test "$(stat -c %a "$catalog")" = 600
+  test "$(stat -c %a "$catalog.previous")" = 600
+  echo "WEAVE_CATALOG_RESTORE_PENDING_CLOSE_NATIVE_GREEN $kind exact-state clean-exit"
+  rm -rf -- "$restore_work"
+  restore_work=''
+done
