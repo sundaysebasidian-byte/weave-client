@@ -623,4 +623,91 @@ struct HomeScreenTests {
         host.cacheDisplay(in: host.bounds, to: bitmap)
         try #require(bitmap.representation(using: .png, properties: [:])).write(to: url)
     }
+
+    @MainActor private final class QRVisibilityFixture: ObservableObject {
+        @Published var shown = true
+        @Published var value = "offline-synthetic-qr-first"
+    }
+
+    private struct HostedQRVisibilityFixture: View {
+        @ObservedObject var fixture: QRVisibilityFixture
+        let cache: QRCodeImageCache
+        var body: some View {
+            QRCodeView(value: fixture.value, cache: cache)
+                .environment(\.pageShown, fixture.shown)
+                .frame(width: 184, height: 184)
+                .background(.white)
+        }
+    }
+
+    /// An actual AppKit-hosted SwiftUI view, not a mock view or external
+    /// desktop capture. Run with the existing native pictures job/environment.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["WEAVE_UI_SNAPSHOT_DIR"] != nil))
+    func actualQrViewHiddenRetiresAndReopensOnlyCurrentImage() async throws {
+        _ = NSApplication.shared
+        let fixture = QRVisibilityFixture()
+        var generated: [String] = []
+        let cache = QRCodeImageCache { value in
+            generated.append(value)
+            return QRCodeView.generate(value)
+        }
+        let host = NSHostingView(rootView: HostedQRVisibilityFixture(fixture: fixture, cache: cache))
+        let rect = NSRect(x: 0, y: 0, width: 184, height: 184)
+        let window = NSWindow(contentRect: rect, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        host.frame = rect
+        window.contentView = host
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        defer { window.contentView = nil; window.close() }
+
+        @MainActor func awaitView(_ predicate: @MainActor () -> Bool) async throws {
+            for _ in 0..<50 {
+                host.layoutSubtreeIfNeeded()
+                if predicate() { return }
+                try await Task.sleep(for: .milliseconds(40))
+            }
+            #expect(predicate())
+        }
+        @MainActor func darkSamples() throws -> Int {
+            host.layoutSubtreeIfNeeded()
+            let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            var count = 0
+            for y in stride(from: 0, to: bitmap.pixelsHigh, by: 4) {
+                for x in stride(from: 0, to: bitmap.pixelsWide, by: 4) {
+                    guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { continue }
+                    if color.alphaComponent > 0.9 && color.redComponent < 0.25 &&
+                        color.greenComponent < 0.25 && color.blueComponent < 0.25 {
+                        count += 1
+                    }
+                }
+            }
+            return count
+        }
+
+        try await awaitView { cache.hasImage && generated.count == 1 }
+        let first = try darkSamples()
+        #expect(first > 0)
+        // Several genuine AppKit render passes at the same view identity.
+        for _ in 0..<4 { _ = try darkSamples() }
+        #expect(generated == ["offline-synthetic-qr-first"])
+
+        fixture.shown = false
+        try await awaitView { !cache.hasImage }
+        fixture.value = "offline-synthetic-qr-second"
+        // Await real hidden-view recomposition before checking the generator.
+        try await Task.sleep(for: .milliseconds(160))
+        let hidden = try darkSamples()
+        #expect(hidden == 0)
+        #expect(!cache.hasImage)
+        #expect(generated == ["offline-synthetic-qr-first"])
+
+        fixture.shown = true
+        try await awaitView { cache.hasImage && generated.count == 2 }
+        let restored = try darkSamples()
+        #expect(restored > 0)
+        #expect(generated == ["offline-synthetic-qr-first", "offline-synthetic-qr-second"])
+        print("WEAVE_QR_NATIVE_HOST generation_calls=2 visible_dark_samples=\(first) hidden_dark_samples=\(hidden) reopened_dark_samples=\(restored)")
+    }
 }
