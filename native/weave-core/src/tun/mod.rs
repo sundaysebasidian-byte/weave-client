@@ -230,6 +230,7 @@ impl Tun {
     pub fn trim_memory(&mut self) {
         let e = &mut self.engine;
         e.shared.trim_memory();
+        e.dialers.trim_memory();
         e.names.trim_memory(Instant::now());
         e.tcp.trim_memory();
         e.udp.shrink_to_fit();

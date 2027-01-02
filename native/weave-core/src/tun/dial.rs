@@ -108,20 +108,86 @@ pub(super) struct Completion {
     pub result: io::Result<Connected>,
 }
 
-pub(super) struct Dialers {
-    submit: Option<mpsc::SyncSender<Job>>,
-    results: mpsc::Receiver<Completion>,
+// Keep hostname lookups responsive even if every proxy handshake stalls.
+// A job counts toward its queue limit until the owner consumes its result.
+struct Workers {
+    submit: Option<mpsc::Sender<Job>>,
+    requests: Arc<Mutex<mpsc::Receiver<Job>>>,
     threads: Vec<JoinHandle<()>>,
+    in_flight: usize,
+}
+
+impl Workers {
+    fn new() -> Self {
+        let (submit, requests) = mpsc::channel();
+        Self {
+            submit: Some(submit),
+            requests: Arc::new(Mutex::new(requests)),
+            threads: Vec::new(),
+            in_flight: 0,
+        }
+    }
+
+    fn grow(
+        &mut self,
+        name: &str,
+        shared: Arc<Shared>,
+        notify: Arc<UdpSocket>,
+        done: mpsc::Sender<Completion>,
+    ) -> io::Result<()> {
+        let requests = self.requests.clone();
+        self.threads.push(
+            thread::Builder::new()
+                .name(name.into())
+                .stack_size(256 * 1024)
+                .spawn(move || loop {
+                    let next = requests.lock().unwrap().recv();
+                    let Ok(job) = next else { break };
+                    if shared.state.lock().unwrap().stopping {
+                        break;
+                    }
+                    let (key, ticket) = (job.key, job.ticket);
+                    let result = job.connect(&shared);
+                    if done
+                        .send(Completion {
+                            key,
+                            ticket,
+                            result,
+                        })
+                        .is_err()
+                    {
+                        break;
+                    }
+                    // A full socket already signals pending completions.
+                    let _ = notify.send(&[1]);
+                })?,
+        );
+        Ok(())
+    }
+}
+
+impl Drop for Workers {
+    fn drop(&mut self) {
+        self.submit.take();
+        for t in self.threads.drain(..) {
+            t.join().unwrap();
+        }
+    }
+}
+
+pub(super) struct Dialers {
+    shared: Arc<Shared>,
+    dial: Workers,
+    dns: Workers,
+    done: mpsc::Sender<Completion>,
+    results: mpsc::Receiver<Completion>,
     pub signal: UdpSocket,
     pub notify: Arc<UdpSocket>,
-    in_flight: usize,
     limit: usize,
 }
 
 impl Dialers {
     pub fn start(shared: &Arc<Shared>, limit: usize) -> io::Result<Self> {
-        let (submit, requests) = mpsc::sync_channel::<Job>(limit);
-        let requests = Arc::new(Mutex::new(requests));
         let (done, results) = mpsc::channel();
         let signal = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?;
         let notify = Arc::new(UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?);
@@ -129,63 +195,61 @@ impl Dialers {
         signal.connect(notify.local_addr()?)?;
         signal.set_nonblocking(true)?;
         notify.set_nonblocking(true)?;
-        let mut threads = Vec::new();
-        for _ in 0..4.min(limit) {
-            let requests = requests.clone();
-            let done = done.clone();
-            let shared = shared.clone();
-            let notify = notify.clone();
-            threads.push(
-                thread::Builder::new()
-                    .name("weave-tun-dial".into())
-                    .stack_size(256 * 1024)
-                    .spawn(move || loop {
-                        let next = requests.lock().unwrap().recv();
-                        let Ok(job) = next else { break };
-                        if shared.state.lock().unwrap().stopping {
-                            break;
-                        }
-                        let (key, ticket) = (job.key, job.ticket);
-                        let result = job.connect(&shared);
-                        if done
-                            .send(Completion {
-                                key,
-                                ticket,
-                                result,
-                            })
-                            .is_err()
-                        {
-                            break;
-                        }
-                        // Only a wakeup. A full socket already signals pending completions.
-                        let _ = notify.send(&[1]);
-                    })?,
-            );
-        }
         Ok(Self {
-            submit: Some(submit),
+            shared: shared.clone(),
+            dial: Workers::new(),
+            dns: Workers::new(),
+            done,
             results,
-            threads,
             signal,
             notify,
-            in_flight: 0,
             limit,
         })
     }
 
     pub fn submit(&mut self, job: Job) -> Result<(), Work> {
-        if self.in_flight == self.limit {
+        let (queue, name) = if matches!(job.work, Work::Resolve(_)) {
+            (&mut self.dns, "weave-tun-dns")
+        } else {
+            (&mut self.dial, "weave-tun-dial")
+        };
+        if queue.in_flight == self.limit {
             return Err(job.work);
         }
-        match self.submit.as_ref().unwrap().try_send(job) {
-            Ok(()) => {
-                self.in_flight += 1;
-                Ok(())
-            }
-            Err(mpsc::TrySendError::Full(job) | mpsc::TrySendError::Disconnected(job)) => {
-                Err(job.work)
+        if queue.threads.len() <= queue.in_flight
+            && queue.threads.len() < 4
+            && queue
+                .grow(
+                    name,
+                    self.shared.clone(),
+                    self.notify.clone(),
+                    self.done.clone(),
+                )
+                .is_err()
+        {
+            return Err(job.work);
+        }
+        queue
+            .submit
+            .as_ref()
+            .unwrap()
+            .send(job)
+            .map_err(|e| e.0.work)?;
+        queue.in_flight += 1;
+        Ok(())
+    }
+
+    pub fn trim_memory(&mut self) {
+        for queue in [&mut self.dial, &mut self.dns] {
+            if queue.in_flight == 0 && !queue.threads.is_empty() {
+                *queue = Workers::new();
             }
         }
+    }
+
+    #[cfg(test)]
+    pub fn counts(&self) -> (usize, usize) {
+        (self.dial.threads.len(), self.dns.threads.len())
     }
 
     pub fn drain_signal(&self) -> io::Result<()> {
@@ -200,16 +264,11 @@ impl Dialers {
 
     pub fn next(&mut self) -> Option<Completion> {
         let value = self.results.try_recv().ok()?;
-        self.in_flight -= 1;
-        Some(value)
-    }
-}
-
-impl Drop for Dialers {
-    fn drop(&mut self) {
-        self.submit.take();
-        for t in self.threads.drain(..) {
-            t.join().unwrap();
+        if matches!(value.result, Ok(Connected::Dns(_))) {
+            self.dns.in_flight -= 1;
+        } else {
+            self.dial.in_flight -= 1;
         }
+        Some(value)
     }
 }

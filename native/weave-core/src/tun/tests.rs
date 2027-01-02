@@ -1364,3 +1364,103 @@ fn udp_events_survive_reuse_expiry_and_socks_control_close() {
         (96, 96, 0, 0)
     );
 }
+
+#[test]
+fn slow_upstream_handshakes_do_not_starve_real_dns() {
+    use std::io::Read;
+    let socks = std::net::TcpListener::bind((LOCAL, 0)).unwrap();
+    let server = UdpSocket::bind((LOCAL, 0)).unwrap();
+    server
+        .set_read_timeout(Some(Duration::from_secs(1)))
+        .unwrap();
+    let cfg = format!(
+        "DNS,{},A\nDNS-REAL,+.real.test\nSOCKS5,lab,{}\nMATCH,lab",
+        server.local_addr().unwrap(),
+        socks.local_addr().unwrap()
+    );
+    let mut tun = Tun::new(Policy::compile(&cfg).unwrap(), 1500, 8).unwrap();
+    assert_eq!(tun.engine.dialers.counts(), (0, 0));
+    let mut stalled = Vec::new();
+    let until = Instant::now() + WAIT;
+    socks.set_nonblocking(true).unwrap();
+    for n in 0..4 {
+        let flow = from_client(SocketAddr::from(([192, 0, 2, 1], 4000 + n)));
+        assert!(send(&mut tun, flow, hello()).is_empty());
+        let mut stream = loop {
+            match socks.accept() {
+                Ok((stream, _)) => break stream,
+                Err(e) if e.kind() == ErrorKind::WouldBlock && Instant::now() < until => {
+                    thread::sleep(Duration::from_millis(1));
+                }
+                Err(e) => panic!("{e}"),
+            }
+        };
+        stream.set_nonblocking(false).unwrap();
+        stream.set_read_timeout(Some(WAIT)).unwrap();
+        let mut greeting = [0; 3];
+        stream.read_exact(&mut greeting).unwrap();
+        assert_eq!(greeting, [5, 1, 0]);
+        stalled.push(stream);
+    }
+    assert_eq!(tun.stats().connecting, 4);
+    assert!(local_lookup(&mut tun, "first.real.test", 1).is_none());
+    upstream_answer(&server, 0);
+    let response = pump(&mut tun);
+    let (_, Transport::Udp(reply)) = packet::parse(&response).unwrap() else {
+        panic!()
+    };
+    assert!(reply.ends_with(&[192, 0, 2, 20]));
+    assert_eq!(tun.stats().connecting, 4);
+    assert_eq!(tun.engine.dialers.counts(), (4, 1));
+    tun.trim_memory();
+    assert_eq!(tun.engine.dialers.counts(), (4, 0));
+    assert!(local_lookup(&mut tun, "second.real.test", 1).is_none());
+    upstream_answer(&server, 0);
+    assert!(pump(&mut tun).ends_with(&[192, 0, 2, 20]));
+    assert_eq!(tun.engine.dialers.counts(), (4, 1));
+    drop(stalled);
+}
+
+#[test]
+fn a_full_real_dns_queue_leaves_room_for_transport_connections() {
+    let server = UdpSocket::bind((LOCAL, 0)).unwrap();
+    server.set_read_timeout(Some(WAIT)).unwrap();
+    let cfg = format!(
+        "DNS,{},A\nDNS-MODE,redir-host\nMATCH,DIRECT",
+        server.local_addr().unwrap()
+    );
+    let mut tun = Tun::new(Policy::compile(&cfg).unwrap(), 1500, 4).unwrap();
+    let mut waiting = Vec::new();
+    for n in 0..4 {
+        assert!(local_lookup(&mut tun, &format!("n{n}.test"), 1).is_none());
+        let mut query = [0; 512];
+        let (length, peer) = server.recv_from(&mut query).unwrap();
+        let mut reply = query[..length].to_vec();
+        reply[2..4].copy_from_slice(&[0x81, 0x83]);
+        waiting.push((reply, peer));
+    }
+    assert_eq!(local_lookup(&mut tun, "excess.test", 1).unwrap()[3] & 15, 2);
+    assert_eq!(tun.stats().overloaded, 1);
+    let listener = std::net::TcpListener::bind((LOCAL, 0)).unwrap();
+    let key = from_client(listener.local_addr().unwrap());
+    assert!(send(&mut tun, key, hello()).is_empty());
+    assert_eq!(segment(&pump(&mut tun)).flags, SYN | ACK);
+    tun.trim_memory();
+    assert_eq!(tun.engine.dialers.counts(), (0, 4));
+    for (reply, peer) in waiting {
+        server.send_to(&reply, peer).unwrap();
+    }
+    let until = Instant::now() + WAIT;
+    while tun.stats().dns_questions < 5 {
+        assert!(Instant::now() < until);
+        tun.poll(Duration::from_millis(20), |frame| {
+            let (_, Transport::Udp(body)) = packet::parse(frame).unwrap() else {
+                panic!()
+            };
+            assert_eq!(body[3] & 15, 3);
+        })
+        .unwrap();
+    }
+    tun.trim_memory();
+    assert_eq!(tun.engine.dialers.counts(), (0, 0));
+}
