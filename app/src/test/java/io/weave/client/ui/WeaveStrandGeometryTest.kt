@@ -165,4 +165,52 @@ class WeaveStrandGeometryTest {
         }
         assertEquals(3, stroke.visiblePoints(0f, writing = true))
     }
+
+    @Test fun glintWashesPreserveEveryOriginalFloatBit() {
+        var below = 0f
+        assertEquals(12, StrandGlintWashes.COUNT)
+        for (wash in 0 until 12) {
+            val reach = 1f - (wash + 0.5f) / 12
+            val light = kotlin.math.cos(PI.toFloat() / 2f * reach).let { it * it }
+            val alpha = 1f - (1f - light) / (1f - below)
+            assertEquals(reach.toRawBits(), StrandGlintWashes.reach(wash).toRawBits())
+            assertEquals(alpha.toRawBits(), StrandGlintWashes.alpha(wash).toRawBits())
+            below = light
+        }
+    }
+
+    @Test fun measuredSegmentSearchMatchesOldScanAcrossWidthsRevealAndCoincidentPoints() {
+        val stroke = OneStroke(161)
+        var queries = 0
+        fun verify(drawn: Int, at: Float) {
+            var previous = 0
+            while (previous < drawn - 2 && stroke.length[previous + 1] <= at) previous++
+            assertEquals("drawn=$drawn length=$at", previous, stroke.segmentAt(at, drawn))
+            queries++
+        }
+        for (width in listOf(320f, 411f, 1080f, 2400f)) {
+            for (radius in listOf(0f, 18f, 54f)) {
+                for (phase in listOf(0f, 0.7f, 2.1f, 4.0f)) {
+                    for (drawn in listOf(2, 25, 82, 161)) {
+                        stroke.shape(0f, width, 110f, radius, 0.3f, 5f, phase, drawn = drawn)
+                        val total = stroke.measure(drawn)
+                        verify(drawn, -1f)
+                        verify(drawn, total + 1)
+                        for (i in 0 until drawn) {
+                            val at = stroke.length[i]
+                            verify(drawn, at)
+                            if (i + 1 < drawn) verify(drawn, (at + stroke.length[i + 1]) / 2f)
+                        }
+                    }
+                }
+            }
+        }
+        // A degenerate zero-length prefix has repeated boundary values.
+        stroke.shape(0f, 0f, 0f, 0f, 0.3f, 0f, 0f)
+        for (drawn in listOf(2, 3, 17, 161)) {
+            stroke.measure(drawn)
+            for (at in listOf(-1f, 0f, 1f)) verify(drawn, at)
+        }
+        assertTrue(queries > 25_000)
+    }
 }

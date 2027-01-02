@@ -136,6 +136,19 @@ internal class OneStroke(val count: Int) {
         return length[drawn - 1]
     }
 
+    /** First segment for the measured prefix, including repeated zero-length points.
+     * Equivalent to advancing while length[i+1] <= along, capped at drawn-2.
+     */
+    fun segmentAt(along: Float, drawn: Int): Int {
+        var low = 0
+        var high = drawn - 2
+        while (low < high) {
+            val middle = (low + high) ushr 1
+            if (length[middle + 1] <= along) low = middle + 1 else high = middle
+        }
+        return low
+    }
+
     companion object {
         /**
          * Where the loop crosses itself, as a fraction of the loop window for the first pass; the
@@ -164,4 +177,25 @@ internal class OneStroke(val count: Int) {
 internal fun advanceWeaveClock(current: Float, delta: Float): Float {
     val next = current + delta
     return if (next >= 100f) next - 100f else next
+}
+
+/** The original twelve nested glint washes are independent of time and geometry.
+ * Compute the exact Float expressions once; do not retune their colour or width.
+ */
+internal object StrandGlintWashes {
+    const val COUNT = 12
+    private val reaches = FloatArray(COUNT)
+    private val alphas = FloatArray(COUNT)
+    init {
+        var below = 0f
+        for (wash in 0 until COUNT) {
+            val reach = 1f - (wash + 0.5f) / COUNT
+            val light = cos(PI.toFloat() / 2f * reach).let { it * it }
+            reaches[wash] = reach
+            alphas[wash] = 1f - (1f - light) / (1f - below)
+            below = light
+        }
+    }
+    fun reach(index: Int): Float = reaches[index]
+    fun alpha(index: Int): Float = alphas[index]
 }

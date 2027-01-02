@@ -53,7 +53,6 @@ private const val POINTS = 161
 /** Half the space between the two parts of a broken line, and the length of one dash, in samples. */
 private const val PART_POINTS = 5
 private const val PART_DASH = 2
-private const val GLINT_WASHES = 12
 /** The most of the line, around its middle, that the loop is tied in. */
 private const val LOOP_WINDOW = 0.3f
 
@@ -288,14 +287,11 @@ internal fun WeaveStrands(
                 // The glint is the stroke itself, swelling over [half] either side of [centre]. Nested
                 // washes of one shape build up its light, so it has no segments and no seams.
                 fun DrawScope.drawGlint(centre: Float, half: Float, total: Float, drawn: Int, strength: Float) {
-                    var below = 0f
-                    for (wash in 0 until GLINT_WASHES) {
-                        val reach = 1f - (wash + 0.5f) / GLINT_WASHES
-                        val light = cos(PI.toFloat() / 2f * reach).let { it * it }
+                    for (wash in 0 until StrandGlintWashes.COUNT) {
+                        val reach = StrandGlintWashes.reach(wash)
                         val from = (centre - half * reach).coerceAtLeast(0f)
                         val to = (centre + half * reach).coerceAtMost(total)
-                        val alpha = 1f - (1f - light) / (1f - below)
-                        below = light
+                        val alpha = StrandGlintWashes.alpha(wash)
                         if (to <= from) continue
                         body.rewind()
                         var count = 0
@@ -318,8 +314,7 @@ internal fun WeaveStrands(
                             ry[count] = y - ny * r
                             count++
                         }
-                        var i = 0
-                        while (i < drawn - 2 && stroke.length[i + 1] <= from) i++
+                        var i = stroke.segmentAt(from, drawn)
                         edge(i, stroke.fractionAt(i, from))
                         while (i < drawn - 2 && stroke.length[i + 1] < to) edge(++i, 0f)
                         edge(i, stroke.fractionAt(i, to))

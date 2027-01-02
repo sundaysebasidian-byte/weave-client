@@ -299,17 +299,32 @@ internal class UnderlyingNetworkMonitor(
     private fun orderedNetworks(): List<Network> {
         val available = tracker.snapshot()
         if (available.isEmpty()) return emptyList()
-        val ranked = synchronized(capabilityLock) {
-            val now = android.os.SystemClock.elapsedRealtime()
-            available.mapNotNull { network ->
-                val value = capabilities[network] ?: return@mapNotNull null
-                if (!value.isEligible() || network in blockedNetworks) return@mapNotNull null
-                RankedNetwork(network, value.isValidated(),
-                    value.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL),
-                    (losingUntil[network] ?: now) > now, networkPreference(value))
+        if (available.size == 1) {
+            val network = available[0]
+            // Tracker snapshots are immutable and replaced, never mutated, on update.
+            // A single eligible path has no ranking decision: keep the same locked
+            // eligibility/block check and return the existing stable snapshot.
+            return synchronized(capabilityLock) {
+                if (capabilities[network].isEligible() && network !in blockedNetworks) {
+                    available
+                } else emptyList()
             }
         }
-        return ranked.sortedWith(networkOrder).map { it.network }
+        val ranked = ArrayList<RankedNetwork>(available.size)
+        synchronized(capabilityLock) {
+            val now = android.os.SystemClock.elapsedRealtime()
+            for (network in available) {
+                val value = capabilities[network] ?: continue
+                if (!value.isEligible() || network in blockedNetworks) continue
+                ranked.add(RankedNetwork(network, value.isValidated(),
+                    value.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL),
+                    (losingUntil[network] ?: now) > now, networkPreference(value)))
+            }
+        }
+        // The ranked array belongs only to this invocation. Sorting it in place
+        // avoids a second ranked collection, without changing the comparator.
+        ranked.sortWith(networkOrder)
+        return ranked.map { it.network }
     }
 
     private companion object {
