@@ -121,7 +121,18 @@ impl Tunnel {
             )
         };
         let writing = e.filter == WRITE;
+        let previous = flow.count;
         flow.step(from, to, !writing, writing, scratch, now)?;
+        if writing && flow.count != previous && std::env::var_os("WEAVE_LOG_PROGRESS").is_some() {
+            eprintln!(
+                "WRITE_PROGRESS id={} written={} pending={}",
+                self.id,
+                flow.count,
+                flow.pending
+                    .as_ref()
+                    .map_or(0, |p| p.bytes.len() - p.offset)
+            );
+        }
         if let Some(p) = &flow.pending {
             deadlines.insert(token, p.deadline);
         } else if writing {

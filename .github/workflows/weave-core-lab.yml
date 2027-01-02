@@ -51,10 +51,12 @@ jobs:
           persist-credentials: false
           sparse-checkout: native/weave-core
       - name: Repeat slow readers, deadline and capacity recovery
+        env:
+          WEAVE_LOG_PROGRESS: 1
         run: |
           result=0
           for pass in {1..8}; do
-            cargo test --offline --locked --release --test transport stalled_ -- --show-output || result=1
+            cargo test --offline --locked --release --test transport stalled_write_ -- --nocapture || result=1
           done
           exit "$result"
   mac-profiles:

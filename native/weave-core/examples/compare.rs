@@ -203,6 +203,9 @@ fn start_proxy(
         assert!(start.elapsed() < LIMIT, "{label} not listening");
         sleep(Duration::from_millis(20));
     }
+    // Mihomo opens the mixed listener before the routing table enters
+    // Running. Give every process the same untimed startup interval.
+    sleep(SETTLE);
     (child, addr)
 }
 
@@ -463,7 +466,6 @@ fn measure(
     let lines = rules();
     let (child, addr) = start_proxy(program, dir, label, &lines, "");
     let pid = child.0.id();
-    sleep(SETTLE);
     let idle = rss(pid);
     for _ in 0..8 {
         drop(tunnel(addr, dest));
@@ -541,7 +543,9 @@ fn main() {
     fs::create_dir(dir).unwrap();
     let dest = echo();
     let udp = udp_echo();
-    interop(&args[1], &args[2], dir, dest, udp);
+    for _ in 0..3 {
+        interop(&args[1], &args[2], dir, dest, udp);
+    }
     let alternative = if cfg!(any(windows, target_os = "macos")) {
         "workers-4"
     } else {

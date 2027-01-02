@@ -362,8 +362,26 @@ fn stalled_upload_preserves_reverse_data_neighbors_and_fin() {
 
 #[test]
 fn stalled_write_expires_and_releases_capacity() {
-    let c = Core::bind(0, Policy::compile("MATCH,DIRECT").unwrap(), 1).unwrap();
+    stalled_case(listener(), "default");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn stalled_write_fixed_receive_window() {
+    use std::os::fd::AsRawFd;
+    unsafe extern "C" {
+        fn setsockopt(fd: i32, level: i32, name: i32, value: *const i32, len: u32) -> i32;
+    }
     let server = listener();
+    // The listener's advertised receive window must stay small before accept.
+    let size = 16384i32;
+    let result = unsafe { setsockopt(server.as_raw_fd(), 0xffff, 0x1002, &size, 4) };
+    assert_eq!(result, 0);
+    stalled_case(server, "fixed");
+}
+
+fn stalled_case(server: TcpListener, label: &str) {
+    let c = Core::bind(0, Policy::compile("MATCH,DIRECT").unwrap(), 1).unwrap();
     let (mut client, peer) = tunnel(&c, &server);
     client
         .set_write_timeout(Some(Duration::from_secs(15)))
@@ -388,12 +406,12 @@ fn stalled_write_expires_and_releases_capacity() {
         }
         assert!(
             start.elapsed() < Duration::from_secs(14),
-            "last blocked at {changed:?}, {stats:?}"
+            "{label} last blocked at {changed:?}, {stats:?}"
         );
         thread::sleep(Duration::from_millis(25));
     }
     println!(
-        "BLOCKED count={last} last_ms={} closed_ms={}",
+        "BLOCKED {label} count={last} last_ms={} closed_ms={}",
         changed.as_millis(),
         start.elapsed().as_millis()
     );

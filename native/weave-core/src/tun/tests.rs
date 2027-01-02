@@ -208,3 +208,47 @@ fn adapter_wakes_the_owner_without_submitting_a_network_packet() {
     assert!(start.elapsed() < WAIT);
     assert_eq!(tun.stats().received, 0);
 }
+
+#[test]
+fn retransmit_a_gap_once_after_three_duplicate_acknowledgements() {
+    let mut tun = Tun::new(Policy::compile("MATCH,REJECT").unwrap(), 1500, 4).unwrap();
+    let key = from_client("198.18.0.2:53".parse().unwrap());
+    let syn = Segment {
+        mss: Some(8),
+        ..hello()
+    };
+    let handshake = send(&mut tun, key, syn);
+    let ready = segment(&handshake[0]);
+    let mut ack = Segment {
+        seq: ready.ack,
+        ack: ready.seq.wrapping_add(1),
+        flags: ACK,
+        window: 4096,
+        mss: None,
+        data: Q,
+    };
+    let data = send(&mut tun, key, ack);
+    assert_eq!(data.len(), 6);
+    ack.seq = ack.seq.wrapping_add(Q.len() as u32);
+    ack.data = &[];
+    for n in 1..=6 {
+        let replies = send(&mut tun, key, ack);
+        if n == 3 {
+            assert_eq!(replies, vec![data[0].clone()]);
+        } else {
+            assert!(replies.is_empty());
+        }
+    }
+    assert_eq!(tun.stats().tcp_retransmits, 1);
+    let old_ack = ack.ack;
+    ack.ack = ack.ack.wrapping_add(45);
+    assert!(send(&mut tun, key, ack).is_empty());
+    let old = Segment {
+        ack: old_ack,
+        data: Q,
+        ..ack
+    };
+    let next = send(&mut tun, key, old);
+    assert_eq!(segment(&next[0]).ack, ack.seq.wrapping_add(Q.len() as u32));
+    assert_eq!(tun.stats().dns_questions, 2);
+}

@@ -28,6 +28,8 @@ pub(super) struct Session {
     next_in: u32,
     oldest: u32,
     peer_window: usize,
+    duplicate_acks: u8,
+    burst: usize,
     local_mss: u16,
     mss: usize,
     upload: VecDeque<u8>,
@@ -69,6 +71,8 @@ impl Session {
             next_in: syn.seq.wrapping_add(1),
             oldest: u32::from_be_bytes(crate::random::bytes()?),
             peer_window: usize::from(syn.window),
+            duplicate_acks: 0,
+            burst: 10 * usize::from(mss),
             local_mss,
             mss: usize::from(mss),
             upload: VecDeque::new(),
@@ -145,7 +149,7 @@ impl Session {
     }
 
     fn transmit(&mut self, now: Instant, out: &mut Output<'_>) {
-        let end = self.download.len().min(self.peer_window);
+        let end = self.download.len().min(self.peer_window).min(self.burst);
         while self.sent < end {
             self.sent += self.segment(self.sent, end - self.sent, out);
         }
@@ -214,13 +218,29 @@ impl Session {
         Ok(())
     }
 
-    fn accept_ack(&mut self, seg: Segment<'_>) {
-        let n = seg.ack.wrapping_sub(self.oldest) as usize;
+    fn accept_ack(&mut self, seg: Segment<'_>, n: usize, now: Instant, out: &mut Output<'_>) {
+        let old_window = self.peer_window;
         self.peer_window = usize::from(seg.window);
         if n == 0 {
+            if self.sent != 0
+                && old_window == self.peer_window
+                && self.peer_window != 0
+                && seg.data.is_empty()
+                && seg.flags == ACK
+            {
+                self.duplicate_acks = self.duplicate_acks.saturating_add(1);
+                if self.duplicate_acks == 3 && self.retries == 0 {
+                    self.burst = (self.sent / 2).max(2 * self.mss);
+                    self.segment(0, self.sent, out);
+                    self.retry = Some(now + Duration::from_secs(1));
+                    out.stats.tcp_retransmits += 1;
+                }
+            }
             return;
         }
+        self.duplicate_acks = 0;
         let bytes = n.min(self.sent);
+        self.burst = (self.burst + bytes.min(self.mss)).min(self.mss * 10);
         self.download.drain(..bytes);
         self.sent -= bytes;
         self.oldest = seg.ack;
@@ -251,10 +271,15 @@ impl Session {
             return Ok(true);
         }
         let skipped = self.next_in.wrapping_sub(seg.seq) as usize;
+        // A delayed ACK may accompany new, in-order data. Do not apply its
+        // stale window or discard the new payload when sequence numbers wrap.
+        let advance = seg.ack.wrapping_sub(self.oldest) as i32;
         if seg.flags & ACK == 0
             || seg.flags & SYN != 0
             || skipped > seg.data.len()
-            || seg.ack.wrapping_sub(self.oldest) as usize > self.in_flight()
+            || advance > self.in_flight() as i32
+            || advance < -(WINDOW as i32)
+            || !self.established && advance != 0
         {
             if self.established {
                 self.ack(out);
@@ -266,12 +291,25 @@ impl Session {
             self.retry = None;
             self.retries = 0;
         }
-        self.accept_ack(seg);
+        if advance >= 0 {
+            self.accept_ack(seg, advance as usize, now, out);
+        }
         let data = &seg.data[skipped..];
         let n = data.len().min(usize::from(self.window()));
         if !self.input_fin {
             if n > 0 {
-                self.upload.extend(&data[..n]);
+                let written = match &mut self.remote {
+                    Some(socket) if self.upload.is_empty() => match socket.write(&data[..n]) {
+                        Ok(0) => return Err(ErrorKind::WriteZero.into()),
+                        Ok(size) => size,
+                        Err(e) if e.kind() == ErrorKind::WouldBlock => 0,
+                        Err(e) => return Err(e),
+                    },
+                    _ => 0,
+                };
+                if written < n {
+                    self.upload.extend(&data[written..n]);
+                }
                 self.next_in = self.next_in.wrapping_add(n as u32);
                 out.stats.tcp_uploaded += n as u64;
             }
@@ -299,10 +337,9 @@ impl Session {
         if self.eof {
             return 0;
         }
-        // Bound the unacknowledged burst on the virtual leg. Filling an entire
-        // 64 KiB window at once caused drops on the macOS packet interface.
+        // Keep only a bounded unacknowledged burst on the virtual leg.
         self.peer_window
-            .min(self.mss * 10)
+            .min(self.burst)
             .saturating_sub(self.download.len())
     }
 
@@ -365,6 +402,7 @@ impl Session {
                 if !self.established {
                     self.syn_ack(out);
                 } else if self.sent != 0 {
+                    self.burst = self.mss;
                     self.segment(0, self.sent, out);
                 } else {
                     self.send(self.oldest, FIN, &[], out);
