@@ -9,10 +9,10 @@ mod command_lane;
 use command_lane::{Lane, Source};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Action { SelectProfile(LocalTestProfile), Start, StartHeld, Verify, RejectResponse, Reject, Crash, Stop, Shutdown }
+enum Action { SelectProfile(LocalTestProfile), Start, StartHeld, PortCollision, Verify, RejectResponse, Reject, Crash, Stop, Shutdown }
 struct Command { ticket: u64, action: Action, control:Option<StartControl> }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind { Initial, Selected, Started, Cancelled, Verified, Unconfirmed, Rejected, Failed, Stopped, Error, Closed }
+enum Kind { Initial, Selected, Started, Cancelled, PortConflict, Verified, Unconfirmed, Rejected, Failed, Stopped, Error, Closed }
 
 struct Notice {
     source: Source,
@@ -67,6 +67,7 @@ fn worker(commands: mpsc::Receiver<Command>, notices: futures_channel::mpsc::Unb
                     }),
                 None=>Err("missing start cancellation ownership"),
             },
+            Action::PortCollision=>session.reject_port_collision_acceptance().map(|_|(Kind::PortConflict,"受控端口占用已拒绝启动；独立本机监听仍可接受连接，演练已清理。可重新启动。",None)),
             Action::Verify => session.verify().map(|_| (Kind::Verified, "实际本机合成响应匹配。未检测真实外部网络。", None)),
             Action::RejectResponse => session.reject_response_acceptance().map(|_| (Kind::Unconfirmed, "实际本机响应未验证；拥有的核心仍运行，可重新核验，无需重启。", None)),
             Action::Reject => session.reject_invalid_candidate().map(|_| (Kind::Rejected, "无效配置已拒绝，旧本地会话仍验证通过。", None)),
@@ -109,6 +110,7 @@ struct Controls {
     select_b: gtk::Button,
     start: gtk::Button,
     start_held: gtk::Button,
+    collision: gtk::Button,
     cancel: gtk::Button,
     verify: gtk::Button,
     reject_response: gtk::Button,
@@ -169,6 +171,7 @@ fn display(state: &Rc<RefCell<State>>, controls: &Controls) {
     controls.select_b.set_sensitive(enabled && select_b);
     controls.start.set_sensitive(enabled && start);
     controls.start_held.set_sensitive(enabled && start);
+    controls.collision.set_sensitive(enabled && start);
     controls.cancel.set_sensitive(!state.lane.closing()&&!state.lane.closed()&&state.pending_start.as_ref().is_some_and(StartControl::can_cancel));
     controls.verify.set_sensitive(enabled && verify);
     controls.stop.set_sensitive(enabled && stop);
@@ -190,6 +193,7 @@ fn submit(state: &Rc<RefCell<State>>, controls: &Controls, commands: &mpsc::Send
         Action::SelectProfile(_) => "正在校验新项目，确认旧核心停止…",
         Action::Start => "正在启动拥有的本地核心…",
         Action::StartHeld => "正在执行受控启动等待…",
+        Action::PortCollision => "正在执行独立本机监听占用演练…",
         Action::Verify => "正在核验真实本机响应…",
         Action::RejectResponse => "正在验证本机响应被拒绝…",
         Action::Reject => "正在验证无效候选…",
@@ -255,6 +259,8 @@ pub fn build() -> (gtk::Box, Harness) {
     recovery.append(&super::label("区分实际响应未核实、无效候选与拥有的子进程退出。", "muted"));
     let start_held=gtk::Button::with_label("受控启动等待演练");
     recovery.append(&start_held);
+    let collision=gtk::Button::with_label("受控端口占用演练");
+    recovery.append(&collision);
     let reject_response = gtk::Button::with_label("受控响应未确认演练");
     recovery.append(&reject_response);
     let negative = gtk::Box::new(gtk::Orientation::Horizontal, 8);
@@ -266,7 +272,7 @@ pub fn build() -> (gtk::Box, Harness) {
     recovery.append(&negative);
     page.append(&recovery);
 
-    let controls = Controls { title, summary, profile_state, select_a, select_b, start, start_held,cancel,verify, reject_response, invalid, crash, stop };
+    let controls = Controls { title, summary, profile_state, select_a, select_b, start, start_held,collision,cancel,verify, reject_response, invalid, crash, stop };
     let state = Rc::new(RefCell::new(State { view: None, lane: Lane::new(), last: None,pending_start:None,
         window: glib::WeakRef::new() }));
     let (commands, requests) = mpsc::channel();
@@ -275,7 +281,7 @@ pub fn build() -> (gtk::Box, Harness) {
 
     for (button, action) in [(&controls.select_a,Action::SelectProfile(LocalTestProfile::A)),
         (&controls.select_b,Action::SelectProfile(LocalTestProfile::B)),
-        (&controls.start, Action::Start), (&controls.start_held,Action::StartHeld), (&controls.verify, Action::Verify),
+        (&controls.start, Action::Start), (&controls.start_held,Action::StartHeld), (&controls.collision,Action::PortCollision), (&controls.verify, Action::Verify),
         (&controls.reject_response, Action::RejectResponse), (&controls.invalid, Action::Reject),
         (&controls.crash, Action::Crash), (&controls.stop, Action::Stop)] {
         let state = state.clone();
@@ -320,6 +326,12 @@ pub fn build() -> (gtk::Box, Harness) {
                     assert!(view.phase==Phase::Idle && view.active.is_none() && view.failure.is_none());
                     assert!(controls.start.is_sensitive()&&!controls.cancel.is_sensitive()&&!controls.verify.is_sensitive());
                     eprintln!("WEAVE_CORE_UI_START_CANCELLED no-ready-published idle restart-enabled");
+                }
+                if notice.kind==Kind::PortConflict {
+                    let view=state.borrow().view.expect("occupied fixture presentation");
+                    assert!(view.phase==Phase::Failed && view.active.is_none() && view.failure==Some(weave_linux_foundation::Failure::StartFailed));
+                    assert!(controls.start.is_sensitive()&&!controls.verify.is_sensitive()&&!controls.cancel.is_sensitive());
+                    eprintln!("WEAVE_CORE_UI_PORT_COLLISION_REFUSED no-ready no-owned-child restart-enabled");
                 }
                 if notice.kind == Kind::Selected {
                     let view=state.borrow().view.expect("selected fixed fixture view");
@@ -382,6 +394,7 @@ impl Harness {
         {
             let held=self.controls.start_held.clone();
             let cancel=self.controls.cancel.clone();
+            let collision=self.controls.collision.clone();
             let stop=self.controls.stop.clone();
             lifecycle_keys.connect_key_pressed(move |_,key,_,state|{
                 use gtk::gdk::{Key,ModifierType};
@@ -391,6 +404,7 @@ impl Harness {
                 let (button,label)=match key {
                     Key::h|Key::H=>(&held,"held"),
                     Key::c|Key::C=>(&cancel,"cancel"),
+                    Key::i|Key::I=>(&collision,"collision"),
                     Key::s|Key::S=>(&stop,"stop"),
                     _=>return glib::Propagation::Proceed,
                 };

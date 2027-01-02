@@ -165,6 +165,33 @@ impl OwnedProcess {
         }
         Ok(self.exited)
     }
+    /// Isolated-only Linux witness. Require the one exact loopback listener
+    /// inode to be in this still-owned direct child's descriptor table.
+    /// Never scan or signal unrelated processes; not a production ownership API.
+    fn owned_listener(&mut self,port:u16)->Result<Option<u64>> {
+        if self.poll()?.is_some(){return Err("owned runtime exited during readiness");}
+        let mut listeners=loopback_listeners(&read_tcp_table("/proc/net/tcp",false)?,port,"0100007F")?;
+        listeners.extend(loopback_listeners(&read_tcp_table("/proc/net/tcp6",true)?,port,"0000000000000000FFFF00000100007F")?);
+        if listeners.is_empty(){return Ok(None);}
+        if listeners.len()!=1{return Err("ambiguous local listener ownership");}
+        let inode=listeners[0];
+        let directory=fs::read_dir(format!("/proc/{}/fd",self.child.id())).map_err(fail)?;
+        let needle=format!("socket:[{inode}]");
+        let mut found=false;
+        for (count,entry) in directory.enumerate() {
+            if count>=1024{return Err("owned descriptor inspection bound exceeded");}
+            let entry=entry.map_err(fail)?;
+            match fs::read_link(entry.path()) {
+                Ok(target) if target.as_os_str()==std::ffi::OsStr::new(&needle)=>{found=true;break;}
+                Ok(_)=>{},
+                Err(e) if e.kind()==std::io::ErrorKind::NotFound=>{},
+                Err(_)=>return Err("owned descriptor inspection unconfirmed"),
+            }
+        }
+        if self.poll()?.is_some(){return Err("owned runtime exited during readiness");}
+        if !found{return Err("selected local listener is not owned by direct child");}
+        Ok(Some(inode))
+    }
     fn wait_bounded(&mut self, deadline: Duration) -> Result<Option<ExitStatus>> {
         let started = Instant::now();
         loop {
@@ -218,6 +245,43 @@ impl Drop for Workspace {
 }
 
 fn endpoint(port: u16) -> SocketAddrV4 { SocketAddrV4::new(Ipv4Addr::LOCALHOST, port) }
+// Linux kernel proc TCP tables in the already guarded network-none namespace.
+// Only matching port and listening state are retained, no raw rows are logged.
+const TCP_TABLE_MAX:u64=64*1024;
+fn read_tcp_table(path:&str,optional:bool)->Result<String> {
+    let file=match File::open(path) {
+        Ok(file)=>file,
+        Err(e) if optional && e.kind()==std::io::ErrorKind::NotFound=>return Ok(String::new()),
+        Err(_)=>return Err("local listener table unconfirmed"),
+    };
+    let mut raw=String::new();
+    file.take(TCP_TABLE_MAX+1).read_to_string(&mut raw).map_err(fail)?;
+    if raw.len() as u64>TCP_TABLE_MAX{return Err("local listener table bound exceeded");}
+    Ok(raw)
+}
+fn loopback_listeners(table:&str,port:u16,expected_address:&str)->Result<Vec<u64>> {
+    let mut result=Vec::new();
+    for line in table.lines().skip(1).filter(|line|!line.trim().is_empty()) {
+        let fields:Vec<_>=line.split_whitespace().collect();
+        if fields.len()<10{return Err("malformed local listener table");}
+        let (address,number)=fields[1].split_once(':').ok_or("malformed local listener address")?;
+        let number=u16::from_str_radix(number,16).map_err(fail)?;
+        if number!=port || fields[3]!="0A"{continue;}
+        if address!=expected_address{return Err("unexpected address listening on selected port");}
+        let inode=fields[9].parse::<u64>().map_err(fail)?;
+        if inode==0{return Err("local listener inode unconfirmed");}
+        result.push(inode);
+    }
+    Ok(result)
+}
+fn require_port_free(port:u16)->Result<()> {
+    match TcpListener::bind(endpoint(port)) {
+        Ok(listener)=>{drop(listener);Ok(())}
+        Err(e) if e.kind()==std::io::ErrorKind::AddrInUse=>Err("selected loopback port already occupied"),
+        Err(_)=>Err("selected loopback port availability unconfirmed"),
+    }
+}
+
 fn reserve_port() -> Result<u16> {
     let listener = TcpListener::bind(endpoint(0)).map_err(fail)?;
     Ok(listener.local_addr().map_err(fail)?.port())
@@ -322,17 +386,24 @@ fn observed_fixture_response(port: u16, origin: &Origin) -> bool {
 
 fn wait_ready(child:&mut OwnedProcess,port:u16,control:&StartControl,policy:StartPolicy)->Result<StartOutcome> {
     let start=Instant::now();
-    let mut held=false;
+    let mut held=None;
     while start.elapsed()<TIMEOUT {
         if control.cancelled(){return Ok(StartOutcome::Cancelled);}
         if child.poll()?.is_some(){return Err("owned runtime exited during startup");}
-        if !held && TcpStream::connect_timeout(&endpoint(port).into(),Duration::from_millis(100)).is_ok(){
-            if policy==StartPolicy::Normal{return Ok(StartOutcome::Ready);}
-            // Only guarded network-none acceptance can use this policy.
-            // The actual child/listener are alive, but ready stays unpublished.
-            held=true;
-            eprintln!("WEAVE_RUST_CORE_START_HELD actual-owned-child-loopback-ready-not-published");
-        }
+        if let Some(inode)=child.owned_listener(port)? {
+            if let Some(previous)=held {
+                if inode!=previous{return Err("held owned listener identity changed");}
+            }else if TcpStream::connect_timeout(&endpoint(port).into(),Duration::from_millis(100)).is_ok(){
+                if child.owned_listener(port)?!=Some(inode){return Err("owned listener changed during readiness");}
+                if policy==StartPolicy::Normal {
+                    eprintln!("WEAVE_RUST_CORE_READY_OWNER_OK direct-child-exact-loopback-listener-alive");
+                    return Ok(StartOutcome::Ready);
+                }
+                // Only guarded network-none acceptance can use this policy.
+                held=Some(inode);
+                eprintln!("WEAVE_RUST_CORE_START_HELD actual-owned-child-loopback-ready-not-published");
+            }
+        }else if held.is_some(){return Err("held owned listener disappeared");}
         thread::sleep(Duration::from_millis(30));
     }
     if control.cancelled(){return Ok(StartOutcome::Cancelled);}
@@ -355,12 +426,17 @@ fn launch(model:&mut DesktopState,core:&VerifiedCore,ws:&Path,cfg:&Path,port:u16
     if !control.claim(){return Err("start control already used");}
     let Effect::Begin(attempt)=model.request(Request::Begin) else{return Err("model refused fixture start");};
     let result=(|| {
+        if control.cancelled(){return Ok(Launch::CancelledBeforeRuntime);}
+        require_port_free(port)?;
         match core.validate_start(ws,cfg,control)? {
             None=>return Ok(Launch::CancelledBeforeRuntime),
             Some(false)=>return Err("synthetic config failed validation"),
             Some(true)=>{}
         }
         if control.cancelled(){return Ok(Launch::CancelledBeforeRuntime);}
+        // A check before validation is not a reservation. Check again just
+        // before spawn; readiness independently proves the child-owned inode.
+        require_port_free(port)?;
         let mut child=core.start(ws,cfg)?;
         match wait_ready(&mut child,port,control,policy) {
             Ok(StartOutcome::Ready) if control.settle()=>Ok(Launch::Ready(child)),
@@ -521,6 +597,36 @@ impl FixtureSession {
         }
     }
 
+    /// Guarded, fixed-purpose adverse fixture: intentionally occupy selected
+    /// loopback port with this independent inert listener. Startup must fail
+    /// before validation/runtime spawn and leave the listener able to accept.
+    pub fn reject_port_collision_acceptance(&mut self)->FixtureResult<()> {
+        self.poll_exit()?;
+        if self.child.is_some() || !self.model.presentation().can_begin{return Err("collision requires inactive fixture");}
+        let port=self.profiles[self.selected_profile()?.index()].port;
+        let blocker=TcpListener::bind(endpoint(port)).map_err(fail)?;
+        blocker.set_nonblocking(true).map_err(fail)?;
+        if self.start_cancellable(&StartControl::new(),StartPolicy::Normal)!=Err("selected loopback port already occupied")
+            || self.child.is_some() || self.model.presentation().phase!=Phase::Failed
+            || self.model.presentation().failure!=Some(Failure::StartFailed)
+        {return Err("occupied selected port did not refuse startup");}
+        let client=TcpStream::connect_timeout(&endpoint(port).into(),Duration::from_millis(250)).map_err(fail)?;
+        let deadline=Instant::now();
+        let peer=loop {
+            match blocker.accept() {
+                Ok((peer,address)) if address.ip().is_loopback()=>break peer,
+                Ok(_)=>return Err("unexpected inert listener peer"),
+                Err(e) if e.kind()==std::io::ErrorKind::WouldBlock && deadline.elapsed()<Duration::from_millis(500)=>{
+                    thread::sleep(Duration::from_millis(10));
+                }
+                Err(_)=>return Err("inert listener acceptance unconfirmed"),
+            }
+        };
+        drop(peer);drop(client);drop(blocker);
+        if !listener_closed(port){return Err("inert listener did not retire");}
+        eprintln!("WEAVE_RUST_CORE_PORT_COLLISION_OK refused-before-validation-spawn inert-listener-accepted retired");
+        Ok(())
+    }
     pub fn verify(&mut self) -> FixtureResult<()> {
         self.poll_exit()?;
         if self.child.is_none() { return Err("no owned fixture session"); }
@@ -664,6 +770,7 @@ pub fn run_isolated_acceptance() -> FixtureResult<()> {
         return Err("stopped model remained active");
     }
     println!("WEAVE_RUST_CORE_STOP_OK graceful={graceful} child-reaped listener-closed");
+    session.reject_port_collision_acceptance()?;
     session.start()?;
     let second = session.child.as_ref().ok_or("restarted session missing")?.0;
     if second == first { return Err("attempt identity reused"); }
@@ -681,6 +788,18 @@ pub fn run_isolated_acceptance() -> FixtureResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn proc_listener_parser_requires_exact_loopback_listening_inode() {
+        let header="sl local_address rem_address st tx tr retr uid timeout inode";
+        let row="0: 0100007F:1234 00000000:0000 0A 0:0 0:0 0 10001 0 987";
+        let table=format!("{header}\n{row}\n");
+        assert_eq!(loopback_listeners(&table,0x1234,"0100007F").unwrap(),vec![987]);
+        assert!(loopback_listeners(&table,0x1235,"0100007F").unwrap().is_empty());
+        assert!(loopback_listeners(&table.replace(" 0A "," 06 "),0x1234,"0100007F").unwrap().is_empty());
+        assert!(loopback_listeners(&table.replace("0100007F","00000000"),0x1234,"0100007F").is_err());
+        assert!(loopback_listeners(&table.replace("987","0"),0x1234,"0100007F").is_err());
+        assert_eq!(loopback_listeners(&format!("{table}{row}\n"),0x1234,"0100007F").unwrap().len(),2);
+    }
     #[test]
     fn start_control_linearizes_cancel_and_ready_and_is_single_use() {
         let early=StartControl::new();let ui=early.clone();

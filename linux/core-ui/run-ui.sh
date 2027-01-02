@@ -173,6 +173,52 @@ for _ in $(seq 1 150); do
 done
 test "$ready" = 1
 echo WEAVE_CORE_UI_START_CANCEL_RESTART_GREEN actual-normal-start-reverified
+# Actual collision is distinct from prior cancellation and normal restart.
+stage=stop-before-collision
+old_stopped="$(grep -c '^WEAVE_CORE_UI_STOP_OK ' "$work/ui.log")"
+xdotool key --clearmodifiers alt+s
+ready=0
+for _ in $(seq 1 100); do
+  if [[ "$(grep -c '^WEAVE_CORE_UI_STOP_OK ' "$work/ui.log")" -gt "$old_stopped" ]]; then ready=1; break; fi
+  sleep .1
+done
+test "$ready" = 1
+old_started="$(grep -c '^WEAVE_CORE_UI_EVENT Started ' "$work/ui.log")"
+old_verified="$(grep -c '^WEAVE_CORE_UI_EVENT Verified ' "$work/ui.log")"
+stage=port-collision
+xdotool windowfocus "$window"
+xdotool key --clearmodifiers alt+i
+ready=0
+for _ in $(seq 1 100); do
+  if grep -Fq 'WEAVE_CORE_UI_PORT_COLLISION_REFUSED no-ready no-owned-child restart-enabled' "$work/ui.log"; then ready=1; break; fi
+  sleep .1
+done
+test "$ready" = 1
+grep -Fq 'WEAVE_CORE_UI_LIFECYCLE_KEY collision sensitive=true' "$work/ui.log"
+grep -Fq 'WEAVE_RUST_CORE_PORT_COLLISION_OK refused-before-validation-spawn inert-listener-accepted retired' "$work/ui.log"
+test "$(grep -c '^WEAVE_CORE_UI_EVENT Started ' "$work/ui.log")" = "$old_started"
+test "$(grep -c '^WEAVE_CORE_UI_EVENT Verified ' "$work/ui.log")" = "$old_verified"
+for comm in /proc/[0-9]*/comm; do
+  if grep -Fxq mihomo "$comm" 2>/dev/null; then echo "owned core survived refused occupied port" >&2; exit 1; fi
+done
+stage=restart-after-collision
+old_owner="$(grep -c '^WEAVE_RUST_CORE_READY_OWNER_OK ' "$work/ui.log")"
+xdotool key --clearmodifiers alt+b
+ready=0
+for _ in $(seq 1 150); do
+  if [[ "$(grep -c '^WEAVE_CORE_UI_EVENT Started ' "$work/ui.log")" -gt "$old_started" ]]; then ready=1; break; fi
+  sleep .1
+done
+test "$ready" = 1
+test "$(grep -c '^WEAVE_RUST_CORE_READY_OWNER_OK ' "$work/ui.log")" -eq "$((old_owner+1))"
+xdotool key --clearmodifiers alt+v
+ready=0
+for _ in $(seq 1 150); do
+  if [[ "$(grep -c '^WEAVE_CORE_UI_EVENT Verified ' "$work/ui.log")" -gt "$old_verified" ]]; then ready=1; break; fi
+  sleep .1
+done
+test "$ready" = 1
+echo WEAVE_CORE_UI_PORT_COLLISION_RESTART_GREEN actual-listener-preserved-refusal-owned-readiness-reverified
 xdotool key --clearmodifiers alt+q
 ready=0
 for _ in $(seq 1 150); do
