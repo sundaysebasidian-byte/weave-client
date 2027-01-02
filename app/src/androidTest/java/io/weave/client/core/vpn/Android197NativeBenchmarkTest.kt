@@ -143,12 +143,21 @@ class Android197NativeBenchmarkTest {
             sink = current(); sink = prior()
         } }
         paired("isolated-rank-H-$size", prior, current)
+        // Outside the unchanged timed workload: the singleton fast path reuses
+        // only a stable, immutable tracker snapshot, not a mutable cached list.
+        val held = pair.currentOrder()
+        val heldOrder = held.toList()
+        if (size == 1) {
+            check(held === pair.currentOrder())
+            check(runCatching { (held as MutableList<Network>).clear() }.isFailure)
+        }
         pair.oldCallback.onBlockedStatusChanged(networks[0], true)
         pair.currentCallback.onBlockedStatusChanged(networks[0], true)
         check(pair.oldOrder() == pair.currentOrder() && networks[0] !in pair.currentOrder())
         pair.oldCallback.onLost(networks[0])
         pair.currentCallback.onLost(networks[0])
         check(pair.oldOrder() == pair.currentOrder() && pair.oldEvents == pair.currentEvents)
+        check(held == heldOrder)
         val receipt = "BUILD197-ISOLATED-RANK size=$size pid=${android.os.Process.myPid()} warmup=152 pairs=60\n"
         File(context.cacheDir, "weave-b197-native-rank-isolated-$size.txt").writeText(
             receipt + records.joinToString("\n", postfix = "\n")
