@@ -2,7 +2,7 @@
 //! client's cached address to a different name while its lease is active.
 use super::dial::{Dialers, Job, Work};
 use super::packet::Flow;
-use crate::dns::{Answer, Question};
+use crate::dns::{LocalAnswer, LocalKey, Question};
 use crate::{policy::Host, Network, Policy, Shared};
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
@@ -129,7 +129,7 @@ pub(super) struct Names {
     pub addresses: TunAddresses,
     next: u16,
     request_id: u64,
-    pending: HashMap<String, u64>,
+    pending: HashMap<LocalKey, u64>,
     followers: HashMap<u64, Vec<Client>>,
     queued: usize,
     pub coalesced: u64,
@@ -221,8 +221,8 @@ impl Names {
     }
 
     pub fn complete(&mut self, first: Client) -> impl Iterator<Item = Client> {
-        if self.pending.get(&first.query.name) == Some(&first.ticket) {
-            self.pending.remove(&first.query.name);
+        if self.pending.get(&first.query.key) == Some(&first.ticket) {
+            self.pending.remove(&first.query.key);
         }
         let followers = self.followers.remove(&first.ticket).unwrap_or_default();
         self.queued -= followers.len();
@@ -348,7 +348,7 @@ fn extension(mut out: Vec<u8>, opt: Option<u16>) -> Vec<u8> {
 }
 
 pub(super) struct Real {
-    pub name: String,
+    pub key: LocalKey,
     kind: u16,
     wire: Vec<u8>,
     opt: Option<u16>,
@@ -358,7 +358,10 @@ pub(super) struct Real {
 impl Real {
     fn new(q: Question<'_>, network: Network) -> Self {
         Self {
-            name: q.name,
+            key: LocalKey {
+                name: q.name,
+                record: crate::dns::record_kind(q.kind).then_some(q.kind),
+            },
             kind: q.kind,
             wire: header(q.wire),
             opt: q.opt,
@@ -370,15 +373,17 @@ impl Real {
         }
     }
 
-    pub fn reply(self, answer: Option<&Answer>, now: Instant) -> Vec<u8> {
+    pub fn reply(self, answer: Option<&LocalAnswer>, now: Instant) -> Vec<u8> {
         let mut out = self.wire;
-        if let Some(answer) = answer {
+        let reserve = if self.opt.is_some() { 11 } else { 0 };
+        if let Some(LocalAnswer::Records(set)) = answer {
+            set.append(&mut out, self.kind, self.limit - reserve, now);
+        } else if let Some(LocalAnswer::Addresses(answer)) = answer {
             if answer.nxdomain {
                 out[3] |= 3;
             }
             let ttl = answer.expires.saturating_duration_since(now).as_secs() as u32;
             let end = out.len();
-            let reserve = if self.opt.is_some() { 11 } else { 0 };
             for &ip in answer
                 .ips
                 .iter()
@@ -439,19 +444,32 @@ impl Dns<'_> {
             return Some(Response::Ready(extension(header(q.wire), q.opt)));
         }
         let policy = self.shared.policy.read().unwrap();
-        let resolver = policy
-            .resolver()
-            .filter(|r| matches!(q.kind, 1 | 28) && r.real_address(&q.name));
+        let resolver = policy.resolver().filter(|r| {
+            if matches!(q.kind, 1 | 28) {
+                return r.real_address(&q.name);
+            }
+            if q.kind == 12
+                && [".in-addr.arpa", ".ip6.arpa"]
+                    .iter()
+                    .any(|suffix| q.name.ends_with(suffix))
+                && reverse_address(&q.name).is_none_or(|ip| {
+                    self.names.addresses.pool_id(ip).is_some() || self.names.gateway(ip)
+                })
+            {
+                return false;
+            }
+            crate::dns::record_kind(q.kind) && r.local_records(&q.name)
+        });
         let Some(resolver) = resolver else {
             return Some(Response::Ready(self.names.virtual_reply(q, now)));
         };
         let query = Real::new(q, network);
-        if let Some(answer) = resolver.cached(&query.name) {
+        if let Some(answer) = resolver.cached_local(&query.key, now) {
             return Some(Response::Ready(query.reply(Some(&answer), now)));
         }
         self.names.request_id = self.names.request_id.wrapping_add(1);
         let ticket = self.names.request_id;
-        if let Some(&leader) = self.names.pending.get(&query.name) {
+        if let Some(&leader) = self.names.pending.get(&query.key) {
             if self.names.queued == MAX_FOLLOWERS {
                 self.names.overloaded += 1;
                 return Some(Response::Ready(query.reply(None, now)));
@@ -470,7 +488,7 @@ impl Dns<'_> {
             self.names.coalesced += 1;
             return Some(Response::Waiting(ticket));
         }
-        let name = query.name.clone();
+        let key = query.key.clone();
         let job = Job {
             key: (flow, network),
             ticket,
@@ -480,7 +498,7 @@ impl Dns<'_> {
         };
         match self.workers.submit(job) {
             Ok(()) => {
-                self.names.pending.insert(name, ticket);
+                self.names.pending.insert(key, ticket);
                 Some(Response::Waiting(ticket))
             }
             Err(Work::Resolve(query)) => {
@@ -494,7 +512,7 @@ impl Dns<'_> {
 
 pub(super) struct Resolved {
     pub query: Real,
-    pub answer: Option<Answer>,
+    pub answer: Option<LocalAnswer>,
     pub generation: std::sync::Weak<Policy>,
 }
 

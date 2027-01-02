@@ -63,6 +63,17 @@ def contexts(directory):
     return good
 
 
+BINDING = b"\0\1\0\0\1\0\3\2h2\0\3\0\2\x01\xbb"
+RECORDS = {
+    12: b"\4node\4test\0",
+    15: b"\0\x0a\4mail\xc0\x11",  # The suffix of q000.test in the question.
+    16: b"\3d\0x\1\xff",
+    33: b"\0\0\0\5\x20\xfb\3srv\4test\0",
+    64: BINDING,
+    65: BINDING,
+}
+
+
 class Handler(socketserver.BaseRequestHandler):
     def handle(self):
         raw = self.request
@@ -128,10 +139,15 @@ class Handler(socketserver.BaseRequestHandler):
                     assert stream.requested in ("resolver.test", None)
                     if stream.requested is None:
                         assert q[13:16] == b"ip-", "request disclosed after invalid IP identity"
-                    kind = q[-3]
-                    assert kind in (1, 28)
+                    kind, dns_class = struct.unpack(">HH", q[-4:])
+                    assert dns_class == 1
                     self.server.count(("DoH" if http else "DoT") + str(kind))
-                    addr = socket.inet_aton("127.0.0.1") if kind == 1 else bytes(15) + b"\1"
+                    if kind in RECORDS:
+                        assert stream.requested == "resolver.test"
+                        addr = RECORDS[kind]
+                    else:
+                        assert kind in (1, 28)
+                        addr = socket.inet_aton("127.0.0.1") if kind == 1 else bytes(15) + b"\1"
                     data = (q[:2] + b"\x81\x80\0\1\0\1" + q[8:]
                             + struct.pack(">HHHIH", 0xc00c, kind, 1, 120, len(addr)) + addr)
                     if not http:
@@ -273,6 +289,9 @@ if __name__ == "__main__":
         handshakes = server.counts.pop("authenticated")
         span = 30 if CYCLES % 60 == 0 else 1
         assert 8 + CYCLES // span <= handshakes <= 46 + CYCLES // span
+        for kind in RECORDS:
+            for proto in ("DoH", "DoT"):
+                assert server.counts.pop(proto + str(kind)) == 1
         assert server.counts == {"DoH1": expected+20, "DoH28": expected, "DoT1": expected+20, "DoT28": expected,
                                  "ip_authenticated": 4, "ip_rejected": 2, "ipv4_host": 2, "ipv6_host": 2,
                                  "wrong.test": 2, "untrusted.test": 2, "stall.test": 2}

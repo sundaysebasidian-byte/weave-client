@@ -751,6 +751,71 @@ fn tun_burst(tls: Callbacks, port: u16, proto: &str, path: &str) {
         println!("TLS_TUN_IO {proto} phase={phase} open_max_us={} write_max_us={} read_max_us={} reads={} first_us={}",metrics.connect.swap(0,Relaxed),metrics.write.swap(0,Relaxed),metrics.read.swap(0,Relaxed),metrics.reads.swap(0,Relaxed),times[0]);
         println!("TLS_TUN_BURST {proto} phase={phase} names=64 queries=128 opened={opened} reused={reused} pipelined={pipelined} idle={} p50_us={} p95_us={} max_us={}",s.tls_idle,times[31],times[60],times[63]);
     }
+    tun_records(&mut tun, proto);
+}
+
+fn tun_records(tun: &mut weave_core::Tun, proto: &str) {
+    let binding = b"\0\x01\0\0\x01\0\x03\x02h2\0\x03\0\x02\x01\xbb";
+    let cases: &[(u16, &str, &[u8])] = &[
+        (12, "7.2.0.192.in-addr.arpa", b"\x04node\x04test\0"),
+        (15, "q000.test", b"\0\x0a\x04mail\x04test\0"),
+        (16, "q000.test", b"\x03d\0x\x01\xff"),
+        (33, "_sip._tcp.test", b"\0\0\0\x05\x20\xfb\x03srv\x04test\0"),
+        (64, "_dns.test", binding),
+        (65, "q000.test", binding),
+    ];
+    let initial = tun.dns_stats().unwrap();
+    for pass in 0..2u8 {
+        for &(kind, name, value) in cases {
+            let mut q = vec![pass, kind as u8, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0];
+            for label in name.split('.') {
+                q.push(label.len() as u8);
+                q.extend(label.as_bytes());
+            }
+            q.push(0);
+            q.extend(kind.to_be_bytes());
+            q.extend([0, 1]);
+            let mut result = Vec::new();
+            tun.input(&frame([198, 18, 0, 2], 53, &q), |frame| {
+                result.extend_from_slice(&frame[28..])
+            })
+            .unwrap();
+            assert_eq!(result.is_empty(), pass == 0);
+            let end = Instant::now() + WAIT;
+            while result.is_empty() {
+                assert!(Instant::now() < end);
+                tun.poll(Duration::from_millis(30), |frame| {
+                    result.extend_from_slice(&frame[28..])
+                })
+                .unwrap();
+            }
+            assert_eq!(result[..2], q[..2]);
+            assert_eq!(result[2..8], [129, 128, 0, 1, 0, 1]);
+            assert_eq!(result[12..q.len()], q[12..]);
+            let record = &result[q.len()..];
+            assert_eq!(record[..6], [192, 12, 0, kind as u8, 0, 1]);
+            let ttl = u32::from_be_bytes(record[6..10].try_into().unwrap());
+            assert!((1..=if proto == "DOH" { 113 } else { 120 }).contains(&ttl));
+            assert_eq!(
+                usize::from(u16::from_be_bytes(record[10..12].try_into().unwrap())),
+                value.len()
+            );
+            assert_eq!(&record[12..], value);
+        }
+    }
+    let s = tun.dns_stats().unwrap();
+    assert_eq!(
+        (s.tls_opened, s.tls_reused, s.hits, s.errors, s.entries),
+        (
+            initial.tls_opened,
+            initial.tls_reused + 6,
+            initial.hits + 6,
+            0,
+            initial.entries + 6
+        )
+    );
+    assert_eq!((s.udp_queries, s.tcp_queries), (0, 0));
+    println!("TLS_TUN_RECORDS {proto} types=PTR,MX,TXT,SRV,SVCB,HTTPS reused=6 hits=6 cleartext=0");
 }
 
 // New names prevent the cache or identical-question coalescing from hiding load.

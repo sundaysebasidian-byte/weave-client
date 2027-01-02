@@ -1464,3 +1464,180 @@ fn a_full_real_dns_queue_leaves_room_for_transport_connections() {
     tun.trim_memory();
     assert_eq!(tun.engine.dialers.counts(), (0, 0));
 }
+
+#[test]
+fn tun_text_and_address_answers_are_independent_and_serve_only_selected_names() {
+    let (mut tun, upstream) = real_dns();
+    for name in ["fake.test", "localhost"] {
+        assert_eq!(local_lookup(&mut tun, name, 16).unwrap()[3] & 15, 4);
+    }
+    let name = "real.test";
+    assert!(local_lookup(&mut tun, name, 1).is_none());
+    assert!(local_lookup(&mut tun, name, 16).is_none());
+    assert!(local_lookup(&mut tun, name, 16).is_none());
+    assert_eq!(tun.dns_stats().unwrap().coalesced, 1);
+    let mut kinds = Vec::new();
+    for _ in 0..2 {
+        let mut bytes = [0u8; 512];
+        let (n, peer) = upstream.recv_from(&mut bytes).unwrap();
+        let kind = bytes[n - 3];
+        kinds.push(kind);
+        let mut data = bytes[..n].to_vec();
+        data[2..4].copy_from_slice(&[129, 128]);
+        data[7] = 1;
+        data.extend([192, 12, 0, kind, 0, 1, 0, 0, 0, 60, 0, 4]);
+        data.extend(if kind == 1 {
+            [192, 0, 2, 20]
+        } else {
+            [2, 0, 255, 0]
+        });
+        upstream.send_to(&data, peer).unwrap();
+    }
+    kinds.sort();
+    assert_eq!(kinds, [1, 16]);
+    let limit = Instant::now() + WAIT;
+    let mut replies = Vec::new();
+    while replies.len() < 3 {
+        assert!(Instant::now() < limit);
+        tun.poll(Duration::from_millis(20), |frame| {
+            let (_, Transport::Udp(data)) = packet::parse(frame).unwrap() else {
+                panic!()
+            };
+            replies.push(data.to_vec());
+        })
+        .unwrap();
+    }
+    assert_eq!(
+        replies
+            .iter()
+            .filter(|x| x.ends_with(&[2, 0, 255, 0]))
+            .count(),
+        2
+    );
+    assert_eq!(
+        replies
+            .iter()
+            .filter(|x| x.ends_with(&[192, 0, 2, 20]))
+            .count(),
+        1
+    );
+    assert!(local_lookup(&mut tun, name, 16)
+        .unwrap()
+        .ends_with(&[2, 0, 255, 0]));
+    assert!(local_lookup(&mut tun, name, 1)
+        .unwrap()
+        .ends_with(&[192, 0, 2, 20]));
+    let s = tun.dns_stats().unwrap();
+    assert_eq!((s.udp_queries, s.misses, s.entries, s.hits), (2, 2, 2, 2));
+    tun.trim_memory();
+    assert_eq!(tun.dns_stats().unwrap().entries, 0);
+}
+
+#[test]
+fn real_ptr_never_discloses_virtual_leases_or_the_gateway() {
+    let (mut tun, server) = real_dns();
+    assert!(local_lookup(&mut tun, "device.test", 1)
+        .unwrap()
+        .ends_with(&[198, 18, 0, 4]));
+    let config = format!(
+        "DNS,{},A\nDNS-MODE,redir-host\nMATCH,REJECT",
+        server.local_addr().unwrap()
+    );
+    tun.reload_rules(&config).unwrap();
+    let response = local_lookup(&mut tun, "4.0.18.198.in-addr.arpa", 12).unwrap();
+    assert!(response.ends_with(b"\x06device\x04test\0"));
+    for reverse in [
+        "2.0.18.198.in-addr.arpa",
+        "5.0.18.198.in-addr.arpa",
+        "04.0.18.198.in-addr.arpa",
+    ] {
+        assert_ne!(local_lookup(&mut tun, reverse, 12).unwrap()[3] & 15, 0);
+    }
+    assert_eq!(tun.dns_stats().unwrap().udp_queries, 0);
+    let actual = "7.2.0.192.in-addr.arpa";
+    assert!(local_lookup(&mut tun, actual, 12).is_none());
+    let mut q = [0; 512];
+    let (n, peer) = server.recv_from(&mut q).unwrap();
+    assert_eq!(q[2..n], dns_frame(actual, 12)[2..]);
+    let mut reply = q[..n].to_vec();
+    reply[2..4].copy_from_slice(&[129, 128]);
+    reply[7] = 1;
+    reply.extend([192, 12, 0, 12, 0, 1, 0, 0, 0, 60, 0, 6]);
+    reply.extend(b"\x04node\0");
+    server.send_to(&reply, peer).unwrap();
+    assert!(pump(&mut tun).ends_with(b"\x04node\0"));
+    assert_eq!(tun.dns_stats().unwrap().udp_queries, 1);
+}
+
+#[test]
+fn text_alias_can_span_two_questions_and_udp_truncation_is_not_cached() {
+    use std::io::{Read, Write};
+    let service = std::net::TcpListener::bind((LOCAL, 0)).unwrap();
+    let cfg = format!(
+        "DNS,{},DUAL,TCP\nDNS-MODE,redir-host\nMATCH,REJECT",
+        service.local_addr().unwrap()
+    );
+    let mut tun = Tun::new(Policy::compile(&cfg).unwrap(), 1500, 4).unwrap();
+    let name = "alias.test";
+    let mut value = Vec::new();
+    for c in [1, 2, 3] {
+        value.push(200);
+        value.extend([c; 200]);
+    }
+    assert!(local_lookup(&mut tun, name, 16).is_none());
+    let (mut upstream, _) = service.accept().unwrap();
+    upstream.set_read_timeout(Some(WAIT)).unwrap();
+    let mut alias = Vec::new();
+    crate::dns::push_name(&mut alias, "final.test");
+    for (host, kind, body) in [(name, 5, &alias), ("final.test", 16, &value)] {
+        let mut size = [0; 2];
+        upstream.read_exact(&mut size).unwrap();
+        let mut data = vec![0; usize::from(u16::from_be_bytes(size))];
+        upstream.read_exact(&mut data).unwrap();
+        assert_eq!(data[2..], dns_frame(host, 16)[2..]);
+        data[2..4].copy_from_slice(&[129, 128]);
+        data[7] = 1;
+        data.extend([192, 12, 0, kind, 0, 1, 0, 0, 0, 60]);
+        data.extend((body.len() as u16).to_be_bytes());
+        data.extend(body);
+        let mut wire = (data.len() as u16).to_be_bytes().to_vec();
+        wire.extend(data);
+        upstream.write_all(&wire).unwrap();
+    }
+    let first = pump(&mut tun);
+    assert_eq!((first[30], first[35]), (131, 0));
+    let q = dns_frame(name, 16);
+    let mut framed = (q.len() as u16).to_be_bytes().to_vec();
+    framed.extend(q);
+    let key = from_client("198.18.0.2:53".parse().unwrap());
+    let handshake = send(&mut tun, key, hello());
+    let syn = segment(&handshake[0]);
+    let frames = send(
+        &mut tun,
+        key,
+        Segment {
+            seq: syn.ack,
+            ack: syn.seq.wrapping_add(1),
+            flags: ACK,
+            window: 65000,
+            mss: None,
+            data: &framed,
+        },
+    );
+    let answer = segment(&frames[0]).data;
+    assert_eq!((answer[4], answer[9]), (129, 2));
+    assert!(answer.ends_with(&value));
+    let stats = tun.dns_stats().unwrap();
+    assert_eq!(
+        (
+            stats.tcp_queries,
+            stats.tcp_opened,
+            stats.tcp_reused,
+            stats.hits,
+            stats.entries
+        ),
+        (2, 1, 1, 1, 1)
+    );
+    tun.reload_rules(&cfg).unwrap();
+    assert_eq!(tun.dns_stats().unwrap().entries, 0);
+}

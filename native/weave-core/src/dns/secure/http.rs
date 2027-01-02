@@ -124,9 +124,10 @@ pub(super) fn http_answer(
         session.header = String::new();
     }
     match &mut reply {
-        Reply::Answer(_, ttl) | Reply::Negative(ttl, _) | Reply::Alias(_, ttl) => {
-            *ttl = (*ttl).min(fresh.max_age).saturating_sub(fresh.age)
-        }
+        Reply::Answer(_, ttl)
+        | Reply::Records(_, ttl)
+        | Reply::Negative(ttl, _)
+        | Reply::Alias(_, ttl) => *ttl = (*ttl).min(fresh.max_age).saturating_sub(fresh.age),
         Reply::Truncated => return Err(invalid()),
         Reply::Failure => (),
     }

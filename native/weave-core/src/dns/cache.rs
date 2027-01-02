@@ -1,4 +1,4 @@
-use super::{Answer, DnsStats, Flight, CAPACITY};
+use super::{Answer, DnsStats, Flight, LocalKey, RecordAnswer, CAPACITY};
 use std::borrow::Borrow;
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap, HashSet};
@@ -54,6 +54,9 @@ pub(super) struct State {
     records: HashSet<ByName>,
     expires: BinaryHeap<ByExpiry>,
     pub(super) flights: HashMap<Box<str>, Option<Arc<Flight>>>,
+    // Larger record sets are separately bounded and allocated only on use.
+    other: HashMap<LocalKey, Arc<RecordAnswer>>,
+    pub(super) record_flights: usize,
     pub(super) stats: DnsStats,
 }
 
@@ -62,6 +65,7 @@ impl State {
         self.records = HashSet::new();
         self.expires = BinaryHeap::new();
         self.flights.shrink_to_fit();
+        self.other = HashMap::new();
     }
 
     fn remove_first(&mut self) {
@@ -82,7 +86,51 @@ impl State {
 
     pub(super) fn entries(&mut self, now: Instant) -> usize {
         self.expire(now);
-        self.records.len()
+        self.expire_records(now);
+        self.records.len() + self.other.len()
+    }
+
+    fn expire_records(&mut self, now: Instant) {
+        let before = self.other.len();
+        self.other.retain(|_, set| set.expires > now);
+        self.stats.expired += (before - self.other.len()) as u64;
+    }
+
+    pub(super) fn record(&mut self, key: &LocalKey, now: Instant) -> Option<Arc<RecordAnswer>> {
+        let hit = self.other.get(key)?;
+        if hit.expires <= now {
+            self.other.remove(key);
+            self.stats.expired += 1;
+            return None;
+        }
+        self.stats.hits += 1;
+        Some(hit.clone())
+    }
+
+    pub(super) fn store_record(
+        &mut self,
+        key: &LocalKey,
+        answer: &Arc<RecordAnswer>,
+        now: Instant,
+    ) {
+        if answer.expires <= now {
+            return;
+        }
+        if self.other.len() == 64 {
+            self.expire_records(now);
+            if self.other.len() == 64 {
+                let first = self
+                    .other
+                    .iter()
+                    .min_by_key(|(_, set)| set.expires)
+                    .unwrap()
+                    .0
+                    .clone();
+                self.other.remove(&first);
+                self.stats.evictions += 1;
+            }
+        }
+        self.other.insert(key.clone(), answer.clone());
     }
 
     pub(super) fn get(&mut self, name: &str, now: Instant) -> Option<Answer> {

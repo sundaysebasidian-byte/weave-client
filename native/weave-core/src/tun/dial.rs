@@ -65,13 +65,13 @@ impl Requests {
             let jobs = &mut queue.jobs;
             if let Some(first) = jobs.pop_front() {
                 let mut more = Vec::new();
-                if let Work::Resolve(q) = &first.work {
+                if let Work::Resolve(_) = &first.work {
                     let resolver = first.policy.resolver().unwrap();
-                    if let Some(group) = resolver.group(&q.name) {
+                    if let Some(group) = first.group(resolver) {
                         while more.len() + 1 < group.1
                             && jobs.front().is_some_and(|job| {
                                 Arc::ptr_eq(&first.policy, &job.policy)
-                                    && resolver.group(job.name()) == Some(group)
+                                    && job.group(resolver) == Some(group)
                             })
                         {
                             more.push(jobs.pop_front().unwrap());
@@ -97,11 +97,21 @@ impl Requests {
 }
 
 impl Job {
+    fn group(&self, resolver: &crate::Resolver) -> Option<(usize, usize)> {
+        let Work::Resolve(query) = &self.work else {
+            unreachable!()
+        };
+        if query.key.record.is_some() {
+            return None;
+        }
+        resolver.group(&query.key.name)
+    }
+
     fn name(&self) -> &str {
         let Work::Resolve(query) = &self.work else {
             unreachable!()
         };
-        &query.name
+        &query.key.name
     }
 
     fn process(
@@ -132,7 +142,10 @@ impl Job {
                 };
                 Ok(Connected::Dns(Resolved {
                     query,
-                    answer: results.next().unwrap(),
+                    answer: results
+                        .next()
+                        .unwrap()
+                        .map(crate::dns::LocalAnswer::Addresses),
                     generation: Arc::downgrade(&job.policy),
                 }))
             } else {
@@ -166,7 +179,7 @@ impl Job {
                     self.policy
                         .resolver()
                         .unwrap()
-                        .lookup_before(&query.name, self.until)
+                        .local(&query.key, self.until)
                         .ok()
                 } else {
                     None

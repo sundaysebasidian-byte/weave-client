@@ -2,6 +2,7 @@
 mod cache;
 mod packet;
 use cache::State;
+pub(crate) use packet::records::{supported as record_kind, RecordAnswer};
 pub(crate) use packet::{local_question, push_name, Question};
 mod routes;
 mod secure;
@@ -46,6 +47,19 @@ pub struct DnsStats {
     pub tls_waits: u64,
     pub entries: usize,
     pub in_flight: usize,
+}
+
+// The route fixes the address families, so A and AAAA share a flight.
+// Other record types must never share an answer just because the names match.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub(crate) struct LocalKey {
+    pub name: String,
+    pub record: Option<u16>,
+}
+
+pub(crate) enum LocalAnswer {
+    Addresses(Answer),
+    Records(Arc<RecordAnswer>),
 }
 
 #[derive(Clone)]
@@ -211,7 +225,7 @@ impl Resolver {
         let mut state = self.state.lock().unwrap();
         let mut stats = DnsStats {
             entries: state.entries(Instant::now()),
-            in_flight: state.flights.len(),
+            in_flight: state.flights.len() + state.record_flights,
             ..state.stats
         };
         drop(state);
@@ -245,6 +259,53 @@ impl Resolver {
     pub(crate) fn cached(&self, name: &str) -> Option<Answer> {
         self.fixed(name)
             .or_else(|| self.state.lock().unwrap().get(name, Instant::now()))
+    }
+
+    pub(crate) fn local_records(&self, name: &str) -> bool {
+        !self.hosts.contains_key(name) && self.real_address(name)
+    }
+
+    pub(crate) fn cached_local(&self, key: &LocalKey, now: Instant) -> Option<LocalAnswer> {
+        if key.record.is_none() {
+            return self.cached(&key.name).map(LocalAnswer::Addresses);
+        }
+        self.state
+            .lock()
+            .unwrap()
+            .record(key, now)
+            .map(LocalAnswer::Records)
+    }
+
+    pub(crate) fn local(&self, key: &LocalKey, deadline: Instant) -> io::Result<LocalAnswer> {
+        let Some(kind) = key.record else {
+            return self
+                .lookup_before(&key.name, deadline)
+                .map(LocalAnswer::Addresses);
+        };
+        let mut state = self.state.lock().unwrap();
+        state.stats.misses += 1;
+        state.record_flights += 1;
+        drop(state);
+        let route = self.routes.get(&key.name).unwrap_or(self.default);
+        let result = Query {
+            upstream: &self.upstreams[route.endpoint],
+            sockets: &self.sockets,
+            state: &self.state,
+        }
+        .records(&key.name, kind, deadline);
+        let mut state = self.state.lock().unwrap();
+        state.record_flights -= 1;
+        match result {
+            Ok(answer) => {
+                let answer = Arc::new(answer);
+                state.store_record(key, &answer, Instant::now());
+                Ok(LocalAnswer::Records(answer))
+            }
+            Err(error) => {
+                state.stats.errors += 1;
+                Err(error)
+            }
+        }
     }
 
     pub(crate) fn lookup_before(&self, name: &str, deadline: Instant) -> io::Result<Answer> {
@@ -438,6 +499,26 @@ impl Query<'_> {
         Ok(answer(start, parts))
     }
 
+    fn records(&self, name: &str, kind: u16, deadline: Instant) -> io::Result<RecordAnswer> {
+        let start = Instant::now();
+        let mut all = packet::records::Records::default();
+        let mut ttl = 3600;
+        let mut owner = name;
+        loop {
+            let reply = self.exchange(owner, kind, deadline)?;
+            let Reply::Records(set, seconds) = reply else {
+                return Err(io::Error::other("DNS upstream error"));
+            };
+            ttl = ttl.min(seconds);
+            all.extend(*set)?;
+            match all.next() {
+                None => return Ok(RecordAnswer::new(start, ttl, all)),
+                Some(next) if next != name => owner = next,
+                Some(_) => return Err(ErrorKind::InvalidData.into()),
+            }
+        }
+    }
+
     fn family(&self, name: &str, kind: u16, deadline: Instant) -> io::Result<Family> {
         self.follow(self.exchange(name, kind, deadline)?, kind, deadline)
     }
@@ -455,7 +536,7 @@ impl Query<'_> {
                     reply = self.exchange(&alias, kind, deadline)?;
                 }
                 Reply::Failure => return Err(io::Error::other("DNS upstream error")),
-                Reply::Alias(..) | Reply::Truncated => break,
+                Reply::Alias(..) | Reply::Records(..) | Reply::Truncated => break,
             }
         }
         Err(ErrorKind::InvalidData.into())

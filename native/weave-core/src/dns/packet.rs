@@ -1,3 +1,5 @@
+pub(super) mod records;
+use records::Records;
 use std::io::{self, ErrorKind};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
@@ -39,6 +41,7 @@ pub(super) enum Reply {
     Truncated,
     Failure,
     Answer(Vec<IpAddr>, u32),
+    Records(Box<Records>, u32),
     Alias(String, u32),
     Negative(u32, bool),
 }
@@ -113,6 +116,7 @@ enum Data {
     Ip(IpAddr),
     Alias(String),
     Negative(u32),
+    Record(usize, usize),
 }
 
 pub(super) fn decode(msg: &[u8], id: [u8; 2], name: &str, kind: u16) -> io::Result<Reply> {
@@ -154,6 +158,9 @@ pub(super) fn decode(msg: &[u8], id: [u8; 2], name: &str, kind: u16) -> io::Resu
             AAAA if i < answers && kind == AAAA => {
                 Data::Ip(Ipv6Addr::from(<[u8; 16]>::try_from(raw).map_err(|_| invalid())?).into())
             }
+            _ if i < answers && ty == kind && records::supported(kind) => {
+                Data::Record(body.pos, size)
+            }
             CNAME if i < answers => {
                 let alias = body.name()?;
                 if body.pos != r.pos || crate::policy::domain(&alias).is_none() {
@@ -182,6 +189,7 @@ pub(super) fn decode(msg: &[u8], id: [u8; 2], name: &str, kind: u16) -> io::Resu
         return Ok(Reply::Failure);
     }
     // Never accept glue, unrelated A records or names outside the answer chain.
+    let mut other = records::supported(kind).then(Box::<Records>::default);
     let mut current = name;
     let mut lifetime = u32::MAX;
     for _ in 0..=8 {
@@ -205,6 +213,10 @@ pub(super) fn decode(msg: &[u8], id: [u8; 2], name: &str, kind: u16) -> io::Resu
                     }
                     lifetime = lifetime.min(*ttl);
                 }
+                Data::Record(start, size) if current == owner => {
+                    lifetime = lifetime.min(*ttl);
+                    other.as_mut().unwrap().add(msg, *start, *size, kind)?;
+                }
                 Data::Ip(ip) if current == owner => {
                     lifetime = lifetime.min(*ttl);
                     if ips.len() < 64 {
@@ -213,6 +225,28 @@ pub(super) fn decode(msg: &[u8], id: [u8; 2], name: &str, kind: u16) -> io::Resu
                 }
                 _ => (),
             }
+        }
+        if let Some(set) = &mut other {
+            if set.positive() {
+                if next.is_some() || code != 0 {
+                    return Err(invalid());
+                }
+                return Ok(Reply::Records(other.unwrap(), lifetime));
+            }
+            if let Some(alias) = next {
+                if alias == name {
+                    return Err(invalid());
+                }
+                set.alias(alias)?;
+                current = alias;
+                continue;
+            }
+            set.incomplete = code == 0 && negative.is_none() && current != name;
+            set.nxdomain = code == 3;
+            if !set.incomplete {
+                lifetime = lifetime.min(negative.unwrap_or(0));
+            }
+            return Ok(Reply::Records(other.unwrap(), lifetime));
         }
         if !ips.is_empty() {
             if next.is_some() || code != 0 {
