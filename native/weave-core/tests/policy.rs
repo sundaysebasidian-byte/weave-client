@@ -853,8 +853,7 @@ fn exact_generated_bounded_boolean_expression() {
     assert_eq!(negated.route("other.test", 1), Some("REJECT"));
     assert_eq!(negated.route("a.example.com", 1), Some("DIRECT"));
     let either =
-        Policy::compile("OR,((DST-PORT,8000-9000),(NETWORK,UDP)),REJECT\nMATCH,DIRECT")
-            .unwrap();
+        Policy::compile("OR,((DST-PORT,8000-9000),(NETWORK,UDP)),REJECT\nMATCH,DIRECT").unwrap();
     for network in [Network::Tcp, Network::Udp] {
         for port in 1..=u16::MAX {
             let expected = (8000..=9000).contains(&port) || network == Network::Udp;
