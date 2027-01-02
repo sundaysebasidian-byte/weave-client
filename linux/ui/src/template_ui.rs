@@ -5,10 +5,16 @@ use std::{cell::{Cell,RefCell},path::PathBuf,rc::Rc};
 use weave_linux_foundation::{fixture_config::FixtureConfig,
     local_workspace::{LocalError,TemplateMutation,TemplateSnapshot,TemplateStore}};
 
+#[derive(Clone, Copy)]
+pub enum SavedPreview { Loading, Applied(FixtureConfig), Rejected, Cleared }
+
 #[derive(Clone)]
 pub struct Templates {
     store:Option<TemplateStore>,
     preview:Rc<Cell<Option<FixtureConfig>>>,
+    external_preview_busy:Rc<Cell<bool>>,
+    applied_port:Rc<Cell<Option<u16>>>,
+    on_preview:Rc<dyn Fn(SavedPreview)>,
     busy:Rc<Cell<bool>>,
     writing:Rc<Cell<bool>>,
     close_after:Rc<Cell<bool>>,
@@ -20,10 +26,11 @@ pub struct Templates {
     panel:gtk::Box,
     list:gtk::ComboBoxText,
     delete:gtk::Button,
+    apply:gtk::Button,
     status:gtk::Label,
 }
 impl Templates {
-    pub fn build(directory:Option<PathBuf>)->(gtk::Box,Self) {
+    pub fn build(directory:Option<PathBuf>,on_preview:impl Fn(SavedPreview)+'static)->(gtk::Box,Self) {
         let store=directory.and_then(|p|TemplateStore::new(p).ok());
         let body=gtk::Box::new(gtk::Orientation::Vertical,8);
         body.append(&super::label("仅可明确保存已核验的本地直连模板端口。不会保存源文件、路径或启用连接。","muted"));
@@ -36,13 +43,18 @@ impl Templates {
         let list=gtk::ComboBoxText::new();
         list.update_property(&[gtk::accessible::Property::Label("已保存的直连端口模板")]);
         let delete=gtk::Button::with_label("删除选中模板 (Alt+D)");
-        panel.append(&list);panel.append(&delete);
+        let apply=gtk::Button::with_label("用于离线预览 (Alt+U)");
+        let actions=gtk::Box::new(gtk::Orientation::Horizontal,8);
+        actions.set_homogeneous(true);
+        actions.append(&apply);actions.append(&delete);
+        panel.append(&list);panel.append(&actions);
         panel.set_visible(false);body.append(&panel);
         let status=super::label("尚未保存；查看列表不会创建资料。","muted");
         body.append(&status);
-        let h=Self{store,preview:Rc::new(Cell::new(None)),busy:Rc::new(Cell::new(false)),
+        let h=Self{store,preview:Rc::new(Cell::new(None)),external_preview_busy:Rc::new(Cell::new(false)),
+            applied_port:Rc::new(Cell::new(None)),on_preview:Rc::new(on_preview),busy:Rc::new(Cell::new(false)),
             writing:Rc::new(Cell::new(false)),close_after:Rc::new(Cell::new(false)),window:Rc::new(glib::WeakRef::new()),
-            snapshot:Rc::new(RefCell::new(None)),delete_review:Rc::new(Cell::new(None)),save,manage,panel,list,delete,status};
+            snapshot:Rc::new(RefCell::new(None)),delete_review:Rc::new(Cell::new(None)),save,manage,panel,list,delete,apply,status};
         {
             let this=h.clone();h.save.connect_clicked(move |_|this.save());
         }
@@ -51,6 +63,9 @@ impl Templates {
         }
         {
             let this=h.clone();h.delete.connect_clicked(move |_|this.delete());
+        }
+        {
+            let this=h.clone();h.apply.connect_clicked(move |_|this.apply());
         }
         {
             let this=h.clone();h.list.connect_changed(move |_|{
@@ -72,17 +87,28 @@ impl Templates {
         self.save.set_sensitive(ready&&self.preview.get().is_some());
         self.manage.set_sensitive(ready);
         self.delete.set_sensitive(ready&&self.panel.is_visible()&&self.selected().is_some());
+        self.apply.set_sensitive(ready&&!self.external_preview_busy.get()&&self.panel.is_visible()&&self.selected().is_some());
         self.list.set_sensitive(ready);
     }
     pub fn set_preview(&self,value:Option<FixtureConfig>) {
         self.preview.set(value);
+        self.applied_port.set(None);
         self.controls();
     }
     pub fn activate_save(&self){ self.save.emit_clicked(); }
     pub fn activate_list(&self){ self.manage.emit_clicked(); }
     pub fn activate_delete(&self){ self.delete.emit_clicked(); }
+    pub fn activate_apply(&self){ self.apply.emit_clicked(); }
+    pub fn set_external_preview_busy(&self,busy:bool){self.external_preview_busy.set(busy);self.controls();}
+    fn clear_applied(&self){
+        if self.applied_port.take().is_some(){
+            (self.on_preview)(SavedPreview::Cleared);
+            if Self::smoke(){eprintln!("WEAVE_TEMPLATE_APPLY_CLEARED");}
+        }
+    }
     fn update_list(&self,snapshot:TemplateSnapshot) {
         let ports=snapshot.ports().to_vec();
+        if self.applied_port.get().is_some_and(|port|!ports.contains(&port)){self.clear_applied();}
         *self.snapshot.borrow_mut()=Some(snapshot);
         self.list.remove_all();
         for port in &ports {
@@ -147,9 +173,45 @@ impl Templates {
                 }
                 Err(error)=>{
                     h.invalidate_list();
+                    h.clear_applied();
                     h.status.set_text(&format!("读取未确认：{}。未覆盖已有资料。",error.message()));
                 }
             }
+        });
+    }
+    fn apply(&self) {
+        if self.busy.get() || self.external_preview_busy.get() || !self.apply.is_sensitive(){return;}
+        let Some(port)=self.selected() else{return;};
+        let Some(store)=self.store.clone() else{return;};
+        let Some(expected)=self.snapshot.borrow().clone() else{return;};
+        self.preview.set(None);
+        self.applied_port.set(None);
+        self.delete_review.set(None);
+        self.delete.set_label("删除选中模板 (Alt+D)");
+        self.busy.set(true);
+        self.controls();
+        (self.on_preview)(SavedPreview::Loading);
+        self.status.set_text("正在重新核验选中的本地模板…");
+        let h=self.clone();
+        glib::MainContext::default().spawn_local(async move {
+            let result=gio::spawn_blocking(move ||store.reviewed_template(&expected,port)).await
+                .unwrap_or(Err(LocalError::Io));
+            h.busy.set(false);
+            match result {
+                Ok(config)=>{
+                    h.applied_port.set(Some(config.port()));
+                    (h.on_preview)(SavedPreview::Applied(config));
+                    h.status.set_text("所选模板已用于离线预览；没有启用连接。");
+                    if Self::smoke(){eprintln!("WEAVE_TEMPLATE_APPLY_OK port={}",config.port());}
+                }
+                Err(error)=>{
+                    h.invalidate_list();
+                    (h.on_preview)(SavedPreview::Rejected);
+                    h.status.set_text(&format!("无法确认所选模板：{}。请刷新。",error.message()));
+                    if Self::smoke(){eprintln!("WEAVE_TEMPLATE_APPLY_REJECTED {:?}",error);}
+                }
+            }
+            h.controls();
         });
     }
     fn save(&self) {
@@ -210,6 +272,7 @@ impl Templates {
             }
             Err(error)=>{
                 self.invalidate_list();
+                self.clear_applied();
                 if Self::smoke(){eprintln!("WEAVE_TEMPLATE_WRITE_REJECTED {:?}",error);}
                 self.status.set_text(&format!("{}未确认：{}。请刷新后重试。",if saving {"保存"}else{"删除"},error.message()));
             }

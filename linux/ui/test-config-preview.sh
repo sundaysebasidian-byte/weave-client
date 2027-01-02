@@ -245,6 +245,13 @@ xdotool key --clearmodifiers alt+m
 wait_marker 'WEAVE_TEMPLATE_LIST_READY count=1'
 sleep .3
 cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n42424\n') "$template_file"
+# Use the actual selected saved template, not the built-in example.
+apply_before="$(app_state)"
+xdotool key --clearmodifiers alt+u
+wait_marker 'WEAVE_TEMPLATE_APPLY_RENDER_OK port=42424'
+wait_marker 'WEAVE_TEMPLATE_APPLY_OK port=42424'
+test "$(app_state)" = "$apply_before"
+cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n42424\n') "$template_file"
 if command -v import >/dev/null && command -v convert >/dev/null; then
   if timeout 3s import -window "$window" "$work/template-list.png" && timeout 3s convert "$work/template-list.png" -strip -quality 78 "$work/template-list.jpg"; then
     echo WEAVE_TEMPLATE_LIST_SCREEN_BEGIN
@@ -259,6 +266,8 @@ sleep .3
 xdotool key --clearmodifiers space
 wait_marker WEAVE_TEMPLATE_DELETE_DISPATCH
 wait_marker 'WEAVE_TEMPLATE_DELETE_OK count=0'
+wait_marker WEAVE_TEMPLATE_APPLY_RENDER_CLEARED
+wait_marker WEAVE_TEMPLATE_APPLY_CLEARED
 cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n') "$template_file"
 close_app
 restart_app deleted
@@ -272,3 +281,4 @@ for log in "$work/preview.log" "$work/saved-prior.log" "$work/deleted-prior.log"
   grep '^WEAVE_TEMPLATE_' "$log"
 done
 echo 'WEAVE_TEMPLATE_NATIVE_GREEN verified-file explicit-save ordinary-close restart-list delete-review confirm-delete restart-empty unchanged-v1-and-input'
+echo 'WEAVE_TEMPLATE_APPLY_NATIVE_GREEN saved-selection exact-typed-preview unchanged-private-state clear-on-delete no-connection'

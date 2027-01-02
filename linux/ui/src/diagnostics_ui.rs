@@ -70,7 +70,39 @@ impl Diagnostics {
         preview_actions.append(&file_button);
         preview.append(&preview_actions);
         preview.append(&preview_status);
-        let (template_controls,templates)=template_ui::Templates::build(template_directory);
+        let (template_controls,templates)=template_ui::Templates::build(template_directory,{
+            let status=preview_status.clone();let builtin=preview_button.clone();let file=file_button.clone();
+            move |state| {
+                use template_ui::SavedPreview;
+                match state {
+                    SavedPreview::Loading=>{
+                        status.set_text("正在核验已保存模板…");
+                        builtin.set_sensitive(false);file.set_sensitive(false);
+                    }
+                    SavedPreview::Applied(config)=>{
+                        let text=format!("已选用保存的直连模板（离线预览）\n监听：127.0.0.1:{}\n模式：直连；局域网、IPv6、TUN、DNS 均关闭。\n未运行核心，未连接网络。",config.port());
+                        status.set_text(&text);
+                        builtin.set_sensitive(true);file.set_sensitive(true);
+                        if std::env::var("WEAVE_UI_SMOKE").ok().as_deref()==Some("config-preview"){
+                            assert_eq!(status.text().as_str(),text);
+                            eprintln!("WEAVE_TEMPLATE_APPLY_RENDER_OK port={}",config.port());
+                        }
+                    }
+                    SavedPreview::Rejected=>{
+                        status.set_text("所选已保存模板无法确认；离线预览未启用。");
+                        builtin.set_sensitive(true);file.set_sensitive(true);
+                    }
+                    SavedPreview::Cleared=>{
+                        status.set_text("此前所选模板已删除或无法确认；离线预览已清除。未连接网络。");
+                        builtin.set_sensitive(true);file.set_sensitive(true);
+                        if std::env::var("WEAVE_UI_SMOKE").ok().as_deref()==Some("config-preview"){
+                            assert!(!status.text().contains("127.0.0.1:"));
+                            eprintln!("WEAVE_TEMPLATE_APPLY_RENDER_CLEARED");
+                        }
+                    }
+                }
+            }
+        });
         preview.append(&template_controls);
         page.append(&preview);
         let history = super::card(10);
@@ -194,10 +226,12 @@ impl Diagnostics {
     pub fn activate_template_save(&self){self.templates.activate_save();}
     pub fn activate_template_list(&self){self.templates.activate_list();}
     pub fn activate_template_delete(&self){self.templates.activate_delete();}
+    pub fn activate_template_apply(&self){self.templates.activate_apply();}
     pub fn attach_template_close_guard(&self,window:&gtk::ApplicationWindow){self.templates.attach_close_guard(window);}
     fn finish_file_preview(&self, result: config_preview_file::State) {
         use config_preview_file::State;
         self.templates.set_preview(if let State::Verified(value)=result {Some(value)}else{None});
+        self.templates.set_external_preview_busy(false);
         let (message, marker)=match result {
             State::Verified(value)=>(format!("本地直连模板格式已核验\n监听：127.0.0.1:{}\n模式：直连；局域网、IPv6、TUN、DNS 均关闭。\n未运行、未保存、未检测网络。",value.port()),"verified"),
             State::UnsupportedFormat=>("不支持此配置格式；仅接受同格式、不含凭据的直连模板。未运行、未保存。".into(),"unsupported"),
@@ -217,6 +251,7 @@ impl Diagnostics {
     fn choose_local_preview(&self) {
         if !self.file_button.is_sensitive() || self.file_dialog.borrow().is_some() {return;}
         self.templates.set_preview(None);
+        self.templates.set_external_preview_busy(true);
         let parent=self.file_button.root().and_then(|root| root.downcast::<gtk::Window>().ok());
         let dialog=gtk::FileChooserNative::new(Some("选择本地配置文件"),parent.as_ref(),gtk::FileChooserAction::Open,Some("预览"),Some("取消"));
         dialog.set_modal(true);
@@ -231,6 +266,7 @@ impl Diagnostics {
             h.file_dialog.borrow_mut().take();
             if response!=gtk::ResponseType::Accept {
                 h.preview_status.set_text("已取消；未读取、未运行、未保存。");
+                h.templates.set_external_preview_busy(false);
                 h.preview_button.set_sensitive(true);
                 h.file_button.set_sensitive(true);
                 if std::env::var_os("WEAVE_UI_SMOKE").is_some() {

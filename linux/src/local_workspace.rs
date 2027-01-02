@@ -784,6 +784,16 @@ impl TemplateStore {
             None=>TemplateSnapshot::from_bytes(None),
         }
     }
+    /// Read-only application of the exact reviewed saved record. A changed
+    /// list or missing port cannot silently substitute a different preview.
+    pub fn reviewed_template(&self,expected:&TemplateSnapshot,port:u16)->Result<crate::fixture_config::FixtureConfig> {
+        let current=self.load()?;
+        if &current!=expected {return Err(LocalError::Conflict);}
+        if !current.ports.contains(&port) {return Err(LocalError::MissingEntry);}
+        let config=crate::fixture_config::FixtureConfig::from_port(port).map_err(|_|LocalError::Format)?;
+        if crate::fixture_config::FixtureConfig::parse(config.encode().as_bytes())!=Ok(config) {return Err(LocalError::Format);}
+        Ok(config)
+    }
     pub fn mutate(&self,expected:&TemplateSnapshot,mutation:TemplateMutation)->Result<TemplateSnapshot> {
         // A missing-store delete or stale review never creates any files.
         let store=match self.existing()? {
@@ -871,14 +881,21 @@ mod tests {
         assert_eq!(store.mutate(&saved,TemplateMutation::Save(typed)).unwrap(),saved);
         let restarted=TemplateStore::new(dir.clone()).unwrap();
         assert_eq!(restarted.load().unwrap(),saved);
+        let exact_before=fs::read(dir.join("templates")).unwrap();
+        assert_eq!(restarted.reviewed_template(&saved,42424),Ok(typed));
+        assert_eq!(restarted.reviewed_template(&saved,12345),Err(LocalError::MissingEntry));
+        assert_eq!(fs::read(dir.join("templates")).unwrap(),exact_before);
         let newer=restarted.mutate(&saved,TemplateMutation::Save(FixtureConfig::from_port(12345).unwrap())).unwrap();
         assert_eq!(newer.ports(),&[12345,42424]);
+        assert_eq!(restarted.reviewed_template(&saved,42424),Err(LocalError::Conflict));
         assert_eq!(store.mutate(&saved,TemplateMutation::Delete(42424)),Err(LocalError::Conflict));
         let lock=TemplateStore::acquire(&LocalStore::open(dir.clone()).unwrap()).unwrap();
         assert_eq!(restarted.mutate(&newer,TemplateMutation::Delete(42424)),Err(LocalError::Busy));
         drop(lock);
         let final_state=restarted.mutate(&newer,TemplateMutation::Delete(42424)).unwrap();
         assert_eq!(final_state.ports(),&[12345]);
+        assert_eq!(restarted.reviewed_template(&newer,42424),Err(LocalError::Conflict));
+        assert_eq!(restarted.reviewed_template(&final_state,42424),Err(LocalError::MissingEntry));
         let empty=restarted.mutate(&final_state,TemplateMutation::Delete(12345)).unwrap();
         assert!(empty.ports().is_empty());
         assert_eq!(fs::read(dir.join("templates")).unwrap(),b"WEAVE_LOCAL_TEMPLATES_V1\n");

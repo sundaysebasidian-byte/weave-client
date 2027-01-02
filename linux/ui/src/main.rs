@@ -559,12 +559,12 @@ fn build(app: &gtk::Application) {
     }
     app.add_action(&action);
     app.set_accels_for_action("app.local-config-preview", &["<Alt>o"]);
-    for (name,shortcut,action) in [("template-save","<Alt>s",0),("template-list","<Alt>m",1),("template-delete","<Alt>d",2)] {
+    for (name,shortcut,action) in [("template-save","<Alt>s",0),("template-list","<Alt>m",1),("template-delete","<Alt>d",2),("template-apply","<Alt>u",3)] {
         let command=gio::SimpleAction::new(name,None);
         let stack=stack.clone();let diagnostics=diagnostics.clone();
         command.connect_activate(move |_,_| {
             if stack.visible_child_name().as_deref()==Some("diagnostics") {
-                match action {0=>diagnostics.activate_template_save(),1=>diagnostics.activate_template_list(),_=>diagnostics.activate_template_delete()}
+                match action {0=>diagnostics.activate_template_save(),1=>diagnostics.activate_template_list(),2=>diagnostics.activate_template_delete(),_=>diagnostics.activate_template_apply()}
             }
         });
         app.add_action(&command);app.set_accels_for_action(&format!("app.{name}"),&[shortcut]);
