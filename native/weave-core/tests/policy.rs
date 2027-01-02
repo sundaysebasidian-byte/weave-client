@@ -316,6 +316,7 @@ fn generated_literal_network_conjunctions_share_prefix_and_first_match_semantics
         AND,((IP-CIDR,0.0.0.0/0,no-resolve),(DST-PORT,53)),REJECT
         AND,((IP-CIDR6,::/0,no-resolve),(DST-PORT,853)),REJECT
         AND,((IP-CIDR6,::1/128,no-resolve),(NETWORK,TCP)),REJECT
+        AND,((IP-CIDR,203.0.113.7/32,no-resolve),(NETWORK,UDP)),REJECT
         DST-PORT,8000,REJECT
         AND,((IP-CIDR,198.51.100.0/24,no-resolve),(DST-PORT,8000)),DIRECT
         MATCH,DIRECT",
@@ -337,6 +338,9 @@ fn generated_literal_network_conjunctions_share_prefix_and_first_match_semantics
         ("127.0.0.1", 853, Tcp, "DIRECT"),
         ("::1", 443, Tcp, "REJECT"),
         ("::2", 443, Tcp, "DIRECT"),
+        ("203.0.113.7", 443, Udp, "REJECT"),
+        ("203.0.113.8", 443, Udp, "DIRECT"),
+        ("203.0.113.7", 443, Tcp, "DIRECT"),
         ("198.51.100.1", 8000, Tcp, "REJECT"),
         ("n.example.test", 53, Udp, "DIRECT"),
         ("n.example.test", 853, Tcp, "DIRECT"),

@@ -5,11 +5,7 @@ enum Matcher {
     Exact(String),
     Suffix(String),
     Keyword(String),
-    Network {
-        v4: bool,
-        mask: u128,
-        key: u128,
-    },
+    Network { v4: bool, mask: u128, key: u128 },
 }
 
 /// The limited conjunction grammar emitted for a name or literal network
