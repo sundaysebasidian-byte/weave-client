@@ -151,6 +151,8 @@ Apple 芯片，macOS 14+。标签 `macos-vX.Y.Z`。
 
 | 版本 | 日期 | 主要变化 |
 |---|---|---|
+| [v0.5.2](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/macos-v0.5.2) | 2027-01-02 | 关闭窗口后离开 Dock、只留菜单栏图标，连接在后台继续；修复选择二维码图片后崩溃；释放的内存直接还给系统，3000 个节点时关窗后应用占用 82→33 MB；连接按钮外圈改为完整圆环。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#mac-v0-5-2-notes) |
+| [v0.5.1](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/macos-v0.5.1) | 2027-01-02 | 订阅指纹直接读取已有内容，互传二维码按当前内容只生成一次。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#mac-v0-5-1-notes) |
 | [v0.5.0](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/macos-v0.5.0) | 2027-01-01 | 全部页面、弹窗和迷你窗口重做，补齐按下、选择、切换和完成时的反馈；同机对比 0.4.4，逛完所有页面后内存 86→56 MB，关窗后 77→54 MB。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#mac-v0-5-0-notes) |
 | [v0.4.4](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/macos-v0.4.4) | 2027-01-01 | 有界连接记录解析、后台主题图片解码、颜色与图标资源复用及常用控件反馈；保留原窗口、连接、签名与更新机制。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#mac-v0-4-4-notes) |
 | [v0.4.3](https://github.com/sundaysebasidian-byte/weave-client/releases/tag/macos-v0.4.3) | 2027-01-01 | 固定策略失效阻止对应流量；流量隐私期限、暂停、准确自然日记录与采样计数；静态官方更新检查保留原签名验证。[分项说明](https://sundaysebasidian-byte.github.io/weave-client/quality-log.html#mac-v0-4-3-notes) |
