@@ -14,7 +14,11 @@ import android.net.VpnService;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
 import android.util.Log;
+import java.io.BufferedReader;
 import java.io.DataInputStream;
+import java.io.File;
+import java.io.FileReader;
+import java.nio.file.Files;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -42,6 +46,8 @@ public final class VpnProbe extends Activity {
     private static native long open(byte[] rules);
     private static native int step(long handle, int fd);
     private static native long[] finish(long handle);
+
+    private static native int runBench(int fd, String lib, String files, long network);
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -77,6 +83,30 @@ public final class VpnProbe extends Activity {
             }
         }
 
+        private void compare(String lib) throws Exception {
+            System.loadLibrary("driver");
+            try (InputStream template = getAssets().open("tun-template")) {
+                Files.copy(template, new File(getFilesDir(), "tun-template").toPath());
+            }
+            try (ParcelFileDescriptor device = new Builder()
+                .setSession("WeaveBench").addAllowedApplication(getPackageName())
+                .setMtu(1500).setBlocking(false)
+                .addAddress("198.18.0.1", 30).addRoute("192.0.2.7", 32)
+                .addAddress("fdfe:dcba:9876:1::1", 112).addRoute("2001:db8:4::7", 128)
+                .establish()) {
+                require(device != null, "VPN not established");
+                int result = runBench(device.getFd(), lib, getFilesDir().getPath(), waitForAdapter().getNetworkHandle());
+                File log = new File(getFilesDir(), "result.log");
+                if (log.isFile()) {
+                    try (BufferedReader in = new BufferedReader(new FileReader(log))) {
+                        String line;
+                        while ((line = in.readLine()) != null) Log.i(TAG, line);
+                    }
+                }
+                require(result == 0, "benchmark driver status " + result);
+            }
+        }
+
         @Override public int onStartCommand(Intent intent, int flags, int startId) {
             NotificationManager manager = getSystemService(NotificationManager.class);
             manager.createNotificationChannel(new NotificationChannel("test", "Test", NotificationManager.IMPORTANCE_LOW));
@@ -84,6 +114,12 @@ public final class VpnProbe extends Activity {
                 .setSmallIcon(android.R.drawable.stat_sys_warning).build());
             new Thread(() -> {
                 try {
+                    String lib = getApplicationInfo().nativeLibraryDir;
+                    if (new File(lib, "libdriver.so").isFile()) {
+                        compare(lib);
+                        Log.i(TAG, "TUN_DEVICE_OK Android comparison VpnService");
+                        return;
+                    }
                     System.loadLibrary("weave_lab");
                     System.loadLibrary("probe");
                     try (ParcelFileDescriptor device = new Builder()

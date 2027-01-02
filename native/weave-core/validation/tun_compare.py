@@ -140,7 +140,9 @@ def run_engine(directory, reference, weave, port, mode, index):
             args = [reference, "-d", path]
         with subprocess.Popen(args, cwd=path, text=True, stdin=subprocess.PIPE, stdout=stream,
                               stderr=stream, pass_fds=(fd,) if fd else (),
-                              env=dict(os.environ, GOGC="50", HOME=str(path)), **CHILD) as engine:
+                              # The Windows runner has no IPv6 address before this isolated adapter exists.
+                              env=dict(os.environ, GOGC="50", SKIP_SYSTEM_IPV6_CHECK="true",
+                                       HOME=str(path)), **CHILD) as engine:
             try:
                 marker = b"DEVICE_READY" if mode == "weave" else b"Tun adapter listening at"
                 deadline = time.monotonic() + 30
@@ -193,7 +195,12 @@ def main(directory):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--prepare"]:
+    if sys.argv[1:] == ["--android-prepare"]:
+        root = Path("target/vpn-test")
+        (root / "assets").mkdir(exist_ok=True)
+        (root / "assets/tun-template").write_text(config("@PORT@", "@STACK@", "WeaveRef", 3))
+        compare.fetch(root, "Android").rename(root / "lib/x86_64/libmihomoref.so")
+    elif sys.argv[1:] == ["--prepare"]:
         reference_dir = Path("target/tun-reference")
         reference_dir.mkdir(exist_ok=True)
         compare.fetch(reference_dir, SYSTEM)

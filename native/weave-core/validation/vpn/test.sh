@@ -12,8 +12,18 @@ javac --release 8 -classpath "$sdk" -d "$dst/classes" validation/vpn/VpnProbe.ja
     "$dst"/classes/io/weave/lab/*.class "$dst"/classes/DnsTls.class
 "$tools/aapt2" link --manifest validation/vpn/AndroidManifest.xml -I "$sdk" -o "$dst/base.apk"
 cp target/x86_64-linux-android/release/examples/{libprobe.so,libweave_lab.so} "$dst/lib/x86_64/"
+timeout=60
+if [[ "${1:-}" == --compare ]]; then
+    timeout=240
+    python3 validation/tun_compare.py --android-prepare
+    "$TEST_CC" -shared -fPIC -Wall -Werror -Wl,-z,defs validation/vpn/driver.c -o "$dst/lib/x86_64/libdriver.so"
+    for binary in tun_bench tun_device; do
+        cp "target/x86_64-linux-android/release/examples/$binary" "$dst/lib/x86_64/lib$binary.so"
+    done
+fi
 (
     cd "$dst"
+    if [[ -d assets ]]; then zip -q -r base.apk assets; fi
     zip -q -r base.apk classes.dex lib
     "$tools/zipalign" -P 16 4 base.apk aligned.apk
     keytool -genkeypair -keystore "$RUNNER_TEMP/vpn-test.p12" -storetype PKCS12 -storepass localtest \
@@ -23,11 +33,11 @@ cp target/x86_64-linux-android/release/examples/{libprobe.so,libweave_lab.so} "$
 adb install -t "$dst/probe.apk"
 adb shell appops set io.weave.lab ACTIVATE_VPN allow
 adb shell am start -W -n io.weave.lab/.VpnProbe
-for tick in {1..60}; do
+for ((tick=0; tick<timeout; tick++)); do
     adb logcat -d -s WeaveTunTest:I AndroidRuntime:E > "$dst/output.log"
     if grep -Eq 'TUN_DEVICE_OK|TUN_FAILED|Process: io.weave.lab' "$dst/output.log"; then break; fi
     sleep 1
 done
-tail -80 "$dst/output.log"
+cat "$dst/output.log"
 grep -q 'TUN_DEVICE_OK Android' "$dst/output.log"
 adb shell am force-stop io.weave.lab

@@ -1,0 +1,141 @@
+//! App-private benchmark supervisor for the disposable VpnService fixture.
+use std::fs::{self, File};
+use std::io::{BufRead, BufReader};
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+#[link(name = "android")]
+extern "C" {
+    fn android_setprocnetwork(network: u64) -> i32;
+}
+
+pub fn bind_client() {
+    let handle = std::env::var("TEST_VPN_NETWORK").unwrap().parse().unwrap();
+    // SAFETY: the harness supplies a Network handle while VpnService holds the interface open.
+    assert_eq!(unsafe { android_setprocnetwork(handle) }, 0);
+}
+
+fn memory(engine: &Child) -> u64 {
+    let status = fs::read_to_string(format!("/proc/{}/status", engine.id())).unwrap();
+    let rss = status
+        .lines()
+        .find_map(|s| s.strip_prefix("VmRSS:"))
+        .unwrap();
+    rss.split_whitespace().next().unwrap().parse().unwrap()
+}
+
+fn measure(bin: &Path, network: &str, engine: &Child, tag: &str, version: &str) {
+    let mut client = Command::new(bin)
+        .args(["measure", version])
+        .env("TEST_VPN_NETWORK", network)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(client.stdout.take().unwrap()).lines();
+    for key in ["TUN_TCP", "TUN_UDP"] {
+        let line = lines.next().unwrap().unwrap();
+        let (actual, rest) = line.split_once(' ').unwrap();
+        assert_eq!(key, actual);
+        println!("{key} {tag} {rest}");
+    }
+    assert_eq!(lines.next().unwrap().unwrap(), "TUN_SAMPLE");
+    println!(
+        "TUN_MEMORY {tag} ip={version} open_tcp=32 open_udp=8 rss_kib={}",
+        memory(engine)
+    );
+    drop(client.stdin.take());
+    assert!(client.wait().unwrap().success());
+}
+
+pub fn run(lib: &str, files: &str, network: &str) {
+    let root = Path::new(files);
+    let lib = Path::new(lib);
+    let bin = lib.join("libtun_bench.so");
+    let template = fs::read_to_string(root.join("tun-template")).unwrap();
+    let mut echo = Command::new(&bin)
+        .arg("echo")
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    BufReader::new(echo.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    let port = line.trim().strip_prefix("FIXTURE ").unwrap();
+    let mut modes = ["weave", "mixed", "gvisor"];
+    for index in 1..=3 {
+        for mode in modes {
+            let weave = mode == "weave";
+            let path = root.join(format!("{mode}-{index}"));
+            fs::create_dir(&path).unwrap();
+            let log = path.join("engine.log");
+            let stream = File::create(&log).unwrap();
+            let mut command = if weave {
+                let mut cmd = Command::new(lib.join("libtun_device.so"));
+                cmd.args([port, "3"]);
+                cmd
+            } else {
+                fs::write(
+                    path.join("config.yaml"),
+                    template.replace("@PORT@", port).replace("@STACK@", mode),
+                )
+                .unwrap();
+                let mut cmd = Command::new(lib.join("libmihomoref.so"));
+                cmd.arg("-d")
+                    .arg(&path)
+                    .env("GOGC", "50")
+                    .env("SKIP_SYSTEM_IPV6_CHECK", "true");
+                cmd
+            };
+            let mut engine = command
+                .current_dir(&path)
+                .env("HOME", &path)
+                .stdin(Stdio::piped())
+                .stdout(stream.try_clone().unwrap())
+                .stderr(stream)
+                .spawn()
+                .unwrap();
+            let tag = format!(
+                "round={index} engine={}{mode}",
+                if weave { "" } else { "mihomo-" }
+            );
+            let marker = if weave {
+                "DEVICE_READY"
+            } else {
+                "Tun adapter listening at"
+            };
+            let deadline = Instant::now() + Duration::from_secs(30);
+            while !fs::read_to_string(&log).unwrap().contains(marker) {
+                if engine.try_wait().unwrap().is_some() || Instant::now() > deadline {
+                    panic!("adapter {tag} failed: {}", fs::read_to_string(log).unwrap());
+                }
+                thread::sleep(Duration::from_millis(50));
+            }
+            thread::sleep(Duration::from_millis(750));
+            println!("TUN_BEGIN {tag} idle_kib={}", memory(&engine));
+            for version in ["4", "6"] {
+                measure(&bin, network, &engine, &tag, version);
+            }
+            assert!(engine.try_wait().unwrap().is_none());
+            if weave {
+                drop(engine.stdin.take());
+            } else {
+                engine.kill().unwrap();
+            }
+            let result = engine.wait().unwrap();
+            for row in fs::read_to_string(&log).unwrap().lines() {
+                if !row.contains("level=info") || row.contains("Tun adapter listening") {
+                    println!("{row}");
+                }
+            }
+            assert!(!weave || result.success());
+            println!("TUN_FINISHED {tag}");
+        }
+        modes.rotate_left(1);
+    }
+    echo.kill().unwrap();
+    echo.wait().unwrap();
+}

@@ -33,6 +33,12 @@ done
 [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]
 adb shell getprop ro.build.version.sdk
 adb shell getprop ro.product.cpu.abi
+if [[ "${1:-}" == --vpn-compare ]]; then
+    cargo build --offline --locked --release --target x86_64-linux-android --example tun_device --example tun_bench
+    export TEST_CC="$bin/x86_64-linux-android35-clang"
+    bash validation/vpn/test.sh --compare
+    exit 0
+fi
 if [[ "${1:-}" == --vpn ]]; then
     bash validation/vpn/test.sh
     exit 0

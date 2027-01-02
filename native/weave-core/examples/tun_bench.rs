@@ -1,6 +1,11 @@
 //! Disposable network fixture. The SOCKS peer only echoes the two documentation
 //! addresses below. It never dials a target or forwards any other traffic.
-#![forbid(unsafe_code)]
+#![cfg_attr(not(target_os = "android"), forbid(unsafe_code))]
+
+#[cfg(target_os = "android")]
+#[path = "tun_bench/android.rs"]
+mod android;
+
 use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::thread;
@@ -138,6 +143,8 @@ fn check_udp(socket: &UdpSocket, data: &[u8], received: &mut [u8]) {
 }
 
 fn measure(version: &str) {
+    #[cfg(target_os = "android")]
+    android::bind_client();
     let addr = destination(version);
     let mut setup = Vec::new();
     let mut channels = Vec::new();
@@ -224,6 +231,8 @@ fn measure(version: &str) {
 
 fn main() {
     match std::env::args().skip(1).collect::<Vec<_>>().as_slice() {
+        #[cfg(target_os = "android")]
+        [mode, lib, files, network] if mode == "suite" => android::run(lib, files, network),
         [mode] if mode == "echo" => fixture(),
         [mode, version] if mode == "measure" => measure(version),
         _ => panic!("tun_bench echo | measure 4|6, only with the isolated fixture"),

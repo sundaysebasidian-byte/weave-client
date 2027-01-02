@@ -250,7 +250,7 @@ jobs:
             Linux) sudo -n unshare --net "$(command -v python3)" validation/tunnel.py ;;
           esac
   vpn:
-    if: contains(github.event.head_commit.message, '[vpn]')
+    if: contains(github.event.head_commit.message, '[vpn]') || contains(github.event.head_commit.message, '[vpn-compare]')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -263,4 +263,4 @@ jobs:
           packages: platform-tools
           cmdline-tools-version: '15859902'
       - name: Exercise isolated VpnService on Android API 35
-        run: bash validation/android.sh --vpn
+        run: bash validation/android.sh ${{ contains(github.event.head_commit.message, '[vpn-compare]') && '--vpn-compare' || '--vpn' }}
