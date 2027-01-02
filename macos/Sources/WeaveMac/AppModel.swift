@@ -796,7 +796,7 @@ final class AppModel: ObservableObject {
         let fields = [options.hidden.sorted(), options.hiddenWords, options.aliases.keys.sorted().flatMap { [$0, options.aliases[$0]!] }]
         digest.update(data: (try? encoder.encode(fields)) ?? Data())
         digest.update(data: Data("\(String(describing: options.maxMultiplier))|\(options.mergeDuplicates)\n".utf8))
-        digest.update(data: Data(value.payload.utf8))
+        SubscriptionPayloadFingerprint.update(&digest, utf8Of: value.payload)
         return digest.finalize()
     }
 

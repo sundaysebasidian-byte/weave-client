@@ -24,7 +24,7 @@
 
 [官网下载页](https://sundaysebasidian-byte.github.io/weave-client/)给出每个平台的最新正式版，点按钮直接下载；历史版本见[所有版本](https://sundaysebasidian-byte.github.io/weave-client/releases.html)。两个平台独立发版，版本号不必相同。安装前请对照 [GitHub 发布页](https://github.com/sundaysebasidian-byte/weave-client/releases)上的 SHA-256 核对安装包。
 
-[macOS](macos/README.md) 和 [iOS](ios/README.md) 仍在开发中，尚无正式安装包。
+[macOS](macos/README.md) 已提供 Apple Silicon [正式安装包](https://github.com/sundaysebasidian-byte/weave-client/releases?q=macos-v&expanded=true)；[iOS](ios/README.md) 仍在开发中，尚无正式安装包。
 
 ## 第一次连接
 

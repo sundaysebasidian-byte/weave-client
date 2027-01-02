@@ -113,6 +113,23 @@ CLEANUP_FIELDS = ("ownedProcessRetired", "preferencesRestored", "keychainRestore
                   "fixtureFilesRetired", "proxyBaselineUnchanged")
 
 
+def physical_ledger(result):
+    """Return an unprivileged exact-owned process footprint, or explicit OS refusal."""
+    try:
+        row = json.loads(result.stdout.decode())
+    except (ValueError, UnicodeError):
+        raise RuntimeError("native resource observation invalid")
+    check(isinstance(row, dict), "native resource observation invalid")
+    if result.returncode == 1:
+        check(row.get("ok") is False and type(row.get("osError")) is int and
+              0 <= row["osError"] < 2**31, "native resource observation invalid")
+        return None, row["osError"]
+    check(result.returncode == 0 and row.get("ok") is True and
+          all(type(row.get(k)) is int and 0 < row[k] < 2**48 for k in ("residentBytes","physicalBytes")),
+          "native resource observation invalid")
+    return row["physicalBytes"] / 1048576, 0
+
+
 def native_pass(row):
     return (isinstance(row, dict) and row.get("ok") is True and
             type(row.get("nativeExit")) is int and row["nativeExit"] == 0)
@@ -155,6 +172,7 @@ def safe_error_code(error):
             "cold native window census failed": "cold-census",
             "ordinary native window census failed": "ordinary-census",
             "default fixture keychain status not established": "fixture-keychain-status",
+            "native resource observation invalid": "resource-observer-invalid",
             "cold observer was not armed": "cold-observer-not-armed",
             "cold observer rejected preflight": "cold-observer-refused",
             "owned process never appeared": "owned-process-missing",
@@ -181,6 +199,9 @@ class Journey:
     def __init__(self, preview, trial, out, work):
         self.preview, self.trial, self.out, self.work = preview, trial, out, work
         self.probe = work / "probe"
+        self.resource_probe = work / "resource-census"
+        self.resource_compiled = False
+        self.resource_compile_exit = None
         self.support = Path.home() / "Library/Application Support/Weave"
         self.vault = self.support / "subscriptions.enc"
         self.saved_state = Path.home() / "Library/Saved Application State" / (DOMAIN + ".savedState")
@@ -373,19 +394,29 @@ class Journey:
             check(self.native("pid", self.current, self.pid).get("pid") == self.pid, "sample lost app")
             rss = int(scalar(["ps", "-o", "rss=", "-p", str(self.pid)]))
             check(rss > 0, "missing RSS")
-            try:
-                footprint = command(["footprint", "-p", str(self.pid)], timeout=12, allow_error=True)
-            except subprocess.TimeoutExpired:
-                footprint = subprocess.CompletedProcess([], 124, b"", b"")
-            matches = re.findall(r"(?m)^\s*Footprint:\s*([\d.]+)\s*(KB|MB|GB|B)\b",
-                                 footprint.stdout.decode(errors="replace"))
-            mib = None
-            if footprint.returncode == 0 and len(matches) == 1:
-                n, unit = matches[0]
-                mib = float(n) * {"KB": 1/1024, "MB": 1, "GB": 1024, "B": 1/1048576}[unit]
+            # Exact same PID/path and same user. The legacy unprivileged
+            # footprint command produced zero measured samples in the
+            # prior actual run; query the native process ledger directly.
+            mib, os_error, resource_exit = None, None, self.resource_compile_exit
+            if self.resource_compiled:
+                try:
+                    native_resource = command([self.resource_probe, str(self.pid),
+                                              self.current / "Contents/MacOS/WeaveMac"],
+                                              timeout=8, allow_error=True)
+                    resource_exit = native_resource.returncode
+                    mib, os_error = physical_ledger(native_resource)
+                except subprocess.TimeoutExpired:
+                    resource_exit = 124
+                except OSError:
+                    resource_exit = 127
+                except RuntimeError:
+                    # Invalid observer output is never accepted as a sample.
+                    # The functional cold gate remains a separate actual test.
+                    os_error = None
+            check(self.native("pid", self.current, self.pid).get("pid") == self.pid, "sample lost app")
             self.memory.append({"stage": stage, "index": i, "pid": self.pid, "appRSSKiB": rss,
-                                "appPhysicalFootprintMiB": mib, "footprintExit": footprint.returncode,
-                                "ownedCoreAndHostCount": 0})
+                                "appPhysicalFootprintMiB": mib, "footprintExit": resource_exit,
+                                "resourceOSError": os_error, "ownedCoreAndHostCount": 0})
             self.save()
             time.sleep(.5)
         # Newly measured synthetic-fixture aggregates only, no PID, file path,
@@ -399,6 +430,12 @@ class Journey:
                 "stage": stage, "samples": len(rss), "ownedCoreAndHostCount": 0,
                 "appRSSKiBMedian": statistics.median(rss),
                 "appPhysicalFootprintSamples": len(footprints),
+                "appPhysicalFootprintMethod": "proc_pid_rusage",
+                "appPhysicalFootprintCompileExit": self.resource_compile_exit,
+                "appPhysicalFootprintOSErrorCounts": {str(code): sum(r["resourceOSError"] == code for r in rows)
+                                                       for code in sorted({r["resourceOSError"] for r in rows
+                                                                           if r["resourceOSError"] is not None})},
+                "appPhysicalFootprintUnavailableSamples": len(rows) - len(footprints),
                 "appPhysicalFootprintMiBMedian": statistics.median(footprints) if footprints else None
             },sort_keys=True),flush=True)
 
@@ -440,6 +477,22 @@ class Journey:
                    trialExecutableSHA256=self.trial_sha, differentExecutable=True)
         self.begin("setup-observer-build")
         command(["swiftc", Path(__file__).with_name("probe.swift"), "-o", self.probe], timeout=60)
+        try:
+            measured = command(["clang", "-std=gnu11", "-O2", "-Wall", "-Wextra", "-Werror",
+                                Path(__file__).with_name("resource-census.c"), "-o", self.resource_probe],
+                               timeout=30, allow_error=True)
+        except subprocess.TimeoutExpired:
+            measured = subprocess.CompletedProcess([], 124, b"", b"")
+        except OSError:
+            measured = subprocess.CompletedProcess([], 127, b"", b"")
+        self.resource_compile_exit = measured.returncode
+        self.resource_compiled = (measured.returncode == 0 and self.resource_probe.is_file()
+                                  and not self.resource_probe.is_symlink())
+        # Optional measurement only. A toolchain/census refusal cannot weaken
+        # the actual cold lifecycle gate or invent a physical footprint.
+        print("WeaveLightweightResourceSetup " + json.dumps({
+            "compiled": self.resource_compiled, "nativeExit": measured.returncode
+        }, sort_keys=True), flush=True)
         # The very same compiled native observer must already have both
         # permissions. Query only, before synthetic state or keychain mutation.
         self.begin("setup-observer-capability")

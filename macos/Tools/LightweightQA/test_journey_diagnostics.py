@@ -181,6 +181,16 @@ class Diagnostics(unittest.TestCase):
         with patch.object(j,"key_state",return_value=j.fixture_key_state), patch.object(j,"native",return_value=locked):
             j.check_fixture_keychain_status("locked-keychain-status-after",unlocked=False)
 
+    def test_unprivileged_physical_ledger_distinguishes_exact_measurement_refusal_and_bad_scope(self):
+        value = {"ok": True, "residentBytes": 74000 * 1024, "physicalBytes": 45 * 1048576}
+        self.assertEqual(m.physical_ledger(completed(0, json.dumps(value).encode())), (45.0, 0))
+        self.assertEqual(m.physical_ledger(completed(1, b'{"ok":false,"osError":1}')), (None, 1))
+        for reply in (completed(64, b""), completed(0, b'{"ok":true,"residentBytes":1,"physicalBytes":0}'),
+                      completed(0, b'{"ok":true,"residentBytes":1,"physicalBytes":true}'),
+                      completed(1, json.dumps(value).encode())):
+            with self.assertRaisesRegex(RuntimeError,"native resource observation invalid"):
+                m.physical_ledger(reply)
+
     def test_safe_diagnostics_only_fixed_fields(self):
         secret = "fake-secret/value-from-subprocess"
         j = self.fresh()
