@@ -53,7 +53,7 @@ impl Eq for ByExpiry {}
 pub(super) struct State {
     records: HashSet<ByName>,
     expires: BinaryHeap<ByExpiry>,
-    pub(super) flights: HashMap<Box<str>, Arc<Flight>>,
+    pub(super) flights: HashMap<Box<str>, Option<Arc<Flight>>>,
     pub(super) stats: DnsStats,
 }
 

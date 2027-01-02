@@ -12,7 +12,7 @@ pub use secure::{DnsTls, TlsStream};
 use std::collections::HashMap;
 use std::io::{self, ErrorKind};
 use std::net::{IpAddr, SocketAddr};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 const CAPACITY: usize = 512;
@@ -54,7 +54,11 @@ pub(crate) struct Answer {
     pub nxdomain: bool,
 }
 
-type Flight = OnceLock<Result<Answer, ErrorKind>>;
+#[derive(Default)]
+struct Flight {
+    ready: Condvar,
+    result: OnceLock<Result<Answer, ErrorKind>>,
+}
 
 struct Upstream {
     server: SocketAddr,
@@ -223,39 +227,47 @@ impl Resolver {
         if let Some(hit) = state.get(name, Instant::now()) {
             return Ok(hit);
         }
-        let (flight, owner) = if let Some(existing) = state.flights.get(name).cloned() {
+        if let Some(slot) = state.flights.get_mut(name) {
+            // Wait on the cache mutex, with a separate deadline per caller.
+            // The common case of one caller never allocates a shared result.
+            let flight = slot.get_or_insert_with(Arc::default).clone();
             state.stats.coalesced += 1;
-            (existing, false)
-        } else {
-            if state.flights.len() >= CAPACITY {
-                return Err(ErrorKind::WouldBlock.into());
-            }
-            let flight = Arc::new(OnceLock::new());
-            state.flights.insert(name.into(), flight.clone());
-            state.stats.misses += 1;
-            (flight, true)
-        };
+            let (state, _) = flight
+                .ready
+                .wait_timeout_while(state, remaining(deadline)?, |_| {
+                    flight.result.get().is_none()
+                })
+                .unwrap();
+            drop(state);
+            remaining(deadline)?;
+            return Ok(flight.result.get().ok_or(ErrorKind::TimedOut)?.clone()?);
+        }
+        if state.flights.len() >= CAPACITY {
+            return Err(ErrorKind::WouldBlock.into());
+        }
+        state.flights.insert(name.into(), None);
+        state.stats.misses += 1;
         drop(state);
-        // Unrelated names can resolve while this query is waiting for the network.
-        let result = flight
-            .get_or_init(|| {
-                let route = self.routes.get(name).unwrap_or(self.default);
-                Query {
-                    upstream: &self.upstreams[route.endpoint],
-                    sockets: &self.sockets,
-                    state: &self.state,
-                }
-                .query(name, route.kind, deadline)
-                .map_err(|e| e.kind())
-            })
-            .clone();
-        if owner {
-            let mut state = self.state.lock().unwrap();
-            let (name, _) = state.flights.remove_entry(name).unwrap();
-            match &result {
-                Ok(answer) => state.insert(name, answer, Instant::now()),
-                Err(_) => state.stats.errors += 1,
-            }
+
+        let route = self.routes.get(name).unwrap_or(self.default);
+        let result = Query {
+            upstream: &self.upstreams[route.endpoint],
+            sockets: &self.sockets,
+            state: &self.state,
+        }
+        .query(name, route.kind, deadline)
+        .map_err(|e| e.kind());
+
+        let mut state = self.state.lock().unwrap();
+        let (name, flight) = state.flights.remove_entry(name).unwrap();
+        match &result {
+            Ok(answer) => state.insert(name, answer, Instant::now()),
+            Err(_) => state.stats.errors += 1,
+        }
+        if let Some(flight) = flight {
+            flight.result.get_or_init(|| result.clone());
+            drop(state);
+            flight.ready.notify_all();
         }
         Ok(result?)
     }
@@ -408,4 +420,51 @@ fn remaining(deadline: Instant) -> io::Result<Duration> {
         return Err(ErrorKind::TimedOut.into());
     }
     Ok(left)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::{Ipv4Addr, UdpSocket};
+
+    #[test]
+    fn a_coalesced_query_can_leave_before_the_original_deadline() {
+        let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        socket.set_read_timeout(Some(TIMEOUT)).unwrap();
+        let resolver = Resolver::new(socket.local_addr().unwrap(), "A", &[], None).unwrap();
+        let name = "pending.test";
+        std::thread::scope(|scope| {
+            let original = scope.spawn(|| resolver.resolve(name));
+            let mut query = [0; 512];
+            let (n, source) = socket.recv_from(&mut query).unwrap();
+            // Only the waiter has a short remaining budget. Keep the original
+            // request blocked until this lookup has returned.
+            let limit = Instant::now() + Duration::from_millis(30);
+            let waiter = resolver.lookup_before(name, limit);
+            let during = resolver.stats();
+            let mut response = query[..n].to_vec();
+            response[2..4].copy_from_slice(&[0x81, 0x80]);
+            response[7] = 1;
+            response.extend([0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 127, 0, 0, 1]);
+            socket.send_to(&response, source).unwrap();
+            assert!(matches!(waiter, Err(ref e) if e.kind()==ErrorKind::TimedOut));
+            assert_eq!(
+                (during.in_flight, during.coalesced, during.udp_queries),
+                (1, 1, 1)
+            );
+            assert_eq!(
+                original.join().unwrap().unwrap().as_ref(),
+                &[Ipv4Addr::LOCALHOST]
+            );
+        });
+        assert_eq!(
+            resolver.resolve(name).unwrap().as_ref(),
+            &[Ipv4Addr::LOCALHOST]
+        );
+        let stats = resolver.stats();
+        assert_eq!(
+            (stats.entries, stats.in_flight, stats.hits, stats.errors),
+            (1, 0, 1, 0)
+        );
+    }
 }
