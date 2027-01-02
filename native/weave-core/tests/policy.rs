@@ -722,3 +722,94 @@ fn port_transport_conflict_does_not_hide_malformed_operands() {
         assert!(Policy::compile(&format!("{bad}\nMATCH,DIRECT")).is_err());
     }
 }
+
+#[test]
+fn generated_fixed_width_domain_pattern() {
+    use weave_core::Network;
+    let policy = Policy::compile(
+        r"DOMAIN,cdn0.example.com,DIRECT
+DOMAIN-REGEX,^cdn[0-9]\.example\.com$,REJECT
+DOMAIN-SUFFIX,example.com,DIRECT
+DOMAIN-REGEX,^[a-z][a-z0-9]-[0-9]\.test$,REJECT
+DOMAIN-KEYWORD,test,DIRECT
+MATCH,DIRECT",
+    )
+    .unwrap();
+    for network in [Network::Tcp, Network::Udp] {
+        for i in 0..=9 {
+            let host = format!("cdn{i}.example.com");
+            let expected = if i == 0 { "DIRECT" } else { "REJECT" };
+            assert_eq!(policy.route_network(&host, 443, network), Some(expected));
+        }
+        for host in ["a0-1.test", "az-9.test", "A9-3.TEST", "CDN7.EXAMPLE.COM"] {
+            assert_eq!(policy.route_network(host, 443, network), Some("REJECT"));
+        }
+        for host in [
+            "cdnx.example.com",
+            "cdn10.example.com",
+            "a.cdn7.example.com",
+            "cdn7.example.net",
+            "a0-1.test.other",
+            "00-1.test",
+            "a_-1.test",
+            "a0-x.test",
+            "192.0.2.1",
+            "2001:db8::1",
+        ] {
+            assert_eq!(policy.route_network(host, 443, network), Some("DIRECT"));
+        }
+    }
+    let prior_keyword = Policy::compile(
+        r"DOMAIN-KEYWORD,cdn,DIRECT
+DOMAIN-REGEX,^cdn[0-9]\.example\.com$,REJECT
+MATCH,REJECT",
+    )
+    .unwrap();
+    assert_eq!(prior_keyword.route("cdn9.example.com", 443), Some("DIRECT"));
+    let prior_port = Policy::compile(
+        r"DST-PORT,443,DIRECT
+DOMAIN-REGEX,^cdn[0-9]\.example\.com$,REJECT
+MATCH,REJECT",
+    )
+    .unwrap();
+    assert_eq!(prior_port.route("cdn9.example.com", 443), Some("DIRECT"));
+    assert_eq!(prior_port.route("cdn9.example.com", 80), Some("REJECT"));
+}
+
+#[test]
+fn fixed_width_pattern_bounds_and_refusals() {
+    let left = "a".repeat(62);
+    let right = "b".repeat(62);
+    let pattern = format!(r"^{left}\.{right}$");
+    assert_eq!(pattern.len(), 128);
+    let policy = Policy::compile(&format!("DOMAIN-REGEX,{pattern},REJECT\nMATCH,DIRECT")).unwrap();
+    assert_eq!(policy.route(&format!("{left}.{right}"), 1), Some("REJECT"));
+    for bad in [
+        r"^.*$",
+        r"^a+\.com$",
+        r"^a{1}\.com$",
+        r"^a\.com|b\.com$",
+        r"^(a)\.com$",
+        r"^a[0-8]\.com$",
+        r"^a[A-Z]\.com$",
+        r"^a\d\.com$",
+        r"^a.com$",
+        r"^a\.com",
+        r"a\.com$",
+        r"^a$",
+        r"^\.com$",
+        r"^a\.$",
+        r"^a\.\.com$",
+        r"^A\.com$",
+        r"^a_\.com$",
+        r"^a\.cöm$",
+    ] {
+        assert!(Policy::compile(&format!("DOMAIN-REGEX,{bad},REJECT\nMATCH,DIRECT")).is_err());
+    }
+    let too_long = format!(r"^a{left}\.{right}$");
+    assert_eq!(too_long.len(), 129);
+    let wide_label = format!(r"^{}\.com$", "a".repeat(64));
+    for bad in [too_long, wide_label] {
+        assert!(Policy::compile(&format!("DOMAIN-REGEX,{bad},REJECT\nMATCH,DIRECT")).is_err());
+    }
+}

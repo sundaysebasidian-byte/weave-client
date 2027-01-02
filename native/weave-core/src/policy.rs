@@ -227,6 +227,7 @@ pub(crate) struct Rules {
     strict_suffix: HashMap<String, Hit>,
     single_label: HashMap<String, Hit>,
     keywords: Vec<(String, Hit)>,
+    fixed_patterns: Vec<(domain_pattern::FixedPattern, Hit)>,
     conjunctions: conjunction::Conjunctions,
     v4: Networks,
     v6: Networks,
@@ -400,6 +401,7 @@ impl Policy {
             strict_suffix: HashMap::new(),
             single_label: HashMap::new(),
             keywords: Vec::new(),
+            fixed_patterns: Vec::new(),
             conjunctions: conjunction::Conjunctions::default(),
             v4: Networks::default(),
             v6: Networks::default(),
@@ -606,6 +608,10 @@ impl Policy {
                     let (kind, name) = domain_pattern::parse(value).ok_or(bad)?;
                     policy.insert_domain_pattern(kind, name, hit);
                 }
+                "DOMAIN-REGEX" => {
+                    let pattern = domain_pattern::FixedPattern::parse(value).ok_or(bad)?;
+                    policy.fixed_patterns.push((pattern, hit));
+                }
                 "DOMAIN-KEYWORD" if !value.is_empty() && value.is_ascii() => {
                     policy.keywords.push((value.to_ascii_lowercase(), hit));
                 }
@@ -670,6 +676,15 @@ impl Policy {
                     tail = next;
                 }
                 self.rules.consider_domain_patterns(name, &mut best);
+                for (pattern, hit) in &self.rules.fixed_patterns {
+                    if hit.line >= best.line {
+                        break;
+                    }
+                    if pattern.matches(name) {
+                        best = *hit;
+                        break;
+                    }
+                }
                 for (keyword, hit) in &self.rules.keywords {
                     if hit.line >= best.line {
                         break;
