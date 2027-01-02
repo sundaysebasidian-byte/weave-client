@@ -46,9 +46,15 @@ import Foundation
 let hex = Array(CommandLine.arguments[1].utf8)
 let key = Data(stride(from: 0, to: hex.count, by: 2).map { UInt8(String(decoding: hex[$0..<$0 + 2], as: UTF8.self), radix: 16)! })
 let count = Int(CommandLine.arguments[4])!
-let nodes = (1...count).map { "  - {name: 'Node \($0)', type: http, server: \(CommandLine.arguments[3]), port: 18999}" }
-let library: [[String: Any]] = [["id": UUID().uuidString, "name": "Sample", "source": "", "nodeCount": count, "updatedAt": 0,
-                                "payload": "proxies:\n" + nodes.joined(separator: "\n") + "\n"]]
+// Names, fields and a version to go back to, as subscriptions have them.
+let regions = ["🇭🇰 香港 IEPL", "🇯🇵 日本 东京 BGP", "🇸🇬 新加坡 专线", "🇺🇸 美国 洛杉矶", "🇹🇼 台湾 家宽", "🇩🇪 德国 法兰克福"]
+func list(_ part: Int, _ size: Int) -> String {
+    "proxies:\n" + (1...size).map { "  - {name: '\(regions[$0 % 6]) \(part)-\($0) | x\($0 % 3 + 1)', type: http, server: \(CommandLine.arguments[3]), port: 18999, username: 'u\(UUID().uuidString)', password: '\(UUID().uuidString)'}" }.joined(separator: "\n") + "\n"
+}
+let library: [[String: Any]] = (1...3).map { part in
+    ["id": UUID().uuidString, "name": "订阅 \(part)", "source": "https://example.invalid/\(part)", "nodeCount": count / 3, "updatedAt": Date().timeIntervalSinceReferenceDate,
+     "checkedAt": Date().timeIntervalSinceReferenceDate, "payload": list(part, count / 3), "previous": list(part, count / 3)]
+}
 let sealed = try AES.GCM.seal(JSONSerialization.data(withJSONObject: library), using: SymmetricKey(data: key))
 try sealed.combined!.write(to: URL(fileURLWithPath: CommandLine.arguments[2]))
 SWIFT
@@ -70,6 +76,8 @@ done
 security set-generic-password-partition-list -S "$partitions" -s io.weave.client.macos -a subscription-master-key-v1 -k measure "$w/measure.keychain" >/dev/null
 defaults write io.weave.client.macos weave.macos.permission-guide -bool true
 defaults write io.weave.client.macos weave.macos.tun-enabled -bool false
+defaults write io.weave.client.macos weave.macos.language zh-CN
+defaults write io.weave.client.macos weave.macos.routing.v1 -data "$(printf %s '{"blockAds":true,"blockAdult":true,"services":{"ai":{"main":{}},"streaming":{"main":{}},"games":{"direct":{}},"development":{"main":{}}},"rules":[]}' | xxd -p | tr -d '\n')"
 # Runner images turn motion off, which would hide what the animations cost.
 echo "reduceMotion: $(defaults read com.apple.universalaccess reduceMotion 2>&1 || true)"
 defaults write com.apple.universalaccess reduceMotion -bool false || sudo defaults write "$HOME/Library/Preferences/com.apple.universalaccess" reduceMotion -bool false || true
