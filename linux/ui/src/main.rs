@@ -473,6 +473,7 @@ fn build(app: &gtk::Application) {
     let smoke = std::env::var("WEAVE_UI_SMOKE").ok();
     #[cfg(feature = "isolated-core-fixture")]
     let installed_core_mode=smoke.as_deref()==Some("core-ui-installed")&&std::env::var("WEAVE_UI_INSTALLED_FIXTURE").ok().as_deref()==Some("1");
+    #[cfg(feature = "isolated-core-fixture")]
     let core_mode = installed_core_mode || (smoke.as_deref() == Some("core-ui") && std::env::var_os("WEAVE_UI_CORE_FIXTURE").is_some());
     let (prefs, pref_health) = match preferences_path().as_deref().map(Preferences::read_checked) {
         Some(Ok(Some(value))) => (value, PreferenceHealth::Readable),
