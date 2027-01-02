@@ -22,6 +22,7 @@ import java.nio.file.Files;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
@@ -44,6 +45,7 @@ public final class VpnProbe extends Activity {
     private static final String TAG = "WeaveTunTest";
     private static final int WAIT = 8000;
     private static final int SIZE = 262295;
+    private static final int DOMAINS = 33;
     private static native long open(byte[] rules);
     private static native int step(long handle, int fd);
     private static native long[] finish(long handle);
@@ -132,18 +134,31 @@ public final class VpnProbe extends Activity {
                         .addAddress("fdfe:dcba:9876:1::1", 112).addRoute("fdfe:dcba:9876:1::", 112)
                         .establish()) {
                         require(device != null, "VPN not established");
+                        int port;
+                        try (BufferedReader in = new BufferedReader(new InputStreamReader(getAssets().open("tls-port"), StandardCharsets.US_ASCII));
+                             InputStream root = getAssets().open("lab.der")) {
+                            port = Integer.parseInt(in.readLine());
+                            DnsTls.testRoot(root);
+                        }
                         AtomicInteger approved = new AtomicInteger();
+                        AtomicInteger secure = new AtomicInteger();
                         DnsTls.protection(fd -> {
                             if (!protect(fd)) return false;
                             approved.incrementAndGet();
                             return true;
-                        }, this::protect);
+                        }, socket -> {
+                            require(!socket.isConnected(), "late TLS protection");
+                            if (!protect(socket)) return false;
+                            secure.incrementAndGet();
+                            return true;
+                        });
                         try {
-                            test(device.getFd(), waitForAdapter());
+                            test(device.getFd(), waitForAdapter(), port);
                         } finally {
                             DnsTls.protection(null, null);
                         }
-                        Log.i(TAG, "TUN_PROTECTED sockets=" + approved.get());
+                        Log.i(TAG, "TUN_PROTECTED sockets=" + approved.get() + " tls=" + secure.get());
+                        require(secure.get() == 2, "expected one protected socket per encrypted upstream");
                         require(approved.get() == 6, "TCP, UDP and DNS protection");
                     }
                     Log.i(TAG, "TUN_DEVICE_OK Android ipv4 ipv6 dns tcp udp VpnService");
@@ -236,7 +251,58 @@ public final class VpnProbe extends Activity {
         Log.i(TAG, "TUN_TRAFFIC v" + (v6 ? 6 : 4) + " tcp_bytes=" + SIZE + " udp=7 max_udp=6153 half_close=ok");
     }
 
-    private static void test(int fd, Network net) throws Exception {
+    private static void checkAnswer(byte[] q, byte[] reply, byte[] address) {
+        int base = q.length;
+        require(reply.length == base + 12 + address.length && reply[0] == q[0] && reply[1] == q[1]
+            && (reply[3] & 15) == 0 && reply[7] == 1 && reply[base + 3] == q[base - 3]
+            && Arrays.equals(Arrays.copyOfRange(reply, 12, base), Arrays.copyOfRange(q, 12, base))
+            && Arrays.equals(Arrays.copyOfRange(reply, base + 12, reply.length), address), "TLS answer");
+    }
+
+    private static long encrypted(Network net, boolean http) throws IOException {
+        InetAddress dns = InetAddress.getByName(http ? "198.18.0.2" : "fdfe:dcba:9876:1::2");
+        long[] times = new long[DOMAINS];
+        byte[] v4 = {127,0,0,1};
+        byte[] v6 = new byte[16];
+        v6[15] = 1;
+        long sent = 0;
+        try (DatagramSocket udp = new DatagramSocket(); Socket tcp = connect(net, dns, 53)) {
+            net.bindSocket(udp);
+            udp.setSoTimeout(WAIT);
+            udp.connect(dns, 53);
+            tcp.setTcpNoDelay(true);
+            OutputStream out = tcp.getOutputStream();
+            DataInputStream in = new DataInputStream(tcp.getInputStream());
+            for (int i = 0; i < DOMAINS; i++) {
+                byte[] q = {1,(byte)i,1,0,0,1,0,0,0,0,0,0,4,'n','a','a',(byte)('a' + i%26),
+                    3,'d','o',(byte)(http ? 'h' : 't'),4,'t','e','s','t',0,0,1,0,1};
+                q[15] = (byte)('a' + i/26);
+                long start = System.nanoTime();
+                checkAnswer(q, exchange(udp, q), v4);
+                times[i] = (System.nanoTime() - start) / 1000;
+                // The second family was resolved on the same TLS stream. Query
+                // through the other downstream transport to exercise cache sharing.
+                q[0] = 2;
+                q[q.length-3] = 28;
+                byte[] frame = new byte[q.length+2];
+                frame[1] = (byte)q.length;
+                System.arraycopy(q, 0, frame, 2, q.length);
+                out.write(frame);
+                sent += frame.length;
+                byte[] response = new byte[in.readUnsignedShort()];
+                in.readFully(response);
+                checkAnswer(q, response, v6);
+            }
+            tcp.shutdownOutput();
+            require(in.read() == -1, "encrypted TCP DNS EOF");
+        }
+        Arrays.sort(times, 1, DOMAINS);
+        Log.i(TAG, "TUN_ENCRYPTED " + (http ? "DoH" : "DoT") + " domains=" + DOMAINS
+            + " first_us=" + times[0] + " warm_p50_us=" + times[16] + " warm_p95_us=" + times[31]);
+        return sent;
+    }
+
+    private static void test(int fd, Network net, int port) throws Exception {
         ExecutorService tasks = Executors.newFixedThreadPool(4);
         InetAddress local = InetAddress.getByName("127.0.0.1");
         try (DatagramSocket dns = new DatagramSocket(0, local);
@@ -282,7 +348,11 @@ public final class VpnProbe extends Activity {
                 }
                 return null;
             });
-            String rules = "DNS,127.0.0.1:" + dns.getLocalPort() + ",A\nDNS-REAL,+.real.test\nDOMAIN,item.test,DIRECT\nMATCH,REJECT";
+            String rules = "DNS,127.0.0.1:" + dns.getLocalPort() + ",A\nDNS-REAL,+.real.test"
+                + "\nDNS-REAL,+.doh.test\nDNS-REAL,+.dot.test"
+                + "\nDNS-POLICY,+.doh.test,10.0.2.2:" + port + ",DUAL,DOH,resolver.test,/dns-query"
+                + "\nDNS-POLICY,+.dot.test,10.0.2.2:" + port + ",DUAL,DOT,resolver.test"
+                + "\nDOMAIN,item.test,DIRECT\nMATCH,REJECT";
             long handle = open(rules.getBytes(StandardCharsets.US_ASCII));
             require(handle != 0, "engine open");
             AtomicBoolean stop = new AtomicBoolean();
@@ -293,12 +363,14 @@ public final class VpnProbe extends Activity {
                 }
             });
             long[] stats;
+            long tcpDns;
             try {
                 traffic(net, false, tcp.getLocalPort(), udp.getLocalPort());
                 traffic(net, true, tcp.getLocalPort(), udp.getLocalPort());
                 resolve.get();
                 datagrams.get();
                 streams.get();
+                tcpDns = encrypted(net, false) + encrypted(net, true);
                 Thread.sleep(150);
             } finally {
                 stop.set(true);
@@ -308,7 +380,7 @@ public final class VpnProbe extends Activity {
                     Log.i(TAG, "TUN_STATS " + Arrays.toString(stats));
                 }
             }
-            long[] expected = {0, 0, 0, 0, 2L * SIZE + 116, 2L * SIZE + 2, 14, 14, 0, 8};
+            long[] expected = {0, 0, 0, 0, 2L * SIZE + 116 + tcpDns, 2L * SIZE + 2, 14, 14, 0, 8 + DOMAINS * 4};
             require(Arrays.equals(Arrays.copyOf(stats, expected.length), expected), "counts");
         } finally {
             tasks.shutdownNow();

@@ -40,7 +40,7 @@ if [[ "${1:-}" == --vpn-compare ]]; then
     exit 0
 fi
 if [[ "${1:-}" == --vpn ]]; then
-    bash validation/vpn/test.sh
+    python3 validation/encrypted.py vpn
     exit 0
 fi
 if [[ "${1:-}" == --soak ]]; then

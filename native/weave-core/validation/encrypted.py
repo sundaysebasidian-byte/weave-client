@@ -204,7 +204,9 @@ def linux(port, ca):
 def run(directory, server):
     port = server.server_port
     ca = directory / "lab.der"
-    if sys.argv[1:] in (["android"], ["android-loopback"]):
+    if sys.argv[1:] == ["vpn"]:
+        command = ["bash", "validation/vpn/test.sh", str(port), str(ca)]
+    elif sys.argv[1:] in (["android"], ["android-loopback"]):
         guest = "/data/local/tmp"
         direct = sys.argv[1] == "android-loopback"
         if not direct:
@@ -237,6 +239,9 @@ if __name__ == "__main__":
         finally:
             server.shutdown()
             print("TLS_FIXTURE", dict(server.counts), flush=True)
+        if sys.argv[1:] == ["vpn"]:
+            assert server.counts == {"authenticated": 2, "DoH1": 33, "DoH28": 33, "DoT1": 33, "DoT28": 33}
+            sys.exit(0)
         expected = 9 + 13 + 66 + CYCLES
         handshakes = server.counts.pop("authenticated")
         span = 30 if CYCLES % 60 == 0 else 1

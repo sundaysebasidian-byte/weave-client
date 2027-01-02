@@ -37,6 +37,10 @@ if [[ "${1:-}" == --compare ]]; then
     for binary in tun_bench tun_device; do
         cp "target/x86_64-linux-android/release/examples/$binary" "$dst/lib/x86_64/lib$binary.so"
     done
+else
+    mkdir -p "$dst/assets"
+    printf '%s\n' "$1" > "$dst/assets/tls-port"
+    cp "$2" "$dst/assets/lab.der"
 fi
 (
     cd "$dst"

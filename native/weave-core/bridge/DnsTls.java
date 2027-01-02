@@ -2,6 +2,7 @@ package io.weave.lab;
 
 import java.io.FileInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
@@ -36,13 +37,17 @@ public final class DnsTls {
         return check != null && check.test(fd);
     }
 
-    // Only the isolated app_process fixture changes trust, before starting the probe.
+    // Only the isolated fixtures change this provider. System trust is untouched.
     public static void testRoot(String path) throws Exception {
+        try (FileInputStream in = new FileInputStream(path)) {
+            testRoot(in);
+        }
+    }
+
+    static void testRoot(InputStream in) throws Exception {
         KeyStore roots = KeyStore.getInstance(KeyStore.getDefaultType());
         roots.load(null, null);
-        try (FileInputStream in = new FileInputStream(path)) {
-            roots.setCertificateEntry("fixture", CertificateFactory.getInstance("X.509").generateCertificate(in));
-        }
+        roots.setCertificateEntry("fixture", CertificateFactory.getInstance("X.509").generateCertificate(in));
         TrustManagerFactory trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
         trust.init(roots);
         SSLContext context = SSLContext.getInstance("TLS");
