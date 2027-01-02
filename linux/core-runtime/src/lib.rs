@@ -333,14 +333,32 @@ fn listener_closed(port: u16) -> bool {
 /// tests. It cannot be constructed outside the loopback-only namespace,
 /// accepts no production configuration or external target, and exclusively
 /// owns its verified child, private workspace and synthetic origin.
+/// A finite typed selection boundary, not a user-supplied configuration,
+/// endpoint, file path or catalog label. Both profiles are fixture-only.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LocalTestProfile { A, B }
+impl LocalTestProfile {
+    pub fn id(self) -> ProfileId {
+        ProfileId(match self { Self::A => 1, Self::B => 2 })
+    }
+    fn from_id(id: ProfileId) -> Result<Self> {
+        match id.0 { 1 => Ok(Self::A), 2 => Ok(Self::B), _ => Err("unknown fixed fixture profile") }
+    }
+    fn index(self) -> usize { match self { Self::A => 0, Self::B => 1 } }
+}
+
+struct FixedProfile {
+    port: u16,
+    configuration: PathBuf,
+}
+
 pub struct FixtureSession {
     child: Option<(Attempt, OwnedProcess)>,
     model: DesktopState,
     core: VerifiedCore,
     workspace: Workspace,
     origin: Origin,
-    port: u16,
-    valid: PathBuf,
+    profiles: [FixedProfile; 2],
     invalid: PathBuf,
 }
 
@@ -350,29 +368,80 @@ impl FixtureSession {
         let core = VerifiedCore::open(isolation)?;
         let workspace = Workspace::create()?;
         let origin = Origin::new()?;
-        let mut port = reserve_port()?;
-        while port == origin.port { port = reserve_port()?; }
-        let valid = workspace.0.join("fixture.yaml");
+        let mut a = reserve_port()?;
+        while a == origin.port { a = reserve_port()?; }
+        let mut b = reserve_port()?;
+        while b == origin.port || b == a { b = reserve_port()?; }
+        let config_a = workspace.0.join("fixture-a.yaml");
+        let config_b = workspace.0.join("fixture-b.yaml");
         let invalid = workspace.0.join("invalid.yaml");
-        fs::write(&valid, fixture_config(port)).map_err(fail)?;
+        fs::write(&config_a, fixture_config(a)).map_err(fail)?;
+        fs::write(&config_b, fixture_config(b)).map_err(fail)?;
         fs::write(&invalid, "synthetic-invalid: [unterminated\n").map_err(fail)?;
         let mut model = DesktopState::new();
-        model.request(Request::Select(Some(ProfileId(1))));
-        Ok(Self { child: None, model, core, workspace, origin, port, valid, invalid })
+        model.request(Request::Select(Some(LocalTestProfile::A.id())));
+        let profiles = [FixedProfile { port: a, configuration: config_a },
+                        FixedProfile { port: b, configuration: config_b }];
+        Ok(Self { child: None, model, core, workspace, origin, profiles, invalid })
     }
     pub fn presentation(&self) -> Presentation { self.model.presentation() }
+
+    fn selected_profile(&self) -> FixtureResult<LocalTestProfile> {
+        LocalTestProfile::from_id(self.model.presentation().selected.ok_or("no selected fixed profile")?)
+    }
+    fn active_port(&self) -> FixtureResult<u16> {
+        let active = LocalTestProfile::from_id(self.model.presentation().active.ok_or("no active fixed profile")?)?;
+        Ok(self.profiles[active.index()].port)
+    }
+
+    /// Validate the fixed candidate first, then retire the old owned attempt
+    /// through the existing model. Selection and actual new startup are separate.
+    pub fn select_profile(&mut self, profile: LocalTestProfile) -> FixtureResult<()> {
+        self.poll_exit()?;
+        if self.selected_profile()? == profile {
+            let view=self.model.presentation();
+            if view.active.is_some_and(|active| active != profile.id()) || view.phase == Phase::Stopping {
+                return Err("selected fixture is still waiting for the previous child to stop");
+            }
+            return Ok(());
+        }
+        if self.model.presentation().phase == Phase::Stopping {
+            return Err("previous owned fixture must stop before another selection");
+        }
+        let fixed = &self.profiles[profile.index()];
+        if !self.core.validate(&self.workspace.0, &fixed.configuration)? {
+            return Err("fixed candidate configuration failed validation");
+        }
+        let effect = self.model.request(Request::Select(Some(profile.id())));
+        match effect {
+            Effect::Stop(attempt) if self.child.as_ref().map(|(owned, _)| *owned) == Some(attempt) => {
+                self.stop()?;
+            }
+            Effect::None if self.child.is_none() => {}
+            _ => return Err("fixed selection did not match the actual owned attempt"),
+        }
+        let view = self.model.presentation();
+        if view.selected != Some(profile.id()) || view.active.is_some() || self.child.is_some()
+            || view.phase != Phase::Idle || !view.can_begin
+        {
+            return Err("fixed candidate selection did not settle without a running child");
+        }
+        Ok(())
+    }
 
     pub fn start(&mut self) -> FixtureResult<()> {
         self.poll_exit()?;
         if self.child.is_some() { return Err("owned fixture already active"); }
-        let (attempt, child) = launch(&mut self.model, &self.core, &self.workspace.0, &self.valid, self.port)?;
+        let fixed = &self.profiles[self.selected_profile()?.index()];
+        let (attempt, child) = launch(&mut self.model, &self.core, &self.workspace.0, &fixed.configuration, fixed.port)?;
         self.child = Some((attempt, child));
         Ok(())
     }
     pub fn verify(&mut self) -> FixtureResult<()> {
         self.poll_exit()?;
         if self.child.is_none() { return Err("no owned fixture session"); }
-        check(&mut self.model, self.port, &self.origin)
+        let port=self.active_port()?;
+        check(&mut self.model, port, &self.origin)
     }
     /// Only this fixed synthetic origin is altered, for one actual response.
     /// A failed probe must not be mistaken for either verification or child exit.
@@ -382,9 +451,10 @@ impl FixtureSession {
         if self.model.presentation().phase != Phase::Verified {
             return Err("fixture rejection requires a previously verified session");
         }
+        let port=self.active_port()?;
         let rejected_before = self.origin.rejected_responses();
         self.origin.reject_next.store(true, Ordering::Release);
-        let result = check(&mut self.model, self.port, &self.origin);
+        let result = check(&mut self.model, port, &self.origin);
         // A failed request may never reach the origin. Never leave a latent
         // negative response for a subsequent ordinary user recheck.
         self.origin.reject_next.store(false, Ordering::Release);
@@ -417,14 +487,17 @@ impl FixtureSession {
             None => false,
         };
         if !exited { return Ok(false); }
+        // Active identity, not the selected candidate, owns the old listener.
+        let port=self.active_port()?;
         if let Some((attempt, _)) = self.child.take() {
             self.model.observe(Event::RuntimeEnded(attempt));
         }
-        if !listener_closed(self.port) { return Err("exited fixture listener remained active"); }
+        if !listener_closed(port) { return Err("exited fixture listener remained active"); }
         Ok(true)
     }
     pub fn stop(&mut self) -> FixtureResult<bool> {
         self.poll_exit()?;
+        let port=self.active_port()?;
         let Some((attempt, child)) = self.child.as_mut() else {
             return Err("no owned fixture to stop");
         };
@@ -434,7 +507,7 @@ impl FixtureSession {
             return Err("wrong child stop identity");
         }
         let graceful = child.stop()?;
-        if !listener_closed(self.port) { return Err("stopped fixture listener remained active"); }
+        if !listener_closed(port) { return Err("stopped fixture listener remained active"); }
         if let Some((attempt, _)) = self.child.take() {
             self.model.observe(Event::RuntimeEnded(attempt));
         }
@@ -479,6 +552,22 @@ pub fn run_isolated_acceptance() -> FixtureResult<()> {
     println!("WEAVE_RUST_CORE_RESPONSE_RECOVERY_OK actual-http503 same-owned-child recheck-verified");
     session.reject_invalid_candidate()?;
     println!("WEAVE_RUST_CORE_SESSION_OK ready-unverified actual-loopback verified invalid-candidate-preserved");
+    let first_port=session.active_port()?;
+    session.select_profile(LocalTestProfile::B)?;
+    if session.presentation().selected != Some(LocalTestProfile::B.id())
+        || session.presentation().active.is_some() || !listener_closed(first_port)
+    {
+        return Err("switch failed to retire original owned listener before selecting B");
+    }
+    session.start()?;
+    if session.presentation().active != Some(LocalTestProfile::B.id())
+        || session.active_port()? == first_port
+        || session.child.as_ref().map(|(attempt, _)| *attempt) == Some(first)
+    {
+        return Err("selected B did not receive a distinct actual child and listener");
+    }
+    session.verify()?;
+    println!("WEAVE_RUST_CORE_PROFILE_SWITCH_OK fixed-candidate-validated old-listener-closed new-profile-child-verified");
     let graceful = session.stop()?;
     if session.presentation().phase != Phase::Idle {
         return Err("stopped model remained active");

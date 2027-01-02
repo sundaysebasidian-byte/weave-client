@@ -72,6 +72,43 @@ done
 test "$ready" = 1
 test "$(grep -c '^WEAVE_CORE_UI_EVENT Started ' "$work/ui.log")" = "$old_started"
 echo "WEAVE_CORE_UI_RESPONSE_RECOVERY_NATIVE_GREEN real-x11-keyboard actual-http503 normal-recheck no-restart"
+# Actual selected-profile transition after the initial A session. The worker
+# validates B before retirement; the UI has no active child after selection.
+old_selected="$(grep -c '^WEAVE_CORE_UI_EVENT Selected ' "$work/ui.log" || true)"
+xdotool key --clearmodifiers alt+k
+ready=0
+for _ in $(seq 1 150); do
+  new_selected="$(grep -c '^WEAVE_CORE_UI_EVENT Selected ' "$work/ui.log" || true)"
+  if [[ "$new_selected" -gt "$old_selected" ]]; then ready=1; break; fi
+  sleep 0.1
+done
+test "$ready" = 1
+grep -Fq 'WEAVE_CORE_UI_PROFILE_SELECTED Some(ProfileId(2)) validated idle no-active-child' "$work/ui.log"
+test "$(grep -c '^WEAVE_CORE_UI_EVENT Started ' "$work/ui.log")" = "$old_started"
+xdotool key --clearmodifiers alt+b
+ready=0
+for _ in $(seq 1 150); do
+  new_started="$(grep -c '^WEAVE_CORE_UI_EVENT Started ' "$work/ui.log")"
+  if [[ "$new_started" -gt "$old_started" ]]; then ready=1; break; fi
+  sleep 0.1
+done
+test "$ready" = 1
+xdotool key --clearmodifiers alt+v
+ready=0
+for _ in $(seq 1 150); do
+  if grep -Fq 'WEAVE_CORE_UI_PROFILE_VERIFIED Some(ProfileId(2)) actual-selected-owned-child' "$work/ui.log"; then ready=1; break; fi
+  sleep 0.1
+done
+test "$ready" = 1
+sleep 0.2
+import -window "$window" "$work/profile-b.png"
+test "$(identify -format '%wx%h' "$work/profile-b.png")" = 1120x760
+convert "$work/profile-b.png" -strip -quality 78 "$work/profile-b.jpg"
+sha256sum "$work/profile-b.jpg"
+echo WEAVE_CORE_UI_PROFILE_B_SCREEN_BEGIN
+base64 -w 120 "$work/profile-b.jpg"
+echo WEAVE_CORE_UI_PROFILE_B_SCREEN_END
+echo "WEAVE_CORE_UI_PROFILE_SWITCH_NATIVE_GREEN actual-x11 fixed-B-selected-old-retired-explicit-start-verified"
 xdotool key --clearmodifiers alt+s
 ready=0
 for _ in $(seq 1 120); do

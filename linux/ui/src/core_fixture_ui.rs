@@ -3,17 +3,17 @@
 use gtk::{glib, prelude::*};
 use futures_util::StreamExt;
 use std::{cell::RefCell, rc::Rc, sync::mpsc, thread, time::{Duration, Instant}};
-use weave_linux_core_runtime_check::{FixtureSession, FixtureResult};
-use weave_linux_foundation::{Phase, Presentation};
+use weave_linux_core_runtime_check::{FixtureSession, FixtureResult, LocalTestProfile};
+use weave_linux_foundation::{Phase, Presentation, ProfileId};
 mod command_lane;
 use command_lane::{Lane, Source};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Action { Start, Verify, RejectResponse, Reject, Crash, Stop, Shutdown }
+enum Action { SelectProfile(LocalTestProfile), Start, Verify, RejectResponse, Reject, Crash, Stop, Shutdown }
 #[derive(Clone, Copy, Debug)]
 struct Command { ticket: u64, action: Action }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind { Initial, Started, Verified, Unconfirmed, Rejected, Failed, Stopped, Error, Closed }
+enum Kind { Initial, Selected, Started, Verified, Unconfirmed, Rejected, Failed, Stopped, Error, Closed }
 
 struct Notice {
     source: Source,
@@ -59,6 +59,7 @@ fn worker(commands: mpsc::Receiver<Command>, notices: futures_channel::mpsc::Unb
             match commands.recv() { Ok(action) => action, Err(_) => break }
         };
         let result: FixtureResult<(Kind, &'static str, Option<bool>)> = match request.action {
+            Action::SelectProfile(profile) => session.select_profile(profile).map(|_| (Kind::Selected, "固定项目已选择、配置已校验；请明确启动新项目，尚未检测连接。", None)),
             Action::Start => session.start().map(|_| (Kind::Started, "真实核心就绪；仍须独立核验本机响应。", None)),
             Action::Verify => session.verify().map(|_| (Kind::Verified, "实际本机合成响应匹配。未检测真实外部网络。", None)),
             Action::RejectResponse => session.reject_response_acceptance().map(|_| (Kind::Unconfirmed, "实际本机响应未验证；拥有的核心仍运行，可重新核验，无需重启。", None)),
@@ -97,6 +98,9 @@ fn worker(commands: mpsc::Receiver<Command>, notices: futures_channel::mpsc::Unb
 struct Controls {
     title: gtk::Label,
     summary: gtk::Label,
+    profile_state: gtk::Label,
+    select_a: gtk::Button,
+    select_b: gtk::Button,
     start: gtk::Button,
     verify: gtk::Button,
     reject_response: gtk::Button,
@@ -118,9 +122,19 @@ pub struct Harness {
     commands: mpsc::Sender<Command>,
 }
 
+fn profile_name(profile: Option<ProfileId>) -> &'static str {
+    match profile {
+        Some(id) if id==LocalTestProfile::A.id() => "本机测试 A",
+        Some(id) if id==LocalTestProfile::B.id() => "本机测试 B",
+        Some(_) => "未知固定项目",
+        None => "未运行",
+    }
+}
+
 fn display(state: &Rc<RefCell<State>>, controls: &Controls) {
     let state = state.borrow();
     let (mut start, mut verify, mut stop, mut active) = (false, false, false, false);
+    let (mut select_a,mut select_b)=(false,false);
     if let Some(view) = state.view {
         let title = match view.phase {
             Phase::Idle => "隔离核心未运行",
@@ -135,10 +149,15 @@ fn display(state: &Rc<RefCell<State>>, controls: &Controls) {
         verify = view.can_check;
         stop = view.can_stop;
         active = view.phase == Phase::Verified;
+        controls.profile_state.set_text(&format!("已选择：{}　｜　运行中：{}",profile_name(view.selected),profile_name(view.active)));
+        select_a=view.selected!=Some(LocalTestProfile::A.id()) && view.phase!=Phase::Stopping;
+        select_b=view.selected!=Some(LocalTestProfile::B.id()) && view.phase!=Phase::Stopping;
     } else if !state.lane.busy() {
         controls.title.set_text("隔离环境未就绪");
     }
     let enabled = state.lane.can_submit();
+    controls.select_a.set_sensitive(enabled && select_a);
+    controls.select_b.set_sensitive(enabled && select_b);
     controls.start.set_sensitive(enabled && start);
     controls.verify.set_sensitive(enabled && verify);
     controls.stop.set_sensitive(enabled && stop);
@@ -155,6 +174,7 @@ fn submit(state: &Rc<RefCell<State>>, controls: &Controls, commands: &mpsc::Send
         ticket
     };
     controls.title.set_text(match action {
+        Action::SelectProfile(_) => "正在校验新项目，确认旧核心停止…",
         Action::Start => "正在启动拥有的本地核心…",
         Action::Verify => "正在核验真实本机响应…",
         Action::RejectResponse => "正在验证本机响应被拒绝…",
@@ -181,6 +201,14 @@ pub fn build() -> (gtk::Box, Harness) {
     card.append(&title);
     let summary = super::label("验证固定官方组件和本机合成环境", "muted");
     card.append(&summary);
+    let profile_state=super::label("正在校验固定本机项目…","muted");
+    card.append(&profile_state);
+    let profiles=gtk::Box::new(gtk::Orientation::Horizontal,8);
+    profiles.set_homogeneous(true);
+    let select_a=gtk::Button::with_label("选择本机测试 A");
+    let select_b=gtk::Button::with_label("选择本机测试 B");
+    profiles.append(&select_a); profiles.append(&select_b);
+    card.append(&profiles);
     let primary = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     primary.set_homogeneous(true);
     let start = gtk::Button::with_label("启动本地核心");
@@ -206,14 +234,16 @@ pub fn build() -> (gtk::Box, Harness) {
     recovery.append(&negative);
     page.append(&recovery);
 
-    let controls = Controls { title, summary, start, verify, reject_response, invalid, crash, stop };
+    let controls = Controls { title, summary, profile_state, select_a, select_b, start, verify, reject_response, invalid, crash, stop };
     let state = Rc::new(RefCell::new(State { view: None, lane: Lane::new(), last: None,
         window: glib::WeakRef::new() }));
     let (commands, requests) = mpsc::channel();
     let (notices_tx, mut notices_rx) = futures_channel::mpsc::unbounded();
     thread::spawn(move || worker(requests, notices_tx));
 
-    for (button, action) in [(&controls.start, Action::Start), (&controls.verify, Action::Verify),
+    for (button, action) in [(&controls.select_a,Action::SelectProfile(LocalTestProfile::A)),
+        (&controls.select_b,Action::SelectProfile(LocalTestProfile::B)),
+        (&controls.start, Action::Start), (&controls.verify, Action::Verify),
         (&controls.reject_response, Action::RejectResponse), (&controls.invalid, Action::Reject),
         (&controls.crash, Action::Crash), (&controls.stop, Action::Stop)] {
         let state = state.clone();
@@ -245,6 +275,16 @@ pub fn build() -> (gtk::Box, Harness) {
                     eprintln!("WEAVE_CORE_UI_CLOSED graceful={}", notice.graceful == Some(true));
                 }
                 display(&state, &controls);
+                if notice.kind == Kind::Selected {
+                    let view=state.borrow().view.expect("selected fixed fixture view");
+                    assert!(view.active.is_none() && view.phase==Phase::Idle && controls.start.is_sensitive() && !controls.verify.is_sensitive());
+                    eprintln!("WEAVE_CORE_UI_PROFILE_SELECTED {:?} validated idle no-active-child",view.selected);
+                }
+                if notice.kind == Kind::Verified {
+                    let view=state.borrow().view.expect("verified fixed fixture view");
+                    assert!(view.phase==Phase::Verified && view.active.is_some() && view.active==view.selected);
+                    eprintln!("WEAVE_CORE_UI_PROFILE_VERIFIED {:?} actual-selected-owned-child",view.active);
+                }
                 if notice.kind == Kind::Unconfirmed {
                     assert!(controls.verify.is_sensitive() && controls.stop.is_sensitive() && !controls.start.is_sensitive());
                     eprintln!("WEAVE_CORE_UI_RESPONSE_UNCONFIRMED actual-http503 same-owned-child recheck-enabled restart-disabled");
@@ -277,7 +317,9 @@ pub fn build() -> (gtk::Box, Harness) {
 impl Harness {
     pub fn attach(&self, window: &gtk::ApplicationWindow, app: &gtk::Application) {
         self.state.borrow().window.set(Some(window));
-        for (name, shortcut, button) in [("fixture-start", "<Alt>b", self.controls.start.clone()),
+        for (name, shortcut, button) in [("fixture-select-a", "<Alt>j", self.controls.select_a.clone()),
+                                        ("fixture-select-b", "<Alt>k", self.controls.select_b.clone()),
+                                        ("fixture-start", "<Alt>b", self.controls.start.clone()),
                                         ("fixture-response-failure", "<Alt>f", self.controls.reject_response.clone()),
                                         ("fixture-verify", "<Alt>v", self.controls.verify.clone()),
                                         ("fixture-stop", "<Alt>s", self.controls.stop.clone())] {
