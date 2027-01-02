@@ -81,9 +81,20 @@ private func readTLS(_ handle: UnsafeMutableRawPointer?, _ bytes: UnsafeMutableP
         result.finish(data ?? Data())
     }
     // Never capture the borrowed Rust buffer in a callback that might outlive the deadline.
-    guard let data = result.wait(until: .now() + .milliseconds(Int(timeout))), !data.isEmpty else { return -1 }
+    guard let data = result.wait(until: .now() + .milliseconds(Int(timeout))) else { return -1 }
+    if data.isEmpty { return 0 }
     data.copyBytes(to: bytes!, count: data.count)
     return Int32(data.count)
+}
+
+private func writeTLS(_ handle: UnsafeMutableRawPointer?, _ bytes: UnsafePointer<UInt8>?,
+                      _ length: UInt32, _ timeout: UInt32) -> Int32 {
+    let connection = Unmanaged<NWConnection>.fromOpaque(handle!).takeUnretainedValue()
+    let sent = Signal<Bool>()
+    connection.send(content: Data(bytes: bytes!, count: Int(length)), completion: .contentProcessed { error in
+        sent.finish(error == nil)
+    })
+    return sent.wait(until: .now() + .milliseconds(Int(timeout))) == true ? 0 : -1
 }
 
 private func closeTLS(_ handle: UnsafeMutableRawPointer?) {
@@ -91,12 +102,12 @@ private func closeTLS(_ handle: UnsafeMutableRawPointer?) {
 }
 
 func dnsTLSCallbacks() -> weave_tls_callbacks {
-    weave_tls_callbacks(open_tls: openTLS, read_tls: readTLS, close_tls: closeTLS)
+    weave_tls_callbacks(open_tls: openTLS, read_tls: readTLS, close_tls: closeTLS, write_tls: writeTLS)
 }
 
 func probeTLS(_ port: UInt16, ca: String) throws {
     let certificate = try Data(contentsOf: URL(fileURLWithPath: ca))
     fixtureRoot = SecCertificateCreateWithData(nil, certificate as CFData)!
     var table = dnsTLSCallbacks()
-    precondition(weave_lab_probe_tls(port, &table) == 0)
+    precondition(weave_lab_probe_tls_v2(port, &table) == 0)
 }

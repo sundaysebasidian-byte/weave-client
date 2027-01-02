@@ -4,7 +4,7 @@
 #[allow(unsafe_code)]
 mod darwin;
 mod dns;
-pub use dns::{DnsStats, DnsTls, Resolver};
+pub use dns::{DnsStats, DnsTls, Resolver, TlsStream};
 mod policy;
 pub use policy::{InvalidLine, Network, Policy};
 #[allow(unsafe_code)]
@@ -106,9 +106,13 @@ pub struct Stats {
 
 impl Core {
     pub fn bind(port: u16, policy: Policy, limit: usize) -> io::Result<Self> {
-        // The Windows 128-tunnel sweep favors two ports. Keep four for the
+        // Windows and macOS 128-tunnel sweeps favor two workers. Keep four for the
         // larger capacity profile tested with 512 simultaneous tunnels.
-        let workers = if cfg!(windows) && limit <= 128 { 2 } else { 4 };
+        let workers = if cfg!(any(windows, target_os = "macos")) && limit <= 128 {
+            2
+        } else {
+            4
+        };
         Self::bind_with_relays(port, policy, limit, workers.min(limit))
     }
 

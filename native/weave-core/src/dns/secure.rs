@@ -3,12 +3,12 @@ use super::packet::{self, Reply};
 use super::remaining;
 use std::io::{self, BufRead, BufReader, ErrorKind, Read};
 use std::net::SocketAddr;
-use std::sync::Arc;
-use std::time::Instant;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 /// Connect to the numeric endpoint, verify the chain and the supplied DNS name,
 /// then write the request. The reader must enforce the same absolute deadline.
-/// One connection per exchange. Do not redirect, resolve the name or retry in plaintext.
+/// Do not redirect, resolve the name or retry in plaintext.
 pub trait DnsTls: Send + Sync {
     fn request(
         &self,
@@ -16,13 +16,33 @@ pub trait DnsTls: Send + Sync {
         server_name: &str,
         request: &[u8],
         deadline: Instant,
-    ) -> io::Result<Box<dyn Read + '_>>;
+    ) -> io::Result<Box<dyn TlsStream>>;
+}
+
+/// The stream has a single owner. Each new request resets the absolute deadline.
+pub trait TlsStream: Read + Send {
+    fn send_next(&mut self, request: &[u8], deadline: Instant) -> io::Result<()>;
+}
+
+const MAX_IDLE: usize = 4;
+const IDLE: Duration = Duration::from_secs(15);
+struct Session {
+    reader: BufReader<Box<dyn TlsStream>>,
+    since: Instant,
+}
+#[derive(Default)]
+struct Pool {
+    idle: Vec<Session>,
+    opened: u64,
+    reused: u64,
+    reconnected: u64,
 }
 
 pub(super) struct Secure {
     name: String,
     pub path: Option<String>,
     tls: Arc<dyn DnsTls>,
+    pool: Mutex<Pool>,
 }
 
 impl Secure {
@@ -46,7 +66,65 @@ impl Secure {
         if name.contains('_') {
             return None;
         }
-        Some(Self { name, path, tls })
+        Some(Self {
+            name,
+            path,
+            tls,
+            pool: Mutex::default(),
+        })
+    }
+
+    pub fn stats(&self, stats: &mut super::DnsStats) {
+        let p = self.pool.lock().unwrap();
+        stats.tls_opened = p.opened;
+        stats.tls_reused = p.reused;
+        stats.tls_reconnected = p.reconnected;
+        stats.tls_idle = p.idle.len();
+    }
+
+    fn take(&self) -> Option<Session> {
+        loop {
+            let session = self.pool.lock().unwrap().idle.pop()?;
+            if session.since.elapsed() < IDLE {
+                return Some(session);
+            }
+        }
+    }
+
+    fn start(&self, server: SocketAddr, request: &[u8], deadline: Instant) -> io::Result<Session> {
+        remaining(deadline)?;
+        if let Some(mut item) = self.take() {
+            let ready = item
+                .reader
+                .get_mut()
+                .send_next(request, deadline)
+                .and_then(|_| item.reader.fill_buf().map(|data| !data.is_empty()));
+            match ready {
+                Ok(true) => {
+                    self.pool.lock().unwrap().reused += 1;
+                    return Ok(item);
+                }
+                // Idle peers may close before the next query. Only retry before
+                // receiving any response byte, once, on the original deadline.
+                Ok(false) => (),
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        ErrorKind::BrokenPipe
+                            | ErrorKind::ConnectionReset
+                            | ErrorKind::UnexpectedEof
+                    ) => {}
+                Err(e) => return Err(e),
+            }
+            self.pool.lock().unwrap().reconnected += 1;
+        }
+        remaining(deadline)?;
+        let stream = self.tls.request(server, &self.name, request, deadline)?;
+        self.pool.lock().unwrap().opened += 1;
+        Ok(Session {
+            reader: BufReader::with_capacity(2048, stream),
+            since: Instant::now(),
+        })
     }
 
     pub fn exchange(
@@ -64,21 +142,23 @@ impl Secure {
             } else {
                 format!("{}:{}", self.name, server.port())
             };
-            format!("POST {path} HTTP/1.1\r\nHost: {host}\r\nAccept: application/dns-message\r\nContent-Type: application/dns-message\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",q.len()).into_bytes()
+            format!("POST {path} HTTP/1.1\r\nHost: {host}\r\nAccept: application/dns-message\r\nContent-Type: application/dns-message\r\nContent-Length: {}\r\n\r\n",q.len()).into_bytes()
         } else {
             (q.len() as u16).to_be_bytes().to_vec()
         };
         request.extend(q);
         remaining(deadline)?;
-        let mut stream = self.tls.request(server, &self.name, &request, deadline)?;
-        let (body, age) = if self.path.is_some() {
-            response(BufReader::new(stream))?
+        let mut session = self.start(server, &request, deadline)?;
+        let mut stream = &mut session.reader;
+        let (body, age, keep) = if self.path.is_some() {
+            response(&mut stream)?
         } else {
             let mut size = [0; 2];
             stream.read_exact(&mut size)?;
             (
                 read_body(&mut stream, u16::from_be_bytes(size) as usize)?,
                 0,
+                true,
             )
         };
         remaining(deadline)?;
@@ -88,6 +168,16 @@ impl Secure {
                 *ttl = ttl.saturating_sub(age)
             }
             Reply::Truncated => return Err(invalid()),
+        }
+        if !stream.buffer().is_empty() {
+            return Err(invalid());
+        }
+        if keep {
+            session.since = Instant::now();
+            let mut pool = self.pool.lock().unwrap();
+            if pool.idle.len() < MAX_IDLE {
+                pool.idle.push(session);
+            }
         }
         Ok(reply)
     }
@@ -116,13 +206,14 @@ fn line(reader: &mut impl BufRead, budget: &mut usize) -> io::Result<String> {
     Ok(line)
 }
 
-fn response(mut reader: impl BufRead) -> io::Result<(Vec<u8>, u32)> {
+fn response(mut reader: impl BufRead) -> io::Result<(Vec<u8>, u32, bool)> {
     let mut budget = 16384;
     let status = line(&mut reader, &mut budget)?;
     if !status.starts_with("HTTP/1.1 200 ") {
         return Err(invalid());
     }
     let mut length = None;
+    let mut keep = true;
     let mut chunked = false;
     let mut dns = false;
     let mut age = None;
@@ -148,6 +239,11 @@ fn response(mut reader: impl BufRead) -> io::Result<(Vec<u8>, u32)> {
                 chunked = true
             }
             "age" if age.is_none() => age = Some(value.parse::<u32>().map_err(|_| invalid())?),
+            "connection" => {
+                keep &= !value
+                    .split(',')
+                    .any(|k| k.trim().eq_ignore_ascii_case("close"))
+            }
             "cache-control" => {
                 for directive in value.split(',') {
                     let directive = directive.trim().to_ascii_lowercase();
@@ -164,7 +260,7 @@ fn response(mut reader: impl BufRead) -> io::Result<(Vec<u8>, u32)> {
     }
     let age = if no_cache { u32::MAX } else { age.unwrap_or(0) };
     if let Some(n) = length {
-        return Ok((read_body(&mut reader, n)?, age));
+        return Ok((read_body(&mut reader, n)?, age, keep));
     }
     let mut body = Vec::new();
     loop {
@@ -177,7 +273,7 @@ fn response(mut reader: impl BufRead) -> io::Result<(Vec<u8>, u32)> {
             if body.len() < 12 || !line(&mut reader, &mut budget)?.is_empty() {
                 return Err(invalid());
             }
-            return Ok((body, age));
+            return Ok((body, age, keep));
         }
         let start = body.len();
         if start + n > 65535 {

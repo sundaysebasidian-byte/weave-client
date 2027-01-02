@@ -53,8 +53,14 @@ guest=/data/local/tmp
 adb push target/java/classes.dex "$out/libweave_lab.so" "$out/libprobe.so" "$guest/"
 adb shell chmod 444 "$guest/classes.dex"
 adb shell "CLASSPATH=$guest/classes.dex app_process /system/bin WeaveProbe $guest/libweave_lab.so $guest/libprobe.so"
-python3 validation/encrypted.py android
 cargo build --offline --locked --release --example compare --target x86_64-linux-android
+if [[ "${1:-}" == --endurance ]]; then
+    adb push "$out/../weave-core" "$out/compare" "$guest/"
+    adb shell chmod 700 "$guest/weave-core" "$guest/compare"
+    bash validation/endurance.sh android
+    exit 0
+fi
+python3 validation/encrypted.py android
 cargo build --offline --locked --release --bin weave-core --target x86_64-linux-android \
     --manifest-path ../../.weave-previous/native/weave-core/Cargo.toml
 python3 validation/compare.py android

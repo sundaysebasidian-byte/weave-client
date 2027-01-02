@@ -8,7 +8,7 @@ JNIEXPORT jint JNICALL Java_WeaveProbe_apply(JNIEnv *env, jclass cls, jbyteArray
     jsize n = (*env)->GetArrayLength(env, input);
     jbyte *bytes = (*env)->GetByteArrayElements(env, input, NULL);
     if (!bytes) return -1;
-    int32_t result = weave_lab_apply_tls((const uint8_t *)bytes, (size_t)n, &tls);
+    int32_t result = weave_lab_apply_tls_v2((const uint8_t *)bytes, (size_t)n, &tls);
     (*env)->ReleaseByteArrayElements(env, input, bytes, JNI_ABORT);
     return result;
 }
@@ -19,7 +19,7 @@ JNIEXPORT jint JNICALL Java_WeaveProbe_stop(JNIEnv *env, jclass cls) {
 
 static JavaVM *vm;
 static jclass provider;
-static jmethodID start_tls, read_tls, close_tls;
+static jmethodID start_tls, read_tls, close_tls, write_tls;
 
 JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *machine, void *reserved) {
     vm = machine;
@@ -34,62 +34,98 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *machine, void *reserved) {
     if (!start_tls) return JNI_ERR;
     read_tls = (*env)->GetStaticMethodID(env, provider, "read", "(Ljavax/net/ssl/SSLSocket;[BI)I");
     if (!read_tls) return JNI_ERR;
+    write_tls = (*env)->GetStaticMethodID(env, provider, "write", "(Ljavax/net/ssl/SSLSocket;[B)V");
+    if (!write_tls) return JNI_ERR;
     close_tls = (*env)->GetStaticMethodID(env, provider, "close", "(Ljavax/net/ssl/SSLSocket;)V");
     return close_tls ? JNI_VERSION_1_6 : JNI_ERR;
 }
 
-// Core calls the three callbacks on the same Rust-created thread. Local references
-// remain valid from attachment through close, without a global socket registry.
+// A pooled connection can return to a different Rust worker, or be dropped
+// by the Java caller on reload. Never detach a JVM-owned thread.
+static JNIEnv *enter(int *attached) {
+    JNIEnv *env;
+    *attached = 0;
+    jint status = (*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6);
+    if (status == JNI_OK) return env;
+    if (status != JNI_EDETACHED || (*vm)->AttachCurrentThread(vm, &env, NULL) != JNI_OK) return NULL;
+    *attached = 1;
+    return env;
+}
+
+static void leave(JNIEnv *env, int attached) {
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    if (attached) (*vm)->DetachCurrentThread(vm);
+}
+
 static void *open_stream(const char *ip, uint16_t port, const char *host,
                          const uint8_t *data, uint32_t length, uint32_t timeout) {
-    JNIEnv *env;
-    if ((*vm)->AttachCurrentThread(vm, &env, NULL) != JNI_OK) return NULL;
+    int attached;
+    JNIEnv *env = enter(&attached);
+    if (!env) return NULL;
+    jobject result = NULL;
+    if ((*env)->PushLocalFrame(env, 4) < 0) goto done;
     jstring address = (*env)->NewStringUTF(env, ip);
-    if (!address) goto fail;
+    if (!address) goto pop;
     jstring name = (*env)->NewStringUTF(env, host);
-    if (!name) goto fail;
+    if (!name) goto pop;
     jbyteArray bytes = (*env)->NewByteArray(env, (jsize)length);
-    if (!bytes) goto fail;
+    if (!bytes) goto pop;
     (*env)->SetByteArrayRegion(env, bytes, 0, (jsize)length, (const jbyte *)data);
-    if ((*env)->ExceptionCheck(env)) goto fail;
+    if ((*env)->ExceptionCheck(env)) goto pop;
     jobject stream = (*env)->CallStaticObjectMethod(env, provider, start_tls,
         address, (jint)port, name, bytes, (jint)timeout);
-    if (!(*env)->ExceptionCheck(env) && stream) return stream;
-fail:
-    (*env)->ExceptionClear(env);
-    (*vm)->DetachCurrentThread(vm);
-    return NULL;
+    if (!(*env)->ExceptionCheck(env) && stream) result = (*env)->NewGlobalRef(env, stream);
+pop:
+    (*env)->PopLocalFrame(env, NULL);
+done:
+    leave(env, attached);
+    return result;
 }
 
 static int32_t read_stream(void *stream, uint8_t *data, uint32_t length, uint32_t timeout) {
-    JNIEnv *env;
-    if ((*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK) return -1;
+    int attached;
+    JNIEnv *env = enter(&attached);
+    if (!env) return -1;
+    jint n = -1;
     jbyteArray bytes = (*env)->NewByteArray(env, (jsize)length);
-    if (!bytes) {
-        (*env)->ExceptionClear(env);
-        return -1;
+    if (bytes) {
+        n = (*env)->CallStaticIntMethod(env, provider, read_tls, (jobject)stream, bytes, (jint)timeout);
+        if (!(*env)->ExceptionCheck(env) && n > 0 && (uint32_t)n <= length)
+            (*env)->GetByteArrayRegion(env, bytes, 0, n, (jbyte *)data);
+        if ((*env)->ExceptionCheck(env)) n = -1;
+        (*env)->DeleteLocalRef(env, bytes);
     }
-    jint n = (*env)->CallStaticIntMethod(env, provider, read_tls, (jobject)stream, bytes, (jint)timeout);
-    if (!(*env)->ExceptionCheck(env) && n > 0 && (uint32_t)n <= length)
-        (*env)->GetByteArrayRegion(env, bytes, 0, n, (jbyte *)data);
-    if ((*env)->ExceptionCheck(env)) {
-        (*env)->ExceptionClear(env);
-        n = -1;
-    }
-    (*env)->DeleteLocalRef(env, bytes);
+    leave(env, attached);
     return n;
 }
 
-static void close_stream(void *stream) {
-    JNIEnv *env;
-    if ((*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK) return;
-    (*env)->CallStaticVoidMethod(env, provider, close_tls, (jobject)stream);
-    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
-    (*vm)->DetachCurrentThread(vm);
+static int32_t write_stream(void *stream, const uint8_t *data, uint32_t length, uint32_t timeout) {
+    int attached;
+    JNIEnv *env = enter(&attached);
+    if (!env) return -1;
+    jbyteArray bytes = (*env)->NewByteArray(env, (jsize)length);
+    if (bytes) {
+        (*env)->SetByteArrayRegion(env, bytes, 0, (jsize)length, (const jbyte *)data);
+        if (!(*env)->ExceptionCheck(env))
+            (*env)->CallStaticVoidMethod(env, provider, write_tls, (jobject)stream, bytes);
+        (*env)->DeleteLocalRef(env, bytes);
+    }
+    int status = bytes && !(*env)->ExceptionCheck(env) ? 0 : -1;
+    leave(env, attached);
+    return status;
 }
 
-static const weave_tls_callbacks tls = {open_stream, read_stream, close_stream};
+static void close_stream(void *stream) {
+    int attached;
+    JNIEnv *env = enter(&attached);
+    if (!env) return;
+    (*env)->CallStaticVoidMethod(env, provider, close_tls, (jobject)stream);
+    (*env)->DeleteGlobalRef(env, (jobject)stream);
+    leave(env, attached);
+}
+
+static const weave_tls_callbacks tls = {open_stream, read_stream, close_stream, write_stream};
 
 JNIEXPORT jint JNICALL Java_WeaveProbe_probeTls(JNIEnv *env, jclass cls, jint port) {
-    return weave_lab_probe_tls((uint16_t)port, &tls);
+    return weave_lab_probe_tls_v2((uint16_t)port, &tls);
 }

@@ -2,7 +2,7 @@ use std::io::{self, Cursor, ErrorKind, Read};
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Instant;
-use weave_core::{DnsTls, Policy};
+use weave_core::{DnsTls, Policy, TlsStream};
 
 struct Fixture(&'static str);
 
@@ -13,13 +13,40 @@ impl DnsTls for Fixture {
         host: &str,
         request: &[u8],
         deadline: Instant,
-    ) -> io::Result<Box<dyn Read + '_>> {
+    ) -> io::Result<Box<dyn TlsStream>> {
         assert_eq!(endpoint, "127.0.0.1:9443".parse().unwrap());
         assert_eq!(host, "resolver.test");
         assert!(deadline > Instant::now());
         if self.0 == "error" {
             return Err(ErrorKind::PermissionDenied.into());
         }
+        Ok(Box::new(Reply {
+            mode: self.0,
+            body: Cursor::new(self.response(request)),
+        }))
+    }
+}
+struct Reply {
+    mode: &'static str,
+    body: Cursor<Vec<u8>>,
+}
+impl Read for Reply {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.body.read(buf)
+    }
+}
+impl TlsStream for Reply {
+    fn send_next(&mut self, req: &[u8], _: Instant) -> io::Result<()> {
+        self.body = Cursor::new(match self.mode {
+            "stale-peer" => vec![],
+            "bad-on-reuse" => Fixture("mismatch").response(req),
+            mode => Fixture(mode).response(req),
+        });
+        Ok(())
+    }
+}
+impl Fixture {
+    fn response(&self, request: &[u8]) -> Vec<u8> {
         let dot = !request.starts_with(b"POST ");
         let q = if dot {
             assert_eq!(
@@ -30,7 +57,7 @@ impl DnsTls for Fixture {
         } else {
             let n = request.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
             assert_eq!(std::str::from_utf8(&request[..n]).unwrap(),
-                format!("POST /dns-query HTTP/1.1\r\nHost: resolver.test:9443\r\nAccept: application/dns-message\r\nContent-Type: application/dns-message\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",request.len()-n));
+                format!("POST /dns-query HTTP/1.1\r\nHost: resolver.test:9443\r\nAccept: application/dns-message\r\nContent-Type: application/dns-message\r\nContent-Length: {}\r\n\r\n",request.len()-n));
             assert_eq!(&request[n..n + 2], &[0, 0]);
             &request[n..]
         };
@@ -56,6 +83,7 @@ impl DnsTls for Fixture {
             (n as u16).to_be_bytes().to_vec()
         } else {
             let headers = match self.0 {
+                "close" => format!("Connection: keep-alive, Close\r\nContent-Length: {n}"),
                 "chunked" => "Transfer-Encoding: chunked".to_string(),
                 "stale" => format!("Age: 61\r\nContent-Length: {n}"),
                 "uncacheable" => format!("Cache-Control: no-store\r\nContent-Length: {n}"),
@@ -89,7 +117,7 @@ impl DnsTls for Fixture {
         if self.0 == "short" {
             response.pop();
         }
-        Ok(Box::new(Cursor::new(response)))
+        response
     }
 }
 
@@ -203,5 +231,32 @@ fn doh_age_and_no_store_prevent_stale_hits() {
         r.resolve("item.test").unwrap();
         r.resolve("item.test").unwrap();
         assert_eq!(r.stats().doh_queries, 4);
+    }
+}
+
+#[test]
+fn sequential_unrelated_queries_reuse_authenticated_streams() {
+    for kind in [DOT, DOH] {
+        let cfg = format!("DNS,127.0.0.1:9443,A,{kind}\nMATCH,DIRECT");
+        for (mode, expected) in [
+            ("", (1, 3, 0)),
+            ("stale-peer", (4, 0, 3)),
+            ("bad-on-reuse", (1, 1, 0)),
+            ("close", if kind == DOH { (4, 0, 0) } else { (1, 3, 0) }),
+        ] {
+            let p = Policy::compile_with_tls(&cfg, Some(Arc::new(Fixture(mode)))).unwrap();
+            let r = p.resolver().unwrap();
+            for i in 0..4 {
+                let result = r.resolve(&format!("host{i}.test"));
+                if mode == "bad-on-reuse" && i == 1 {
+                    assert_eq!(result.unwrap_err().kind(), ErrorKind::InvalidData);
+                    assert_eq!(r.stats().tls_idle, 0);
+                    break;
+                }
+                assert!(result.is_ok());
+            }
+            let s = r.stats();
+            assert_eq!((s.tls_opened, s.tls_reused, s.tls_reconnected), expected);
+        }
     }
 }

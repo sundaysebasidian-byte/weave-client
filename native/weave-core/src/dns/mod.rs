@@ -2,7 +2,7 @@
 mod packet;
 mod secure;
 use packet::{Reply, A, AAAA};
-pub use secure::DnsTls;
+pub use secure::{DnsTls, TlsStream};
 use std::collections::HashMap;
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream, UdpSocket};
@@ -23,6 +23,10 @@ pub struct DnsStats {
     pub dot_queries: u64,
     pub doh_queries: u64,
     pub evictions: u64,
+    pub tls_opened: u64,
+    pub tls_reused: u64,
+    pub tls_reconnected: u64,
+    pub tls_idle: usize,
     pub entries: usize,
     pub in_flight: usize,
 }
@@ -79,11 +83,16 @@ impl Resolver {
 
     pub fn stats(&self) -> DnsStats {
         let state = self.state.lock().unwrap();
-        DnsStats {
+        let mut stats = DnsStats {
             entries: state.records.len(),
             in_flight: state.flights.len(),
             ..state.stats
+        };
+        drop(state);
+        if let Some(secure) = &self.secure {
+            secure.stats(&mut stats);
         }
+        stats
     }
 
     pub fn resolve(&self, host: &str) -> io::Result<Arc<[IpAddr]>> {

@@ -542,7 +542,11 @@ fn main() {
     let dest = echo();
     let udp = udp_echo();
     interop(&args[1], &args[2], dir, dest, udp);
-    let alternative = if cfg!(windows) { "workers-4" } else { "eight" };
+    let alternative = if cfg!(any(windows, target_os = "macos")) {
+        "workers-4"
+    } else {
+        "eight"
+    };
     let engines = [
         ("weave", 1),
         ("mihomo", 2),

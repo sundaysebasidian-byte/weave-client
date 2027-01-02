@@ -1,0 +1,50 @@
+name: Weave Core endurance
+on:
+  push:
+    branches: [research/weave-core-rust]
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: native/weave-core
+    shell: bash
+env:
+  WEAVE_TLS_CYCLES: ${{ contains(github.event.head_commit.message, '[endurance]') && '17280' || '60' }}
+jobs:
+  windows:
+    if: &enabled contains(github.event.head_commit.message, '[endurance]') || contains(github.event.head_commit.message, '[trial]')
+    runs-on: windows-2025
+    timeout-minutes: 355
+    # Serialize per OS. Each segment has a fresh runner and fresh processes.
+    strategy: &series
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        segment: ${{ fromJSON(contains(github.event.head_commit.message, '[endurance]') && '[1,2,3,4,5]' || '[0]') }}
+    steps: &desktop
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: native/weave-core
+      - name: Mixed traffic and authenticated DNS
+        run: bash validation/endurance.sh "$RUNNER_OS"
+  macos:
+    if: *enabled
+    runs-on: macos-15
+    timeout-minutes: 355
+    strategy: *series
+    steps: *desktop
+  android:
+    if: *enabled
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    strategy: *series
+    steps:
+      - *checkout
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools
+          cmdline-tools-version: '15859902'
+      - name: Mixed traffic and authenticated DNS on Android
+        run: bash validation/android.sh --endurance

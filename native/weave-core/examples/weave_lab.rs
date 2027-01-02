@@ -10,15 +10,15 @@ static INSTANCE: Mutex<Option<Core>> = Mutex::new(None);
 /// The host must supply a readable immutable byte slice for the duration of the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weave_lab_apply(bytes: *const u8, length: usize) -> i32 {
-    unsafe { weave_lab_apply_tls(bytes, length, std::ptr::null()) }
+    unsafe { weave_lab_apply_tls_v2(bytes, length, std::ptr::null()) }
 }
 
 /// # Safety
 /// The input buffer and optional callback table must be valid during the call.
 /// Functions must remain loaded until stop and support simultaneous native workers.
-/// Each stream is opened, read and closed on the same thread.
+/// Stream handles must support serialized calls from different threads.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weave_lab_apply_tls(
+pub unsafe extern "C" fn weave_lab_apply_tls_v2(
     bytes: *const u8,
     length: usize,
     callbacks: *const tls::Callbacks,

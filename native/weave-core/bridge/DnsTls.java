@@ -60,7 +60,11 @@ public final class DnsTls {
 
     public static int read(SSLSocket tls, byte[] buffer, int timeout) throws IOException {
         tls.setSoTimeout(timeout);
-        return tls.getInputStream().read(buffer);
+        return Math.max(0, tls.getInputStream().read(buffer));
+    }
+
+    public static void write(SSLSocket tls, byte[] data) throws IOException {
+        tls.getOutputStream().write(data);
     }
 
     public static void close(SSLSocket tls) throws IOException {

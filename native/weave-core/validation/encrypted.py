@@ -16,7 +16,7 @@ import time
 
 
 CYCLES = int(os.environ.get("WEAVE_TLS_CYCLES", "0"))
-assert 0 <= CYCLES <= 3600 and CYCLES % 2 == 0
+assert 0 <= CYCLES <= 17280 and CYCLES % 2 == 0
 
 
 def contexts(directory):
@@ -64,7 +64,8 @@ def contexts(directory):
 class Handler(socketserver.BaseRequestHandler):
     def handle(self):
         raw = self.request
-        raw.settimeout(7)
+        raw.settimeout(20)
+        raw.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         stream = self.server.ctx.wrap_socket(raw, server_side=True, do_handshake_on_connect=False)
         with stream:
             try:
@@ -81,42 +82,51 @@ class Handler(socketserver.BaseRequestHandler):
                         pass
                     self.server.count(stream.requested)
                     return
-                first = src.read(2)
-                http = first == b"PO"
-                if http:
-                    assert src.readline() == b"ST /dns-query HTTP/1.1\r\n"
-                    headers = dict(line.decode().strip().split(": ", 1)
-                                   for line in iter(src.readline, b"\r\n"))
-                    assert headers["Host"] == f"{stream.requested}:{self.server.server_port}"
-                    assert headers["Accept"] == headers["Content-Type"] == "application/dns-message"
-                    n = int(headers["Content-Length"])
-                else:
-                    n, = struct.unpack(">H", first)
-                q = src.read(n)
-                assert len(q) == n and q[2:12] == b"\1\0\0\1" + bytes(6)
-                if http:
-                    assert q[:2] == bytes(2)
-                if stream.requested == "stall.test":
-                    self.server.count(stream.requested)
-                    time.sleep(4)
-                    return
-                assert stream.requested == "resolver.test"
-                kind = q[-3]
-                assert kind in (1, 28)
-                self.server.count(("DoH" if http else "DoT") + str(kind))
-                addr = socket.inet_aton("127.0.0.1") if kind == 1 else bytes(15) + b"\1"
-                data = (q[:2] + b"\x81\x80\0\1\0\1" + q[8:]
-                        + struct.pack(">HHHIH", 0xc00c, kind, 1, 120, len(addr)) + addr)
-                if not http:
-                    response = struct.pack(">H", len(data)) + data
-                else:
-                    response = b"HTTP/1.1 200 OK\r\nContent-Type: application/dns-message\r\nAge: 7\r\n"
-                    if kind == 1:
-                        response += b"Content-Length: %d\r\n\r\n" % len(data) + data
+                if stream.requested == "resolver.test":
+                    self.server.count("authenticated")
+                while True:
+                    try:
+                        first = src.read(2)
+                    except ConnectionResetError:
+                        return
+                    if not first:
+                        return
+                    http = first == b"PO"
+                    if http:
+                        assert src.readline() == b"ST /dns-query HTTP/1.1\r\n"
+                        headers = dict(line.decode().strip().split(": ", 1)
+                                       for line in iter(src.readline, b"\r\n"))
+                        assert headers["Host"] == f"{stream.requested}:{self.server.server_port}"
+                        assert "Connection" not in headers
+                        assert headers["Accept"] == headers["Content-Type"] == "application/dns-message"
+                        n = int(headers["Content-Length"])
                     else:
-                        response += b"Transfer-Encoding: chunked\r\n\r\n%x\r\n" % len(data) + data + b"\r\n0\r\n\r\n"
-                stream.sendall(response[:1])
-                stream.sendall(response[1:])
+                        n, = struct.unpack(">H", first)
+                    q = src.read(n)
+                    assert len(q) == n and q[2:12] == b"\1\0\0\1" + bytes(6)
+                    if http:
+                        assert q[:2] == bytes(2)
+                    if stream.requested == "stall.test":
+                        self.server.count(stream.requested)
+                        time.sleep(4)
+                        return
+                    assert stream.requested == "resolver.test"
+                    kind = q[-3]
+                    assert kind in (1, 28)
+                    self.server.count(("DoH" if http else "DoT") + str(kind))
+                    addr = socket.inet_aton("127.0.0.1") if kind == 1 else bytes(15) + b"\1"
+                    data = (q[:2] + b"\x81\x80\0\1\0\1" + q[8:]
+                            + struct.pack(">HHHIH", 0xc00c, kind, 1, 120, len(addr)) + addr)
+                    if not http:
+                        response = struct.pack(">H", len(data)) + data
+                    else:
+                        response = b"HTTP/1.1 200 OK\r\nContent-Type: application/dns-message\r\nAge: 7\r\n"
+                        if kind == 1:
+                            response += b"Content-Length: %d\r\n\r\n" % len(data) + data
+                        else:
+                            response += b"Transfer-Encoding: chunked\r\n\r\n%x\r\n" % len(data) + data + b"\r\n0\r\n\r\n"
+                    stream.sendall(response[:1])
+                    stream.sendall(response[1:])
 
 
 class Server(socketserver.ThreadingTCPServer):
@@ -171,10 +181,20 @@ def linux(port, ca):
     def close(handle):
         sessions.pop(handle).close()
 
-    table = (c.c_void_p * 3)(*(c.cast(f, c.c_void_p) for f in (start, read, close)))
+    @c.CFUNCTYPE(c.c_int32, c.c_void_p, c.c_void_p, c.c_uint32, c.c_uint32)
+    def write(handle, data, length, ms):
+        sock = sessions[handle]
+        sock.settimeout(ms / 1000)
+        try:
+            sock.sendall(c.string_at(data, length))
+            return 0
+        except OSError:
+            return -1
+
+    table = (c.c_void_p * 4)(*(c.cast(f, c.c_void_p) for f in (start, read, close, write)))
     lib = c.CDLL("target/release/examples/libweave_lab.so")
-    lib.weave_lab_probe_tls.argtypes = [c.c_uint16, c.c_void_p]
-    assert lib.weave_lab_probe_tls(port, table) == 0 and not sessions
+    lib.weave_lab_probe_tls_v2.argtypes = [c.c_uint16, c.c_void_p]
+    assert lib.weave_lab_probe_tls_v2(port, table) == 0 and not sessions
 
 
 def run(directory, server):
@@ -211,5 +231,8 @@ if __name__ == "__main__":
             server.shutdown()
             print("TLS_FIXTURE", dict(server.counts), flush=True)
         expected = 9 + CYCLES
+        handshakes = server.counts.pop("authenticated")
+        span = 30 if CYCLES % 60 == 0 else 1
+        assert 2 + CYCLES // span <= handshakes <= 4 + 2*CYCLES // span
         assert server.counts == {"DoH1": expected, "DoH28": expected, "DoT1": expected, "DoT28": expected,
                                  "wrong.test": 2, "untrusted.test": 2, "stall.test": 2}

@@ -16,19 +16,22 @@ public sealed class DnsTls
     private delegate int Receive(IntPtr handle, IntPtr bytes, int length, int timeout);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate void End(IntPtr handle);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int Send(IntPtr handle, IntPtr data, int length, int timeout);
 
     [StructLayout(LayoutKind.Sequential)]
     public struct Callbacks
     {
-        public IntPtr Open, Read, Close;
+        public IntPtr Open, Read, Close, Write;
     }
 
     [DllImport("weave_lab", CallingConvention = CallingConvention.Cdecl)]
-    private static extern int weave_lab_probe_tls(ushort port, ref Callbacks callbacks);
+    private static extern int weave_lab_probe_tls_v2(ushort port, ref Callbacks callbacks);
 
     private readonly Start start;
     private readonly Receive receive = Read;
     private readonly End end = Close;
+    private readonly Send send = Write;
     private readonly X509Certificate2 testRoot;
 
     public DnsTls() : this(null) {}
@@ -43,7 +46,8 @@ public sealed class DnsTls
         return new Callbacks {
             Open = Marshal.GetFunctionPointerForDelegate(start),
             Read = Marshal.GetFunctionPointerForDelegate(receive),
-            Close = Marshal.GetFunctionPointerForDelegate(end)
+            Close = Marshal.GetFunctionPointerForDelegate(end),
+            Write = Marshal.GetFunctionPointerForDelegate(send)
         };
     }
 
@@ -98,6 +102,20 @@ public sealed class DnsTls
         catch (Exception) { return -1; }
     }
 
+    private static int Write(IntPtr handle, IntPtr data, int length, int timeout)
+    {
+        var stream = (SslStream)GCHandle.FromIntPtr(handle).Target;
+        byte[] bytes = new byte[length];
+        Marshal.Copy(data, bytes, 0, length);
+        try
+        {
+            using var budget = new CancellationTokenSource(timeout);
+            stream.WriteAsync(bytes, 0, length, budget.Token).GetAwaiter().GetResult();
+            return 0;
+        }
+        catch (Exception) { return -1; }
+    }
+
     private static void Close(IntPtr handle)
     {
         var owner = GCHandle.FromIntPtr(handle);
@@ -110,7 +128,7 @@ public sealed class DnsTls
         using var root = X509CertificateLoader.LoadCertificateFromFile(ca);
         var provider = new DnsTls(root);
         var callbacks = provider.Table();
-        if (weave_lab_probe_tls(port, ref callbacks) != 0) throw new Exception("DNS TLS");
+        if (weave_lab_probe_tls_v2(port, ref callbacks) != 0) throw new Exception("DNS TLS");
         GC.KeepAlive(provider);
     }
 }

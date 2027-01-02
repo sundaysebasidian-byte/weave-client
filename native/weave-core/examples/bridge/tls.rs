@@ -1,9 +1,9 @@
-use super::{weave_lab_apply_tls, weave_lab_stop, INSTANCE};
+use super::{weave_lab_apply_tls_v2, weave_lab_stop, INSTANCE};
 use std::ffi::{c_char, c_void, CString};
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::time::{Duration, Instant};
-use weave_core::DnsTls;
+use weave_core::{DnsTls, TlsStream};
 
 #[derive(Clone, Copy)]
 #[repr(C)]
@@ -12,6 +12,7 @@ pub struct Callbacks {
         unsafe extern "C" fn(*const c_char, u16, *const c_char, *const u8, u32, u32) -> *mut c_void,
     read: unsafe extern "C" fn(*mut c_void, *mut u8, u32, u32) -> i32,
     close: unsafe extern "C" fn(*mut c_void),
+    write: unsafe extern "C" fn(*mut c_void, *const u8, u32, u32) -> i32,
 }
 
 struct Stream {
@@ -35,7 +36,7 @@ impl DnsTls for Callbacks {
         name: &str,
         data: &[u8],
         deadline: Instant,
-    ) -> io::Result<Box<dyn Read + '_>> {
+    ) -> io::Result<Box<dyn TlsStream>> {
         let ip = CString::new(server.ip().to_string()).unwrap();
         let name = CString::new(name).unwrap();
         // SAFETY: both strings and the complete request stay alive for the call.
@@ -57,6 +58,27 @@ impl DnsTls for Callbacks {
             handle,
             deadline,
         }))
+    }
+}
+// SAFETY: the v2 ABI requires a transferable, exclusively owned handle.
+// The pool moves a Stream out before making any host call.
+unsafe impl Send for Stream {}
+impl TlsStream for Stream {
+    fn send_next(&mut self, data: &[u8], deadline: Instant) -> io::Result<()> {
+        self.deadline = deadline;
+        // SAFETY: data is borrowed for this call and the handle has one owner.
+        let rc = unsafe {
+            (self.callbacks.write)(
+                self.handle,
+                data.as_ptr(),
+                data.len() as u32,
+                timeout(deadline)?,
+            )
+        };
+        if rc != 0 {
+            return Err(ErrorKind::BrokenPipe.into());
+        }
+        Ok(())
     }
 }
 impl Read for Stream {
@@ -112,7 +134,7 @@ fn connect(port: u16, dest: u16, host: &str, success: bool) {
     assert_eq!(data, "\r\n");
 }
 
-fn datagram(port: u16) {
+fn datagram(port: u16, cycle: u32) {
     let echo = UdpSocket::bind((LOCAL, 0)).unwrap();
     echo.set_read_timeout(Some(WAIT)).unwrap();
     let mut control = proxy(port);
@@ -125,7 +147,9 @@ fn datagram(port: u16) {
     let relay = u16::from_be_bytes([response[10], response[11]]);
     let client = UdpSocket::bind((LOCAL, 0)).unwrap();
     client.set_read_timeout(Some(WAIT)).unwrap();
-    let mut msg = b"\0\0\0\x03\x08udp.test".to_vec();
+    let name = format!("udp{cycle}.test");
+    let mut msg = vec![0, 0, 0, 3, name.len() as u8];
+    msg.extend(name.as_bytes());
     msg.extend(echo.local_addr().unwrap().port().to_be_bytes());
     msg.extend(b"weave");
     client.send_to(&msg, (LOCAL, relay)).unwrap();
@@ -138,39 +162,47 @@ fn datagram(port: u16) {
 }
 
 /// # Safety
-/// The caller provides the same live callbacks as weave_lab_apply_tls.
+/// The caller provides the same live callbacks as weave_lab_apply_tls_v2.
 /// Reserved for validation/encrypted.py, in a separate test process.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn weave_lab_probe_tls(port: u16, tls: *const Callbacks) -> i32 {
+pub unsafe extern "C" fn weave_lab_probe_tls_v2(port: u16, tls: *const Callbacks) -> i32 {
     let listener = TcpListener::bind((LOCAL, 0)).unwrap();
     let dest = listener.local_addr().unwrap().port();
     let cycles: u32 = std::env::var("WEAVE_TLS_CYCLES")
         .map(|v| v.parse().unwrap())
         .unwrap_or(0);
     let mut start = Instant::now();
+    let mut bound = 0;
+    let span = if cycles % 60 == 0 { 30 } else { 1 };
+    let mut total_opened = 0;
+    let mut total_reused = 0;
     for cycle in 0..cycles + 2 {
         if cycle == 2 {
             start = Instant::now();
         }
         let tick = Instant::now();
-        let proto = if cycle % 2 == 0 { "DOT" } else { "DOH" };
+        let index = cycle.saturating_sub(2);
+        let scope = if cycle < 2 { cycle } else { index / span };
+        let proto = if scope % 2 == 0 { "DOT" } else { "DOH" };
         let path = if proto == "DOH" { ",/dns-query" } else { "" };
         let apply = |name: &str, mode: &str| {
             let text=format!("DNS,127.0.0.1:{port},{mode},{proto},{name}{path}\nDOMAIN-SUFFIX,test,DIRECT\nMATCH,REJECT");
-            let bound = unsafe { weave_lab_apply_tls(text.as_ptr(), text.len(), tls) };
+            let bound = unsafe { weave_lab_apply_tls_v2(text.as_ptr(), text.len(), tls) };
             assert!(bound > 0);
             bound as u16
         };
-        let bound = apply("resolver.test", "DUAL");
+        if cycle < 2 || index % span == 0 {
+            bound = apply("resolver.test", "DUAL");
+        }
         let names = if cycle < 2 { 8 } else { 1 };
         for i in 0..names {
-            let name = format!("item{i}.test");
+            let name = format!("item{cycle}-{i}.test");
             for _ in 0..2 {
                 connect(bound, dest, &name, true);
                 drop(listener.accept().unwrap());
             }
         }
-        datagram(bound);
+        datagram(bound, cycle);
         let stats = || {
             INSTANCE
                 .lock()
@@ -181,11 +213,18 @@ pub unsafe extern "C" fn weave_lab_probe_tls(port: u16, tls: *const Callbacks) -
                 .unwrap()
         };
         let s = stats();
+        let batches = u64::from(1 + index % span);
         assert_eq!(
             (s.hits, s.entries, s.errors, s.udp_queries, s.tcp_queries),
-            (names, names as usize + 1, 0, 0, 0)
+            (
+                names * batches,
+                (names as usize + 1) * batches as usize,
+                0,
+                0,
+                0
+            )
         );
-        let queries = (names + 1) * 2;
+        let queries = (names + 1) * 2 * batches;
         assert_eq!(
             (s.dot_queries, s.doh_queries),
             if proto == "DOT" {
@@ -194,12 +233,28 @@ pub unsafe extern "C" fn weave_lab_probe_tls(port: u16, tls: *const Callbacks) -
                 (0, queries)
             }
         );
+        if cycle < 2 {
+            assert!(
+                s.tls_opened <= 2 && s.tls_reused >= 16 && s.tls_reconnected == 0,
+                "{s:?}"
+            );
+            println!(
+                "TLS_POOL {proto} opened={} reused={} idle={}",
+                s.tls_opened, s.tls_reused, s.tls_idle
+            );
+        }
         if cycle >= 2 {
+            if batches == u64::from(span) {
+                assert_eq!(s.tls_opened + s.tls_reused, queries);
+                assert!(s.tls_opened <= 2 && s.tls_idle <= 2, "{s:?}");
+                total_opened += s.tls_opened;
+                total_reused += s.tls_reused;
+            }
             std::thread::sleep(Duration::from_secs(1).saturating_sub(tick.elapsed()));
             let n = cycle - 1;
             if n % 60 == 0 || n == cycles {
                 println!(
-                    "TLS_LOAD seconds={} cycles={n} queries={} hits={n} tcp={} udp={n}",
+                    "TLS_LOAD seconds={} cycles={n} queries={} hits={n} tcp={} udp={n} opened={total_opened} reused={total_reused}",
                     start.elapsed().as_secs(),
                     n * 4,
                     n * 2
