@@ -110,8 +110,41 @@ public sealed partial class MainWindow
             unverifiedHeight > HeroState.LineHeight * 2 + 4 ||
             MessageBar.Opacity != 0 || !ConnectButton.IsHitTestVisible)
             throw new InvalidOperationException("Native unconfirmed headline or control layout failed.");
+        // Exercise the real contextual control with explicitly synthetic
+        // presentation values; neither action is invoked against a network.
+        UpdateHomeRecoveryAction(3, ConnectionHealthState.ProxyUnconfirmed, stopping:false, canAct:true);
+        RootGrid.UpdateLayout();
+        if (HomeRecoveryAction.Visibility != Visibility.Visible || !HomeRecoveryAction.IsEnabled ||
+            !Equals(HomeRecoveryAction.Content, L.T("重新检测网络")) ||
+            HomeRecoveryAction.ActualWidth <= 40 || HomeRecoveryAction.ActualHeight <= 0 ||
+            HomeRecoveryAction.DesiredSize.Width > HomeRecoveryAction.ActualWidth + 1 ||
+            !ConnectButton.IsHitTestVisible)
+            throw new InvalidOperationException("Native proxy-unconfirmed recovery action missing or clipped.");
+        var recoveryWidth = HomeRecoveryAction.ActualWidth;
+        var recoveryHeight = HomeRecoveryAction.ActualHeight;
+        UpdateHomeRecoveryAction(3, ConnectionHealthState.TunUnconfirmed, stopping:false, canAct:true);
+        RootGrid.UpdateLayout();
+        if (HomeRecoveryAction.Visibility != Visibility.Visible || !HomeRecoveryAction.IsEnabled ||
+            !Equals(HomeRecoveryAction.Content, L.T("检查系统代理")) ||
+            HomeRecoveryAction.DesiredSize.Width > HomeRecoveryAction.ActualWidth + 1)
+            throw new InvalidOperationException("Native TUN-unconfirmed action did not target the existing proxy panel.");
+        UpdateHomeRecoveryAction(3, ConnectionHealthState.Unchecked, stopping:false, canAct:false);
+        if (HomeRecoveryAction.Visibility != Visibility.Visible || HomeRecoveryAction.IsEnabled)
+            throw new InvalidOperationException("Unavailable connection action was not disabled.");
+        UpdateHomeRecoveryAction(3, ConnectionHealthState.Checking, stopping:false, canAct:true);
+        if (HomeRecoveryAction.Visibility != Visibility.Collapsed || HomeRecoveryAction.IsEnabled)
+            throw new InvalidOperationException("Recovery action visible while checking.");
+        UpdateHomeRecoveryAction(3, ConnectionHealthState.ProxyUnconfirmed, stopping:true, canAct:true);
+        if (HomeRecoveryAction.Visibility != Visibility.Collapsed)
+            throw new InvalidOperationException("Recovery action visible while stopping.");
+        UpdateHomeRecoveryAction(2, ConnectionHealthState.Reachable, stopping:false, canAct:true);
+        if (HomeRecoveryAction.Visibility != Visibility.Collapsed || HomeRecoveryAction.IsEnabled)
+            throw new InvalidOperationException("Recovery action visible for confirmed connection.");
+        UpdateHomeRecoveryAction(0, ConnectionHealthState.Unchecked, stopping:false, canAct:true);
+        if (HomeRecoveryAction.Visibility != Visibility.Collapsed)
+            throw new InvalidOperationException("Recovery action visible while disconnected.");
         File.WriteAllText(capture + ".unverified-layout.txt", FormattableString.Invariant(
-            $"Actual presentation only: unverified heading {unverifiedWidth:F1}x{unverifiedHeight:F1}; inline detail visible; no floating status over home controls."));
+            $"Actual presentation only: unverified heading {unverifiedWidth:F1}x{unverifiedHeight:F1}; inline detail visible; contextual recovery action {recoveryWidth:F1}x{recoveryHeight:F1}; no floating status over home controls."));
         UpdateDashboard();
         NavigateTo(beforeLayoutPage);
         var disabledWhileBusy = false;
