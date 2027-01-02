@@ -1,6 +1,8 @@
 package io.weave.client.core.engine
 
 import android.app.PendingIntent
+import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.net.ConnectivityManager
@@ -35,6 +37,12 @@ import io.weave.client.watchdogMillis
 import io.weave.client.ui.update.NextInstallReceiver
 import io.weave.client.ui.update.NextInstallResults
 import java.io.File
+import java.io.FileOutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+import org.json.JSONObject
+import java.util.Locale
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
@@ -51,6 +59,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
+import org.junit.FixMethodOrder
+import org.junit.runners.MethodSorters
 import org.junit.runner.RunWith
 
 // Exact scoped output from Android's AppOps shell; never interpret an error as permission.
@@ -66,10 +76,117 @@ internal fun installRequestAppOpMode(output: String): String? {
 private class InstallerPermissionFixtureFailure(cause: Throwable) : IllegalStateException(null, cause)
 private class InstallerPackageSessionFailure(cause: Throwable) : IllegalStateException(null, cause)
 private class InstallerSystemTargetFailure(cause: Throwable) : IllegalStateException(null, cause)
-private class InstallerPermissionRestoreFailure(cause: Throwable) : IllegalStateException(null, cause)
+private class InstallerPermissionRetirementEvidenceFailure(cause: Throwable) : IllegalStateException(null, cause)
+
+/** Only the exact managed virtual fixture can defer this one test-app grant to
+ * provider instance deletion. An ordinary external emulator owner instead
+ * preconfigures and retires its fixture permission outside instrumentation. */
+private class ManagedVirtualInstallerEvidence private constructor(private val dir: File) {
+    private val index = File(dir, "phase-index.json")
+    private var lastIndex: ByteArray? = null
+    private val files = linkedMapOf<String, JSONObject>()
+    private var sequence = 0
+    private fun readBounded(file: File, max: Int): ByteArray {
+        check(file.isFile && !Files.isSymbolicLink(file.toPath()) && file.length() in 1L..max.toLong())
+        return file.inputStream().use { it.readBytes() }.also { check(it.size <= max) }
+    }
+    private fun fresh(name: String, data: ByteArray): File {
+        check(name.matches(Regex("[A-Za-z0-9_.-]+")) && name != "." && name != "..")
+        val f = File(dir, name)
+        check(f.canonicalFile.parentFile == dir.canonicalFile && f.createNewFile())
+        FileOutputStream(f).use { out -> out.write(data); out.fd.sync() }
+        check(readBounded(f, 65_536).contentEquals(data))
+        return f
+    }
+    private fun publish() {
+        val prior = lastIndex
+        if (prior == null) check(!index.exists() && !Files.isSymbolicLink(index.toPath()))
+        else check(readBounded(index, 65_536).contentEquals(prior))
+        val roster = JSONObject()
+        files.forEach { (name, pin) -> roster.put(name, pin) }
+        val bytes = JSONObject().put("schema", "weave-managed-direct-phase-index-v1")
+            .put("success", false).put("files", roster).toString().toByteArray(Charsets.UTF_8)
+        val tmp = fresh("installer-phase-index.pending", bytes)
+        Files.move(tmp.toPath(), index.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        lastIndex = bytes
+        check(readBounded(index, 65_536).contentEquals(bytes))
+    }
+    private fun evidence(name: String, value: JSONObject) {
+        val bytes = value.toString().toByteArray(Charsets.UTF_8)
+        check(name !in files && bytes.isNotEmpty() && bytes.size < 65_536)
+        fresh(name, bytes)
+        val digest = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") {
+            "%02x".format(Locale.ROOT, it.toInt() and 255)
+        }
+        files[name] = JSONObject().put("bytes", bytes.size).put("sha256", digest)
+        publish()
+    }
+    fun stage(name: String) {
+        check(name in setOf("scope-admitted", "permission-verified", "apk-size-verified",
+            "session-pending", "tunnel-paused", "system-confirm-visible", "system-cancel-verified",
+            "recovered-tunnel-verified", "manual-stop-verified") && sequence < 16)
+        evidence("installer-stage-%02d.json".format(Locale.ROOT, sequence++),
+            JSONObject().put("schema", "weave-managed-installer-stage-v1").put("stage", name)
+                .put("elapsedMs", android.os.SystemClock.elapsedRealtime()))
+    }
+    fun retirement(original: String, observed: String, established: Boolean) {
+        check(original in setOf("ignore", "deny", "default", "foreground") &&
+            (observed == "allow" || !established && observed == original))
+        evidence("installer-grant-provider-retirement.json",
+            JSONObject().put("scope", "weave-managed-virtual-installer-grant-retirement-v1")
+                .put("app", "io.weave.client.next").put("deviceForm", "VIRTUAL").put("androidApi", 36)
+                .put("originalMode", original).put("observedMode", observed)
+                .put("permissionEstablished", established).put("restoredInProcess", false)
+                .put("retirementOwner", "Firebase Test Lab virtual instance deletion"))
+    }
+    // The pinned outer runner writes its own terminal index after this method
+    // returns. On process death our nonpassing partial index instead survives
+    // for the existing failure collector; it can never qualify successful admission.
+    fun retirePartial() {
+        val bytes = lastIndex ?: return
+        check(readBounded(index, 65_536).contentEquals(bytes) && index.delete() && !index.exists())
+        lastIndex = null
+    }
+    companion object {
+        private const val CURRENT = "io.weave.client.core.engine.NetworkRecordsVpnTest#updateCancellationResumesOnlyTheRetiredAppTunnel"
+        private val before = setOf(
+            "io.weave.client.core.engine.NetworkRecordsVpnTest#realTunTrafficIsRecordedDiagnosedAndForgotten",
+        )
+        fun admit(context: Context): ManagedVirtualInstallerEvidence? {
+            if (android.provider.Settings.System.getString(context.contentResolver, "firebase.test.lab") != "true") return null
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            val args = InstrumentationRegistry.getArguments()
+            check(onEmulator() && Build.HARDWARE == "ranchu" && Build.VERSION.SDK_INT == 36 &&
+                Build.SUPPORTED_ABIS.firstOrNull() == "arm64-v8a" &&
+                context.packageName == "io.weave.client.next" &&
+                instrumentation.context.packageName == "io.weave.client.next.test" &&
+                instrumentation.javaClass.name == "androidx.test.runner.AndroidJUnitRunner" &&
+                android.os.Process.myUid() == context.applicationInfo.uid &&
+                context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 &&
+                args.keySet() == setOf("isolatedVpnTest", "weaveHostedSlowTiming") &&
+                args.getString("isolatedVpnTest") == "true" && args.getString("weaveHostedSlowTiming") == "1")
+            val external = checkNotNull(context.getExternalFilesDir(null)).canonicalFile
+            val dir = File(external, "qa/managed-direct-arm/vpn")
+            check(dir.isDirectory && dir.canonicalFile == dir.absoluteFile)
+            val lifecycle = File(dir, "phase-lifecycle.txt")
+            check(lifecycle.isFile && !Files.isSymbolicLink(lifecycle.toPath()) && lifecycle.length() in 1L..65_536L)
+            val seen = lifecycle.readLines().map { line ->
+                val fields = line.split('|')
+                check(fields.size == 4 && fields[2].toIntOrNull()?.let { it >= 0 } == true && fields[3] == "0")
+                fields[0] to fields[1]
+            }
+            val expected = before.flatMap { listOf(it to "before", it to "after") }.toSet() + (CURRENT to "before")
+            check(seen.size == expected.size && seen.toSet() == expected) {
+                "Actual installer case must follow the retired original NetworkRecords case"
+            }
+            return ManagedVirtualInstallerEvidence(dir).also { it.stage("scope-admitted") }
+        }
+    }
+}
 
 /** Opt-in like MihomoVpnServiceIntegrationTest: an isolated emulator, a local proxy, no real destination. */
 @RunWith(AndroidJUnit4::class)
+@FixMethodOrder(MethodSorters.NAME_ASCENDING)
 class NetworkRecordsVpnTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val api = CoreApi(context)
@@ -166,13 +283,16 @@ class NetworkRecordsVpnTest {
         var fixture: String? = null
         var realSession: Int? = null
         var cancelUi: ActivityScenario<MainActivity>? = null
-        var restoreInstallAppOp: String? = null
+        var managedInstallerOriginalMode: String? = null
+        var managedInstallerGrantEstablished = false
+        var managedEvidence: ManagedVirtualInstallerEvidence? = null
         val installer = context.packageManager.packageInstaller
         fun shell(command: String): String =
             android.os.ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command))
                 .bufferedReader().use { it.readText().trim() }
         instrumentation.runOnMainSync { CoreClient.attach(context) }
         try {
+            managedEvidence = ManagedVirtualInstallerEvidence.admit(context)
             assertTrue(CoreClient.awaitConnected(watchdogMillis(local = 5_000, hosted = 60_000)))
             assertTrue("start disconnected", route() == null)
             val payload = "proxies: [{name: 'Update fixture', type: http, server: 127.0.0.1, port: " +
@@ -191,16 +311,24 @@ class NetworkRecordsVpnTest {
             val pkg = context.packageName
             check(pkg == "io.weave.client.next")
             try {
+                if (managedEvidence != null) check(!context.packageManager.canRequestPackageInstalls()) {
+                    "Expected fresh managed virtual install permission"
+                }
                 if (!context.packageManager.canRequestPackageInstalls()) {
+                    check(managedEvidence != null) {
+                        "External disposable fixture owner must arrange and retire install permission outside this process"
+                    }
                     val appOp = shell("cmd appops get " + pkg + " REQUEST_INSTALL_PACKAGES")
                     val previous = checkNotNull(installRequestAppOpMode(appOp))
                     // A pre-existing allow with an effective denial indicates a different policy.
                     // Never try to override a UID/owner/system policy, even on this guest.
                     check(previous != "allow")
-                    restoreInstallAppOp = previous
+                    managedInstallerOriginalMode = previous
                     check(shell("cmd appops set " + pkg + " REQUEST_INSTALL_PACKAGES allow").isEmpty())
                     check(installRequestAppOpMode(shell("cmd appops get " + pkg + " REQUEST_INSTALL_PACKAGES")) == "allow")
                     check(context.packageManager.canRequestPackageInstalls())
+                    managedInstallerGrantEstablished = true
+                    managedEvidence?.stage("permission-verified")
                 }
             } catch (failure: Exception) {
                 throw InstallerPermissionFixtureFailure(failure)
@@ -217,6 +345,7 @@ class NetworkRecordsVpnTest {
             }
             @Suppress("DEPRECATION")
             val oldInstallTime = context.packageManager.getPackageInfo(pkg, 0).lastUpdateTime
+            managedEvidence?.stage("apk-size-verified")
             val session = try {
                 withContext(Dispatchers.IO) {
                     installer.createSession(PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
@@ -250,6 +379,7 @@ class NetworkRecordsVpnTest {
             checkNotNull(pending)
             assertEquals(PackageInstaller.STATUS_PENDING_USER_ACTION, pending.status)
             val confirm = checkNotNull(pending.confirmIntent)
+            managedEvidence?.stage("session-pending")
             val systemInstaller = try {
                 checkNotNull(confirm.component ?: confirm.resolveActivity(context.packageManager)).packageName.also {
                     check(it in setOf("com.android.packageinstaller", "com.google.android.packageinstaller",
@@ -262,6 +392,7 @@ class NetworkRecordsVpnTest {
                 WeaveVpnService.pauseForUpdate(context, session)
             })
             assertTrue("installer acknowledgement still exposes the old VPN route", route() == null)
+            managedEvidence?.stage("tunnel-paused")
             val guard = ConnectionGuard(context)
             assertEquals(UpdatePausePhase.PAUSED, guard.updatePausePhase(session))
             WeaveVpnService.resumeAfterFailedUpdate(context, session + 45)
@@ -277,6 +408,7 @@ class NetworkRecordsVpnTest {
             withTimeout(watchdogMillis(local = 10_000, hosted = 30_000)) {
                 while (instrumentation.uiAutomation.rootInActiveWindow?.packageName?.toString() != systemInstaller) delay(100)
             }
+            managedEvidence?.stage("system-confirm-visible")
             // The real system modal is now in the foreground. Back never approves an install.
             shell("input keyevent KEYCODE_BACK")
             val failed = withTimeout(watchdogMillis(local = 10_000, hosted = 30_000)) {
@@ -287,6 +419,7 @@ class NetworkRecordsVpnTest {
             @Suppress("DEPRECATION")
             val nowInstallTime = context.packageManager.getPackageInfo(pkg, 0).lastUpdateTime
             assertEquals("cancelled installation replaced the installed package", oldInstallTime, nowInstallTime)
+            managedEvidence?.stage("system-cancel-verified")
             // No synthetic call here: only the actual OS receiver can authorize this reconnect.
             val newer = withTimeout(watchdogMillis(local = 30_000, hosted = 90_000)) {
                 var next = route()
@@ -296,6 +429,7 @@ class NetworkRecordsVpnTest {
             assertEquals("weave-tun-response", talk("198.51.100.23"))
             WeaveVpnService.resumeAfterFailedUpdate(context, session)
             assertEquals("late duplicate replaced the new tunnel", newer, route())
+            managedEvidence?.stage("recovered-tunnel-verified")
 
             val second = if (session == 211_001) 211_002 else 211_001
             assertEquals(UpdateInstallPermit.TUN_CLOSED, withContext(Dispatchers.Main) {
@@ -309,6 +443,7 @@ class NetworkRecordsVpnTest {
             WeaveVpnService.resumeAfterFailedUpdate(context, second)
             assertFalse(guard.canRecoverUpdatePause(second))
             assertTrue(route() == null)
+            managedEvidence?.stage("manual-stop-verified")
         } finally {
             try {
                 realSession?.let { runCatching { installer.abandonSession(it) } }
@@ -323,18 +458,28 @@ class NetworkRecordsVpnTest {
                     cancelUi?.close()
                 } finally {
                     try {
-                        restoreInstallAppOp?.let { oldMode ->
+                        managedInstallerOriginalMode?.let { oldMode ->
                             try {
-                                check(shell("cmd appops set " + context.packageName + " REQUEST_INSTALL_PACKAGES " + oldMode).isEmpty())
-                                check(installRequestAppOpMode(shell("cmd appops get " + context.packageName + " REQUEST_INSTALL_PACKAGES")) == oldMode)
-                                check(!context.packageManager.canRequestPackageInstalls())
+                                // Android's storage service kills this app UID when this
+                                // AppOp leaves allow. The exact disposable FTL virtual
+                                // instance is the retirement owner, not this process.
+                                val finalMode = checkNotNull(installRequestAppOpMode(
+                                    shell("cmd appops get " + context.packageName + " REQUEST_INSTALL_PACKAGES")))
+                                check(finalMode == "allow" || (!managedInstallerGrantEstablished && finalMode == oldMode))
+                                if (managedInstallerGrantEstablished) check(context.packageManager.canRequestPackageInstalls())
+                                checkNotNull(managedEvidence).retirement(
+                                    oldMode, finalMode, managedInstallerGrantEstablished)
                             } catch (failure: Exception) {
-                                throw InstallerPermissionRestoreFailure(failure)
+                                throw InstallerPermissionRetirementEvidenceFailure(failure)
                             }
                         }
                     } finally {
-                        NextInstallResults.clear()
-                        instrumentation.runOnMainSync { CoreClient.detach() }
+                        try {
+                            NextInstallResults.clear()
+                            instrumentation.runOnMainSync { CoreClient.detach() }
+                        } finally {
+                            managedEvidence?.retirePartial()
+                        }
                     }
                 }
             }
