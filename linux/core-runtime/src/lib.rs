@@ -14,7 +14,7 @@ use std::{
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
-use weave_linux_foundation::{Attempt, DesktopState, Effect, Event, Phase, Presentation, ProfileId, Request};
+use weave_linux_foundation::{Attempt, DesktopState, Effect, Event, Failure, Phase, Presentation, ProfileId, Request};
 
 const BINARY: &str = "/fixture/mihomo";
 const RESPONSE: &[u8] = b"weave-native-rust-loopback";
@@ -191,6 +191,8 @@ fn reserve_port() -> Result<u16> {
 struct Origin {
     port: u16,
     count: Arc<AtomicUsize>,
+    reject_next: Arc<AtomicBool>,
+    rejected: Arc<AtomicUsize>,
     stop: Arc<AtomicBool>,
     thread: Option<thread::JoinHandle<()>>,
 }
@@ -200,8 +202,12 @@ impl Origin {
         let port = listener.local_addr().map_err(fail)?.port();
         listener.set_nonblocking(true).map_err(fail)?;
         let count = Arc::new(AtomicUsize::new(0));
+        let reject_next = Arc::new(AtomicBool::new(false));
+        let rejected = Arc::new(AtomicUsize::new(0));
         let stop = Arc::new(AtomicBool::new(false));
         let thread_count = count.clone();
+        let thread_reject_next = reject_next.clone();
+        let thread_rejected = rejected.clone();
         let thread_stop = stop.clone();
         let handle = thread::spawn(move || {
             while !thread_stop.load(Ordering::Acquire) {
@@ -222,9 +228,15 @@ impl Origin {
                             }
                         }
                         if request.starts_with(format!("GET {REQUEST_PATH} ").as_bytes()) {
-                            let header = format!("HTTP/1.0 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", RESPONSE.len());
-                            let _ = stream.write_all(header.as_bytes()).and_then(|_| stream.write_all(RESPONSE));
-                            thread_count.fetch_add(1, Ordering::Release);
+                            // One controlled negative response with the same exact body tests
+                            // real HTTP status validation through the pinned loopback core.
+                            let reject = thread_reject_next.swap(false, Ordering::AcqRel);
+                            let status = if reject { "503 Service Unavailable" } else { "200 OK" };
+                            let header = format!("HTTP/1.0 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", RESPONSE.len());
+                            if stream.write_all(header.as_bytes()).and_then(|_| stream.write_all(RESPONSE)).is_ok() {
+                                if reject { thread_rejected.fetch_add(1, Ordering::Release); }
+                                thread_count.fetch_add(1, Ordering::Release);
+                            }
                         }
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => thread::sleep(Duration::from_millis(20)),
@@ -232,9 +244,10 @@ impl Origin {
                 }
             }
         });
-        Ok(Self { port, count, stop, thread: Some(handle) })
+        Ok(Self { port, count, reject_next, rejected, stop, thread: Some(handle) })
     }
     fn requests(&self) -> usize { self.count.load(Ordering::Acquire) }
+    fn rejected_responses(&self) -> usize { self.rejected.load(Ordering::Acquire) }
 }
 impl Drop for Origin {
     fn drop(&mut self) {
@@ -361,6 +374,32 @@ impl FixtureSession {
         if self.child.is_none() { return Err("no owned fixture session"); }
         check(&mut self.model, self.port, &self.origin)
     }
+    /// Only this fixed synthetic origin is altered, for one actual response.
+    /// A failed probe must not be mistaken for either verification or child exit.
+    pub fn reject_response_acceptance(&mut self) -> FixtureResult<()> {
+        self.poll_exit()?;
+        let attempt = self.child.as_ref().ok_or("no live fixture to preserve")?.0;
+        if self.model.presentation().phase != Phase::Verified {
+            return Err("fixture rejection requires a previously verified session");
+        }
+        let rejected_before = self.origin.rejected_responses();
+        self.origin.reject_next.store(true, Ordering::Release);
+        let result = check(&mut self.model, self.port, &self.origin);
+        // A failed request may never reach the origin. Never leave a latent
+        // negative response for a subsequent ordinary user recheck.
+        self.origin.reject_next.store(false, Ordering::Release);
+        if self.poll_exit()? || self.child.as_ref().map(|(active, _)| *active) != Some(attempt) {
+            return Err("owned fixture exited during negative response");
+        }
+        let view = self.model.presentation();
+        if result.is_ok() || self.origin.rejected_responses().checked_sub(rejected_before) != Some(1)
+            || view.phase != Phase::ReadyUnverified || view.failure != Some(Failure::CheckFailed)
+            || !view.can_check || !view.can_stop || view.can_begin
+        {
+            return Err("actual origin rejection did not preserve unverified owned session");
+        }
+        Ok(())
+    }
     pub fn reject_invalid_candidate(&mut self) -> FixtureResult<()> {
         self.poll_exit()?;
         if self.child.is_none() { return Err("no live fixture to preserve"); }
@@ -427,6 +466,17 @@ pub fn run_isolated_acceptance() -> FixtureResult<()> {
     session.start()?;
     let first = session.child.as_ref().ok_or("owned session missing")?.0;
     session.verify()?;
+    session.reject_response_acceptance()?;
+    if session.child.as_ref().map(|(attempt, _)| *attempt) != Some(first) {
+        return Err("negative response replaced the live owned child");
+    }
+    session.verify()?;
+    if session.child.as_ref().map(|(attempt, _)| *attempt) != Some(first)
+        || session.presentation().phase != Phase::Verified
+    {
+        return Err("ordinary recheck did not recover the same owned child");
+    }
+    println!("WEAVE_RUST_CORE_RESPONSE_RECOVERY_OK actual-http503 same-owned-child recheck-verified");
     session.reject_invalid_candidate()?;
     println!("WEAVE_RUST_CORE_SESSION_OK ready-unverified actual-loopback verified invalid-candidate-preserved");
     let graceful = session.stop()?;

@@ -40,6 +40,38 @@ echo WEAVE_CORE_UI_SCREEN_BEGIN
 base64 -w 120 "$work/core-ui.jpg"
 echo WEAVE_CORE_UI_SCREEN_END
 xdotool windowfocus "$window"
+# The real X11 keyboard path presents a verified owned child, demotes its
+# actual response to unconfirmed, then performs a normal recheck without Start.
+old_started="$(grep -c '^WEAVE_CORE_UI_EVENT Started ' "$work/ui.log")"
+old_unconfirmed="$(grep -c '^WEAVE_CORE_UI_EVENT Unconfirmed ' "$work/ui.log")"
+xdotool key --clearmodifiers alt+f
+ready=0
+for _ in $(seq 1 120); do
+  new_unconfirmed="$(grep -c '^WEAVE_CORE_UI_EVENT Unconfirmed ' "$work/ui.log")"
+  if [[ "$new_unconfirmed" -gt "$old_unconfirmed" ]]; then ready=1; break; fi
+  sleep 0.1
+done
+test "$ready" = 1
+grep -Fq 'WEAVE_CORE_UI_RESPONSE_UNCONFIRMED actual-http503 same-owned-child recheck-enabled restart-disabled' "$work/ui.log"
+sleep 0.2
+import -window "$window" "$work/unconfirmed.png"
+test "$(identify -format '%wx%h' "$work/unconfirmed.png")" = 1120x760
+convert "$work/unconfirmed.png" -strip -quality 78 "$work/unconfirmed.jpg"
+sha256sum "$work/unconfirmed.jpg"
+echo WEAVE_CORE_UI_UNCONFIRMED_SCREEN_BEGIN
+base64 -w 120 "$work/unconfirmed.jpg"
+echo WEAVE_CORE_UI_UNCONFIRMED_SCREEN_END
+old_verified="$(grep -c '^WEAVE_CORE_UI_EVENT Verified ' "$work/ui.log")"
+xdotool key --clearmodifiers alt+v
+ready=0
+for _ in $(seq 1 120); do
+  new_verified="$(grep -c '^WEAVE_CORE_UI_EVENT Verified ' "$work/ui.log")"
+  if [[ "$new_verified" -gt "$old_verified" ]]; then ready=1; break; fi
+  sleep 0.1
+done
+test "$ready" = 1
+test "$(grep -c '^WEAVE_CORE_UI_EVENT Started ' "$work/ui.log")" = "$old_started"
+echo "WEAVE_CORE_UI_RESPONSE_RECOVERY_NATIVE_GREEN real-x11-keyboard actual-http503 normal-recheck no-restart"
 xdotool key --clearmodifiers alt+s
 ready=0
 for _ in $(seq 1 120); do

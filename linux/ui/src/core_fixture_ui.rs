@@ -9,11 +9,11 @@ mod command_lane;
 use command_lane::{Lane, Source};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Action { Start, Verify, Reject, Crash, Stop, Shutdown }
+enum Action { Start, Verify, RejectResponse, Reject, Crash, Stop, Shutdown }
 #[derive(Clone, Copy, Debug)]
 struct Command { ticket: u64, action: Action }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind { Initial, Started, Verified, Rejected, Failed, Stopped, Error, Closed }
+enum Kind { Initial, Started, Verified, Unconfirmed, Rejected, Failed, Stopped, Error, Closed }
 
 struct Notice {
     source: Source,
@@ -61,6 +61,7 @@ fn worker(commands: mpsc::Receiver<Command>, notices: futures_channel::mpsc::Unb
         let result: FixtureResult<(Kind, &'static str, Option<bool>)> = match request.action {
             Action::Start => session.start().map(|_| (Kind::Started, "真实核心就绪；仍须独立核验本机响应。", None)),
             Action::Verify => session.verify().map(|_| (Kind::Verified, "实际本机合成响应匹配。未检测真实外部网络。", None)),
+            Action::RejectResponse => session.reject_response_acceptance().map(|_| (Kind::Unconfirmed, "实际本机响应未验证；拥有的核心仍运行，可重新核验，无需重启。", None)),
             Action::Reject => session.reject_invalid_candidate().map(|_| (Kind::Rejected, "无效配置已拒绝，旧本地会话仍验证通过。", None)),
             Action::Crash => session.crash_acceptance_child().map(|_| (Kind::Failed, "受控故障演练中，真实拥有的子进程退出。可重新启动。", None)),
             Action::Stop => session.stop().map(|graceful| (Kind::Stopped, "已确认拥有的核心子进程退出，监听已关闭。", Some(graceful))),
@@ -98,6 +99,7 @@ struct Controls {
     summary: gtk::Label,
     start: gtk::Button,
     verify: gtk::Button,
+    reject_response: gtk::Button,
     invalid: gtk::Button,
     crash: gtk::Button,
     stop: gtk::Button,
@@ -140,6 +142,7 @@ fn display(state: &Rc<RefCell<State>>, controls: &Controls) {
     controls.start.set_sensitive(enabled && start);
     controls.verify.set_sensitive(enabled && verify);
     controls.stop.set_sensitive(enabled && stop);
+    controls.reject_response.set_sensitive(enabled && active);
     controls.invalid.set_sensitive(enabled && active);
     controls.crash.set_sensitive(enabled && active);
 }
@@ -154,6 +157,7 @@ fn submit(state: &Rc<RefCell<State>>, controls: &Controls, commands: &mpsc::Send
     controls.title.set_text(match action {
         Action::Start => "正在启动拥有的本地核心…",
         Action::Verify => "正在核验真实本机响应…",
+        Action::RejectResponse => "正在验证本机响应被拒绝…",
         Action::Reject => "正在验证无效候选…",
         Action::Crash => "正在执行受控退出演练…",
         Action::Stop => "正在停止拥有的核心…",
@@ -190,7 +194,9 @@ pub fn build() -> (gtk::Box, Harness) {
     page.append(&card);
     let recovery = super::card(10);
     recovery.append(&super::section_title("受控失败与恢复"));
-    recovery.append(&super::label("验证错误候选不接管现有会话，以及拥有的实际子进程退出时的状态。", "muted"));
+    recovery.append(&super::label("区分实际响应未核实、无效候选与拥有的子进程退出。", "muted"));
+    let reject_response = gtk::Button::with_label("受控响应未确认演练");
+    recovery.append(&reject_response);
     let negative = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     negative.set_homogeneous(true);
     let invalid = gtk::Button::with_label("验证无效候选");
@@ -200,7 +206,7 @@ pub fn build() -> (gtk::Box, Harness) {
     recovery.append(&negative);
     page.append(&recovery);
 
-    let controls = Controls { title, summary, start, verify, invalid, crash, stop };
+    let controls = Controls { title, summary, start, verify, reject_response, invalid, crash, stop };
     let state = Rc::new(RefCell::new(State { view: None, lane: Lane::new(), last: None,
         window: glib::WeakRef::new() }));
     let (commands, requests) = mpsc::channel();
@@ -208,7 +214,8 @@ pub fn build() -> (gtk::Box, Harness) {
     thread::spawn(move || worker(requests, notices_tx));
 
     for (button, action) in [(&controls.start, Action::Start), (&controls.verify, Action::Verify),
-        (&controls.invalid, Action::Reject), (&controls.crash, Action::Crash), (&controls.stop, Action::Stop)] {
+        (&controls.reject_response, Action::RejectResponse), (&controls.invalid, Action::Reject),
+        (&controls.crash, Action::Crash), (&controls.stop, Action::Stop)] {
         let state = state.clone();
         let controls = controls.clone();
         let commands = commands.clone();
@@ -238,6 +245,10 @@ pub fn build() -> (gtk::Box, Harness) {
                     eprintln!("WEAVE_CORE_UI_CLOSED graceful={}", notice.graceful == Some(true));
                 }
                 display(&state, &controls);
+                if notice.kind == Kind::Unconfirmed {
+                    assert!(controls.verify.is_sensitive() && controls.stop.is_sensitive() && !controls.start.is_sensitive());
+                    eprintln!("WEAVE_CORE_UI_RESPONSE_UNCONFIRMED actual-http503 same-owned-child recheck-enabled restart-disabled");
+                }
                 if should_close {
                     if let Some(window) = window { window.close(); }
                 }
@@ -267,6 +278,8 @@ impl Harness {
     pub fn attach(&self, window: &gtk::ApplicationWindow, app: &gtk::Application) {
         self.state.borrow().window.set(Some(window));
         for (name, shortcut, button) in [("fixture-start", "<Alt>b", self.controls.start.clone()),
+                                        ("fixture-response-failure", "<Alt>f", self.controls.reject_response.clone()),
+                                        ("fixture-verify", "<Alt>v", self.controls.verify.clone()),
                                         ("fixture-stop", "<Alt>s", self.controls.stop.clone())] {
             let action = gtk::gio::SimpleAction::new(name, None);
             action.connect_activate(move |_, _| {
@@ -341,6 +354,12 @@ impl Harness {
             h.wait_kind(Kind::Started, Phase::ReadyUnverified).await;
             h.controls.verify.emit_clicked();
             h.wait_kind(Kind::Verified, Phase::Verified).await;
+            h.controls.reject_response.emit_clicked();
+            h.wait_kind(Kind::Unconfirmed, Phase::ReadyUnverified).await;
+            assert!(h.controls.verify.is_sensitive() && h.controls.stop.is_sensitive() && !h.controls.start.is_sensitive());
+            h.controls.verify.emit_clicked();
+            h.wait_kind(Kind::Verified, Phase::Verified).await;
+            eprintln!("WEAVE_CORE_UI_RESPONSE_RECOVERY_OK actual-local-response-reverified");
             h.controls.invalid.emit_clicked();
             h.wait_kind(Kind::Rejected, Phase::Verified).await;
             h.controls.crash.emit_clicked();
