@@ -84,6 +84,11 @@ impl TunAddresses {
         true
     }
 
+    pub(super) fn broadcast(&self, addr: IpAddr) -> bool {
+        let last = u32::from_be_bytes(self.pool_v4) | u32::from(self.end());
+        matches!(addr, IpAddr::V4(ip) if u32::from(ip) == last)
+    }
+
     fn end(&self) -> u16 {
         if self.enabled(true) {
             u16::MAX >> (self.prefix_v4 - 16)

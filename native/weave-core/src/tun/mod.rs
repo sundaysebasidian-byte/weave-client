@@ -498,6 +498,10 @@ impl Engine {
     }
 
     fn datagram(&mut self, key: Flow, data: &[u8], now: Instant, out: &mut Output<'_>) {
+        if self.names.addresses.broadcast(key.remote.ip()) {
+            out.stats.link_control += 1;
+            return;
+        }
         if key.remote.port() == 53 {
             let mut dns = Dns {
                 names: &mut self.names,

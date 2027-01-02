@@ -15,8 +15,10 @@ use std::time::{Duration, Instant};
 const WINDOW: usize = u16::MAX as usize;
 // Wintun and utun have dedicated queues. Leave room on smaller TUN
 // queues for simultaneous download ACKs as well as uploads.
-pub(super) const UPLOAD_SEGMENTS: usize = if cfg!(any(windows, target_os = "macos")) {
+pub(super) const UPLOAD_SEGMENTS: usize = if cfg!(windows) {
     1024
+} else if cfg!(target_os = "macos") {
+    512
 } else {
     256
 };

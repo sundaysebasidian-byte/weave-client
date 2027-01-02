@@ -91,6 +91,33 @@ pub(super) fn unicast(ip: IpAddr) -> bool {
         }
 }
 
+// Neighbor unreachability detection also uses unicast solicitations.
+// Recognize the traffic locally without synthesizing advertisements.
+fn neighbor(src: IpAddr, dst: IpAddr, data: &[u8]) -> bool {
+    if data.len() < 24 || data[8] == 255 {
+        return false;
+    }
+    if data[0] == 135 && src.is_unspecified() {
+        let IpAddr::V6(dst) = dst else { return false };
+        if u128::from(dst) >> 24 != 0xff02_0000_0000_0000_0000_0001_ff00_0000u128 >> 24 {
+            return false;
+        }
+    } else if !unicast(src) || (data[0] == 136 && dst.is_multicast() && data[4] & 0x40 != 0) {
+        return false;
+    }
+    let mut options = &data[24..];
+    while !options.is_empty() {
+        if options.len() < 2 || options[1] == 0 || (src.is_unspecified() && options[0] == 1) {
+            return false;
+        }
+        let Some(rest) = options.get(usize::from(options[1]) * 8..) else {
+            return false;
+        };
+        options = rest;
+    }
+    true
+}
+
 pub(super) fn parse(ip: &[u8]) -> Option<(Flow, Transport<'_>)> {
     let (src, dst, proto, data) = match ip.first()? >> 4 {
         4 if ip.len() >= 20 => {
@@ -201,8 +228,16 @@ pub(super) fn parse(ip: &[u8]) -> Option<(Flow, Transport<'_>)> {
             remote: SocketAddr::new(dst, 0),
         };
         if proto == 58 && src.is_ipv6() && check(data, pseudo(ip, 58, data.len())) == 0 {
-            if dst.is_multicast() && ip[7] == 255 && matches!(data[0], 133..=136) {
-                return Some((flow, Transport::LinkControl));
+            if ip[7] == 255 {
+                let local = match data[0] {
+                    133 => dst.is_multicast(),
+                    134 => dst.is_multicast() && data.len() >= 16,
+                    135 | 136 => neighbor(src, dst, data),
+                    _ => false,
+                };
+                if local {
+                    return Some((flow, Transport::LinkControl));
+                }
             }
             if data[0] == 128 && unicast(src) && unicast(dst) {
                 return Some((flow, Transport::Echo(data)));
@@ -544,6 +579,36 @@ mod tests {
         ));
         solicitation[7] = 1;
         assert!(parse(&solicitation).is_none());
+    }
+
+    #[test]
+    fn unicast_neighbor_probe_is_local_and_has_a_valid_target() {
+        let mut ns=frame("6000000000183afffdfe0000000000000000000000000001fdfe00000000000000000000000000028700000000000000fdfe0000000000000000000000000002");
+        let checksum = |ip: &mut [u8]| {
+            ip[42..44].fill(0);
+            let sum = check(&ip[40..], pseudo(ip, 58, ip.len() - 40));
+            ip[42..44].copy_from_slice(&sum.to_be_bytes());
+        };
+        checksum(&mut ns);
+        assert!(matches!(parse(&ns), Some((_, Transport::LinkControl))));
+        ns[7] = 254;
+        assert!(parse(&ns).is_none());
+        ns[7] = 255;
+        ns[48] = 255;
+        checksum(&mut ns);
+        assert!(parse(&ns).is_none());
+        ns[48] = 0xfd;
+        ns.extend([1, 0, 0, 0, 0, 0, 0, 0]);
+        ns[5] += 8;
+        checksum(&mut ns);
+        assert!(parse(&ns).is_none());
+        ns[65] = 1;
+        checksum(&mut ns);
+        assert!(matches!(parse(&ns), Some((_, Transport::LinkControl))));
+        ns[5] = 8;
+        ns.truncate(48);
+        checksum(&mut ns);
+        assert!(parse(&ns).is_none());
     }
 
     #[test]

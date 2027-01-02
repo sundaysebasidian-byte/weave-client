@@ -918,3 +918,24 @@ fn invalid_tunnel_layouts_never_replace_the_default() {
         .unwrap()
         .ends_with(&[198, 18, 0, 4]));
 }
+
+#[test]
+fn virtual_pool_broadcast_stays_on_the_link_even_with_a_default_route() {
+    let mut tun = Tun::new(Policy::compile("MATCH,DIRECT").unwrap(), 1500, 8).unwrap();
+    let mut packet = Vec::new();
+    from_client("198.18.255.255:137".parse().unwrap()).udp(&mut packet, b"local");
+    tun.input(&packet, |_| panic!()).unwrap();
+    let stats = tun.stats();
+    assert_eq!(
+        (
+            stats.link_control,
+            stats.invalid,
+            stats.rejected,
+            stats.connecting
+        ),
+        (1, 0, 0, 0)
+    );
+    from_client("198.18.0.255:137".parse().unwrap()).udp(&mut packet, b"other");
+    tun.input(&packet, |_| panic!()).unwrap();
+    assert_eq!((tun.stats().link_control, tun.stats().rejected), (1, 1));
+}
