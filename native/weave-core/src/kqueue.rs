@@ -105,6 +105,7 @@ impl Tunnel {
     fn progress(
         &mut self,
         q: &Queue,
+        shared: &Shared,
         e: Event,
         scratch: &mut [u8],
         now: Instant,
@@ -123,15 +124,8 @@ impl Tunnel {
         let writing = e.filter == WRITE;
         let previous = flow.count;
         flow.step(from, to, !writing, writing, scratch, now)?;
-        if writing && flow.count != previous && std::env::var_os("WEAVE_LOG_PROGRESS").is_some() {
-            eprintln!(
-                "WRITE_PROGRESS id={} written={} pending={}",
-                self.id,
-                flow.count,
-                flow.pending
-                    .as_ref()
-                    .map_or(0, |p| p.bytes.len() - p.offset)
-            );
+        if writing && flow.count != previous {
+            shared.state.lock().unwrap().stats.tcp_resumed_bytes += flow.count - previous;
         }
         if let Some(p) = &flow.pending {
             deadlines.insert(token, p.deadline);
@@ -220,7 +214,7 @@ pub(super) fn run(
             let outcome = if e.flags & ERROR != 0 {
                 Outcome::Failed
             } else {
-                match t.progress(&q, e, &mut scratch, now, &mut deadlines) {
+                match t.progress(&q, shared, e, &mut scratch, now, &mut deadlines) {
                     Ok(None) => {
                         if e.filter == READ && deadlines.contains_key(&token) {
                             shared.state.lock().unwrap().stats.tcp_backpressure += 1;

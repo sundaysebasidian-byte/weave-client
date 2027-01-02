@@ -22,6 +22,8 @@ pub struct DnsStats {
     pub udp_queries: u64,
     pub tcp_queries: u64,
     pub dot_queries: u64,
+    /// Additional queries sent in a single DoT write, separate from connection reuse.
+    pub dot_pipelined: u64,
     pub doh_queries: u64,
     pub evictions: u64,
     pub tls_opened: u64,
@@ -166,15 +168,24 @@ impl Resolver {
         let (ips, ttl) = if let Some(kind) = self.kind {
             self.family(name, kind, deadline)?
         } else {
-            // One additional worker only for a coalesced dual-stack cache miss.
-            let (v4, v6) = std::thread::scope(|scope| {
-                let v6 = std::thread::Builder::new()
-                    .name("weave-aaaa".into())
-                    .stack_size(256 * 1024)
-                    .spawn_scoped(scope, || self.family(name, AAAA, deadline))?;
-                let v4 = self.family(name, A, deadline);
-                Ok::<_, io::Error>((v4, v6.join().unwrap()))
-            })?;
+            let (v4, v6) = if let Some(dot) = self.secure.as_ref().filter(|s| s.path.is_none()) {
+                {
+                    let mut state = self.state.lock().unwrap();
+                    state.stats.dot_queries += 2;
+                    state.stats.dot_pipelined += 1;
+                }
+                let [a, b] = dot.pair(self.server, name, deadline)?;
+                (self.follow(a, A, deadline), self.follow(b, AAAA, deadline))
+            } else {
+                std::thread::scope(|scope| {
+                    let v6 = std::thread::Builder::new()
+                        .name("weave-aaaa".into())
+                        .stack_size(256 * 1024)
+                        .spawn_scoped(scope, || self.family(name, AAAA, deadline))?;
+                    let v4 = self.family(name, A, deadline);
+                    Ok::<_, io::Error>((v4, v6.join().unwrap()))
+                })?
+            };
             match (v4, v6) {
                 (Ok((mut a, t)), Ok((b, u))) => {
                     a.extend(b);
@@ -191,17 +202,26 @@ impl Resolver {
     }
 
     fn family(&self, name: &str, kind: u16, deadline: Instant) -> io::Result<(Vec<IpAddr>, u32)> {
-        let mut current = name.to_owned();
+        self.follow(self.exchange(name, kind, deadline)?, kind, deadline)
+    }
+
+    fn follow(
+        &self,
+        mut reply: Reply,
+        kind: u16,
+        deadline: Instant,
+    ) -> io::Result<(Vec<IpAddr>, u32)> {
         let mut ttl = 3600;
-        for _ in 0..=8 {
-            match self.exchange(&current, kind, deadline)? {
+        for depth in 0..=8 {
+            match reply {
                 Reply::Answer(ips, seconds) => return Ok((ips, ttl.min(seconds))),
                 Reply::Negative(seconds) => return Ok((Vec::new(), ttl.min(seconds).min(60))),
-                Reply::Alias(alias, seconds) => {
+                Reply::Alias(alias, seconds) if depth < 8 => {
                     ttl = ttl.min(seconds);
-                    current = alias;
+                    reply = self.exchange(&alias, kind, deadline)?;
                 }
-                Reply::Truncated => return Err(ErrorKind::InvalidData.into()),
+                Reply::Failure => return Err(io::Error::other("DNS upstream error")),
+                Reply::Alias(..) | Reply::Truncated => break,
             }
         }
         Err(ErrorKind::InvalidData.into())

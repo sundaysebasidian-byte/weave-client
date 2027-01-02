@@ -169,6 +169,58 @@ impl Secure {
         })
     }
 
+    pub fn pair(
+        &self,
+        server: SocketAddr,
+        name: &str,
+        deadline: Instant,
+    ) -> io::Result<[Reply; 2]> {
+        let _permit = self.acquire(deadline)?;
+        let [a, b, c, d] = crate::random::bytes()?;
+        let id4 = [a, b];
+        let mut id6 = [c, d];
+        if id4 == id6 {
+            id6[1] ^= 1;
+        }
+        let mut request = Vec::with_capacity((name.len() + 20) * 2);
+        for (id, kind) in [(id4, packet::A), (id6, packet::AAAA)] {
+            let offset = request.len();
+            request.extend([0, 0]);
+            packet::push_question(&mut request, id, name, kind);
+            let len = (request.len() - offset - 2) as u16;
+            request[offset..offset + 2].copy_from_slice(&len.to_be_bytes());
+        }
+        let mut session = self.start(server, &request, deadline)?;
+        // RFC 7858 §3.3: replies can arrive in either order. Decode verifies
+        // each question's name, type and class as well as its distinct ID.
+        let first = read_dot(&mut session.reader)?;
+        let reverse = first[..2] == id6;
+        let (id, kind) = if reverse {
+            (id6, packet::AAAA)
+        } else {
+            (id4, packet::A)
+        };
+        let one = packet::decode(&first, id, name, kind)?;
+        if matches!(one, Reply::Truncated) {
+            return Err(invalid());
+        }
+        drop(first);
+        remaining(deadline)?;
+        let second = read_dot(&mut session.reader)?;
+        let (id, kind) = if reverse {
+            (id4, packet::A)
+        } else {
+            (id6, packet::AAAA)
+        };
+        let two = packet::decode(&second, id, name, kind)?;
+        if matches!(two, Reply::Truncated) {
+            return Err(invalid());
+        }
+        remaining(deadline)?;
+        self.finish(session, true)?;
+        Ok(if reverse { [two, one] } else { [one, two] })
+    }
+
     pub fn exchange(
         &self,
         server: SocketAddr,
@@ -196,13 +248,7 @@ impl Secure {
         let (body, age, keep) = if self.path.is_some() {
             response(&mut stream)?
         } else {
-            let mut size = [0; 2];
-            stream.read_exact(&mut size)?;
-            (
-                read_body(&mut stream, u16::from_be_bytes(size) as usize)?,
-                0,
-                true,
-            )
+            (read_dot(&mut stream)?, 0, true)
         };
         remaining(deadline)?;
         let mut reply = packet::decode(&body, id, name, kind)?;
@@ -211,8 +257,14 @@ impl Secure {
                 *ttl = ttl.saturating_sub(age)
             }
             Reply::Truncated => return Err(invalid()),
+            Reply::Failure => (),
         }
-        if !stream.buffer().is_empty() {
+        self.finish(session, keep)?;
+        Ok(reply)
+    }
+
+    fn finish(&self, mut session: Session, keep: bool) -> io::Result<()> {
+        if !session.reader.buffer().is_empty() {
             return Err(invalid());
         }
         if keep {
@@ -222,8 +274,14 @@ impl Secure {
                 pool.idle.push(session);
             }
         }
-        Ok(reply)
+        Ok(())
     }
+}
+
+fn read_dot(stream: &mut impl Read) -> io::Result<Vec<u8>> {
+    let mut size = [0; 2];
+    stream.read_exact(&mut size)?;
+    read_body(stream, u16::from_be_bytes(size) as usize)
 }
 
 fn invalid() -> io::Error {

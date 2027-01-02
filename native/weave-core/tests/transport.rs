@@ -396,26 +396,32 @@ fn stalled_case(server: TcpListener, label: &str) {
         }
     });
     until(|| c.stats().tcp_backpressure > 0);
-    let mut last = 0;
+    let mut last = (0, 0);
     let mut changed = start.elapsed();
     while c.stats().active != 0 {
         let stats = c.stats();
-        if stats.tcp_backpressure != last {
-            last = stats.tcp_backpressure;
+        // Darwin sometimes accepts another partial write five seconds into the stall.
+        let progress = (stats.tcp_backpressure, stats.tcp_resumed_bytes);
+        if progress != last {
+            last = progress;
             changed = start.elapsed();
         }
         assert!(
-            start.elapsed() < Duration::from_secs(14),
-            "{label} last blocked at {changed:?}, {stats:?}"
+            start.elapsed() - changed < Duration::from_secs(8)
+                && start.elapsed() < Duration::from_secs(24),
+            "{label} last progress at {changed:?}, {stats:?}"
         );
         thread::sleep(Duration::from_millis(25));
     }
     println!(
-        "BLOCKED {label} count={last} last_ms={} closed_ms={}",
+        "BLOCKED {label} count={} resumed={} last_ms={} closed_ms={}",
+        last.0,
+        last.1,
         changed.as_millis(),
         start.elapsed().as_millis()
     );
     assert!(start.elapsed() >= Duration::from_secs(6));
+    assert!(start.elapsed() - changed >= Duration::from_millis(5500));
     assert_eq!(c.stats().failed, 1);
     drop(peer);
     sender.join().unwrap();

@@ -9,6 +9,11 @@ const IN: u16 = 1;
 
 pub(super) fn question(id: [u8; 2], name: &str, kind: u16) -> Vec<u8> {
     let mut buf = Vec::with_capacity(name.len() + 18);
+    push_question(&mut buf, id, name, kind);
+    buf
+}
+
+pub(super) fn push_question(buf: &mut Vec<u8>, id: [u8; 2], name: &str, kind: u16) {
     buf.extend(id);
     buf.extend([1, 0, 0, 1, 0, 0, 0, 0, 0, 0]); // RD, one question
     for label in name.split('.') {
@@ -18,12 +23,12 @@ pub(super) fn question(id: [u8; 2], name: &str, kind: u16) -> Vec<u8> {
     buf.push(0);
     buf.extend(kind.to_be_bytes());
     buf.extend(IN.to_be_bytes());
-    buf
 }
 
 #[derive(Debug)]
 pub(super) enum Reply {
     Truncated,
+    Failure,
     Answer(Vec<IpAddr>, u32),
     Alias(String, u32),
     Negative(u32),
@@ -120,9 +125,6 @@ pub(super) fn decode(msg: &[u8], id: [u8; 2], name: &str, kind: u16) -> io::Resu
         return Ok(Reply::Truncated);
     }
     let code = flags & 15;
-    if !matches!(code, 0 | 3) {
-        return Err(io::Error::other("DNS upstream error"));
-    }
     let mut records = Vec::new();
     for i in 0..answers + authority + extra {
         let owner = r.name()?;
@@ -166,6 +168,9 @@ pub(super) fn decode(msg: &[u8], id: [u8; 2], name: &str, kind: u16) -> io::Resu
     }
     if r.pos != msg.len() {
         return Err(invalid());
+    }
+    if !matches!(code, 0 | 3) {
+        return Ok(Reply::Failure);
     }
     // Never accept glue, unrelated A records or names outside the answer chain.
     let mut current = name;

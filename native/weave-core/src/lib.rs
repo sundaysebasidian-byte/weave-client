@@ -108,6 +108,8 @@ pub struct Stats {
     pub overloaded: u64,
     pub completed: u64,
     pub tcp_backpressure: u64,
+    /// Bytes actually written from the backlog after a short write.
+    pub tcp_resumed_bytes: u64,
     pub udp_sent: u64,
     pub udp_received: u64,
     pub udp_dropped: u64,

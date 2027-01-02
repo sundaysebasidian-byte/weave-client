@@ -198,6 +198,9 @@ fn run(
                     let was_blocked = !op.pending.is_empty();
                     if was_blocked {
                         deadlines.remove(&(id, side));
+                        if success && bytes != 0 {
+                            shared.state.lock().unwrap().stats.tcp_resumed_bytes += bytes as u64;
+                        }
                     }
                     let outcome = if success {
                         match t.advance(&mut op, bytes, &mut scratch) {

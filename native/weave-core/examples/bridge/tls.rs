@@ -179,6 +179,7 @@ pub unsafe extern "C" fn weave_lab_probe_tls_v2(port: u16, tls: *const Callbacks
     let span = if cycles % 60 == 0 { 30 } else { 1 };
     let mut total_opened = 0;
     let mut total_reused = 0;
+    let mut total_pipelined = 0;
     for cycle in 0..cycles + 2 {
         if cycle == 2 {
             start = Instant::now();
@@ -237,27 +238,33 @@ pub unsafe extern "C" fn weave_lab_probe_tls_v2(port: u16, tls: *const Callbacks
         );
         if cycle < 2 {
             assert!(
-                s.tls_opened <= 2 && s.tls_reused >= 16 && s.tls_reconnected == 0,
+                s.tls_opened + s.tls_reused + s.dot_pipelined == 18
+                    && s.tls_opened <= 2
+                    && s.tls_reconnected == 0,
                 "{s:?}"
             );
+            if proto == "DOT" {
+                assert_eq!((s.tls_opened, s.tls_reused, s.dot_pipelined), (1, 8, 9));
+            }
             println!(
-                "TLS_POOL {proto} opened={} reused={} idle={}",
-                s.tls_opened, s.tls_reused, s.tls_idle
+                "TLS_POOL {proto} opened={} reused={} idle={} pipelined={}",
+                s.tls_opened, s.tls_reused, s.tls_idle, s.dot_pipelined
             );
         }
         if cycle >= 2 {
             if batches == u64::from(span) {
-                assert_eq!(s.tls_opened + s.tls_reused, queries);
+                assert_eq!(s.tls_opened + s.tls_reused + s.dot_pipelined, queries);
                 assert!(s.tls_opened <= 2 && s.tls_idle <= 2, "{s:?}");
                 total_opened += s.tls_opened;
                 total_reused += s.tls_reused;
+                total_pipelined += s.dot_pipelined;
             }
             let n = cycle - 1;
             // A fixed timeline prevents accumulated scheduler slack on macOS.
             std::thread::sleep(Duration::from_secs(n.into()).saturating_sub(start.elapsed()));
             if n % 60 == 0 || n == cycles {
                 println!(
-                    "TLS_LOAD seconds={} cycles={n} queries={} hits={n} tcp={} udp={n} opened={total_opened} reused={total_reused}",
+                    "TLS_LOAD seconds={} cycles={n} queries={} hits={n} tcp={} udp={n} opened={total_opened} reused={total_reused} pipelined={total_pipelined}",
                     start.elapsed().as_secs(),
                     n * 4,
                     n * 2
@@ -357,7 +364,11 @@ fn encrypted_tunnel(tls: Callbacks, port: u16, proto: &str, path: &str) {
         (0, 0, 0, 12)
     );
     assert_eq!(s.dot_queries + s.doh_queries, 24);
-    assert!(s.tls_opened <= 2 && s.tls_reused >= 22 && s.tls_reconnected == 0);
+    assert_eq!(s.tls_opened + s.tls_reused + s.dot_pipelined, 24);
+    assert!(s.tls_opened <= 2 && s.tls_reconnected == 0);
+    if proto == "DOT" {
+        assert_eq!((s.tls_opened, s.tls_reused, s.dot_pipelined), (1, 11, 12));
+    }
     let t = tun.stats();
     assert_eq!(
         (
@@ -369,7 +380,7 @@ fn encrypted_tunnel(tls: Callbacks, port: u16, proto: &str, path: &str) {
         ),
         (12, 12, 12, 0, 0)
     );
-    println!("TLS_TUN {proto} domains=12 queries=24 opened={} reused={} udp=12 cleartext=0 elapsed_us={}",s.tls_opened,s.tls_reused,start.elapsed().as_micros());
+    println!("TLS_TUN {proto} domains=12 queries=24 opened={} reused={} pipelined={} udp=12 cleartext=0 elapsed_us={}",s.tls_opened,s.tls_reused,s.dot_pipelined,start.elapsed().as_micros());
 }
 
 // New names prevent the cache or identical-question coalescing from hiding load.

@@ -51,8 +51,6 @@ jobs:
           persist-credentials: false
           sparse-checkout: native/weave-core
       - name: Repeat slow readers, deadline and capacity recovery
-        env:
-          WEAVE_LOG_PROGRESS: 1
         run: |
           result=0
           for pass in {1..8}; do

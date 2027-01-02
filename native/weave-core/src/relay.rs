@@ -240,11 +240,17 @@ fn run(
             }
             let reading_up = t.upload.reading();
             let reading_down = t.download.reading();
+            let up = t.upload.count;
+            let down = t.download.count;
             let progress = t.step(left, right, &mut scratch, now);
+            let resumed = u64::from(!reading_up) * (t.upload.count - up)
+                + u64::from(!reading_down) * (t.download.count - down);
             let stalls = u64::from(reading_up && t.upload.pending.is_some())
                 + u64::from(reading_down && t.download.pending.is_some());
-            if stalls > 0 {
-                shared.state.lock().unwrap().stats.tcp_backpressure += stalls;
+            if stalls > 0 || resumed > 0 {
+                let mut state = shared.state.lock().unwrap();
+                state.stats.tcp_backpressure += stalls;
+                state.stats.tcp_resumed_bytes += resumed;
             }
             let outcome = match progress {
                 Err(_) => Outcome::Failed,

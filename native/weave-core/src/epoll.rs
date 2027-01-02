@@ -96,7 +96,13 @@ impl Tunnel {
         q.change(self.remote.as_ref(), key << 1 | 1, old[1], right)
     }
 
-    fn step(&mut self, event: Event, scratch: &mut [u8], now: Instant) -> io::Result<()> {
+    fn step(
+        &mut self,
+        shared: &Shared,
+        event: Event,
+        scratch: &mut [u8],
+        now: Instant,
+    ) -> io::Result<()> {
         let (incoming, outgoing, src, dst) = if event.token & 1 == 0 {
             (
                 &mut self.upload,
@@ -116,7 +122,11 @@ impl Tunnel {
             incoming.step(src, dst, true, false, scratch, now)?;
         }
         if event.mask & (OUTPUT | ERROR) != 0 && outgoing.pending.is_some() {
+            let before = outgoing.count;
             outgoing.step(dst, src, false, true, scratch, now)?;
+            if before != outgoing.count {
+                shared.state.lock().unwrap().stats.tcp_resumed_bytes += outgoing.count - before;
+            }
         }
         Ok(())
     }
@@ -173,7 +183,7 @@ pub(super) fn run(
             };
             let old = t.interests();
             let status = t
-                .step(event, &mut scratch, now)
+                .step(shared, event, &mut scratch, now)
                 .and_then(|()| t.sync(&q, key, old));
             let outcome = match status {
                 Err(_) => Outcome::Failed,

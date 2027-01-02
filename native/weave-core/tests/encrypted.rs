@@ -49,10 +49,31 @@ impl Fixture {
     fn response(&self, request: &[u8]) -> Vec<u8> {
         let dot = !request.starts_with(b"POST ");
         let q = if dot {
-            assert_eq!(
-                u16::from_be_bytes(request[..2].try_into().unwrap()) as usize,
-                request.len() - 2
-            );
+            let split = 2 + u16::from_be_bytes(request[..2].try_into().unwrap()) as usize;
+            if split < request.len() {
+                let (first, second) = request.split_at(split);
+                assert_eq!((first[split - 3], second[second.len() - 3]), (1, 28));
+                assert_ne!(&first[2..4], &second[2..4]);
+                let a = self.response(first);
+                let mut b = self.response(second);
+                match self.0 {
+                    "duplicate-id" => b[2..4].copy_from_slice(&a[2..4]),
+                    "wrong-kind" => b[split - 3] = 1,
+                    "missing" => return a,
+                    "extra" => return [a.clone(), b, a].concat(),
+                    "servfail6" => {
+                        b[5] = 0x82;
+                        b[9] = 0;
+                        b.truncate(split);
+                        b[..2].copy_from_slice(&second[..2]);
+                    }
+                    "in-order" => return [a, b].concat(),
+                    _ => (),
+                }
+                // Deliver AAAA first to check matching by ID and question.
+                return [b, a].concat();
+            }
+            assert_eq!(split, request.len());
             &request[2..]
         } else {
             let n = request.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
@@ -185,9 +206,50 @@ fn encrypted_families_share_the_cache() {
 }
 
 #[test]
+fn dual_dot_uses_one_write_and_matches_both_reply_orders() {
+    for mode in ["", "in-order", "servfail6"] {
+        let p = policy(DOT, mode);
+        let r = p.resolver().unwrap();
+        for name in ["alpha.test", "beta.test"] {
+            let ips = r.resolve(name).unwrap();
+            assert_eq!(ips[0], Ipv4Addr::LOCALHOST);
+            if mode == "servfail6" {
+                assert_eq!(ips.len(), 1);
+            } else {
+                assert_eq!(ips[1], Ipv6Addr::LOCALHOST);
+            }
+        }
+        let s = r.stats();
+        assert_eq!(
+            (
+                s.dot_queries,
+                s.dot_pipelined,
+                s.tls_opened,
+                s.tls_reused,
+                s.tls_idle
+            ),
+            (4, 2, 1, 1, 1)
+        );
+        assert_eq!(s.entries, if mode == "servfail6" { 0 } else { 2 });
+    }
+}
+
+#[test]
 fn dns_failure_never_uses_cleartext_or_caches_an_error() {
     for (kind, failures) in [
-        (DOT, &["short", "truncated", "mismatch", "error"][..]),
+        (
+            DOT,
+            &[
+                "short",
+                "truncated",
+                "mismatch",
+                "error",
+                "duplicate-id",
+                "wrong-kind",
+                "missing",
+                "extra",
+            ][..],
+        ),
         (
             DOH,
             &[
