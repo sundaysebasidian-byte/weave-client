@@ -388,6 +388,7 @@ test "$(stat -c %a "$exported")" = 600
 cmp <(sed 's/mixed-port: 42424/mixed-port: 42427/' "$valid") "$exported"
 export_sha="$(sha256sum "$exported")"
 test "$(app_state)" = "$export_before"
+xdotool windowfocus "$window"
 xdotool key --clearmodifiers alt+d
 wait_marker WEAVE_TEMPLATE_DELETE_REVIEW_OK
 xdotool key --clearmodifiers space

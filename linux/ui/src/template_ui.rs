@@ -139,6 +139,11 @@ impl Templates {
         (body,h)
     }
     fn smoke()->bool { std::env::var("WEAVE_UI_SMOKE").ok().as_deref()==Some("config-preview") }
+    fn focus_in_subtree(widget:&impl IsA<gtk::Widget>)->bool{
+        let widget:&gtk::Widget=widget.as_ref();
+        widget.is_mapped()&&widget.root().and_then(|root|root.focus())
+            .is_some_and(|focus|focus.eq(widget)||focus.is_ancestor(widget))
+    }
     fn selected(&self)->Option<u16> {
         let port=self.list.active_id()?.parse::<u16>().ok()?;
         self.snapshot.borrow().as_ref()?.ports().contains(&port).then_some(port)
@@ -190,9 +195,7 @@ impl Templates {
                 h.manual_input.grab_focus();
                 // GtkEntry may delegate actual focus to its internal editable
                 // GtkText. Verify the exact focus subtree, not Entry::has_focus.
-                let entry=h.manual_input.clone().upcast::<gtk::Widget>();
-                let focused=h.manual_input.root().and_then(|root|root.focus())
-                    .is_some_and(|focus|focus==entry||focus.is_ancestor(&entry));
+                let focused=Self::focus_in_subtree(&h.manual_input);
                 if focused{
                     if Self::smoke(){eprintln!("WEAVE_TEMPLATE_MANUAL_ENTRY_FOCUSED");}
                     return glib::ControlFlow::Break;
@@ -333,7 +336,7 @@ impl Templates {
                 if Self::smoke(){
                     assert_eq!(h.selected(),Some(port));
                     assert!(h.delete.is_sensitive()&&h.apply.is_sensitive());
-                    assert!(h.apply.has_focus());
+                    assert!(Self::focus_in_subtree(&h.apply));
                     eprintln!("WEAVE_TEMPLATE_APPLY_OK port={port}");
                     eprintln!("WEAVE_TEMPLATE_APPLY_READY");
                 }
@@ -461,6 +464,7 @@ impl Templates {
             dialog.hide();h.export_dialog.borrow_mut().take();
             let Some(path)=path else{
                 h.busy.set(false);h.controls();
+                if h.export.is_mapped()&&h.export.is_sensitive(){h.export.grab_focus();}
                 h.export_status.set_text(if response==gtk::ResponseType::Accept{"只接受明确选择的本机文件；未导出。"}else{"已取消；未创建任何文件。"});
                 if Self::smoke(){eprintln!("WEAVE_TEMPLATE_EXPORT_CANCELLED");}
                 return;
@@ -478,10 +482,10 @@ impl Templates {
                     .unwrap_or(Err(TemplateExportError::Snapshot(LocalError::Io)));
                 task.busy.set(false);task.writing.set(false);
                 let close=task.close_after.replace(false);
+                let success=result.is_ok();
                 match result{
                     Ok(())=>{
                         task.export_status.set_text("已创建并核对规范直连模板文件；未覆盖原有文件。");
-                        if Self::smoke(){eprintln!("WEAVE_TEMPLATE_EXPORT_NATIVE_OK port={port} exact-private-new-file");}
                     }
                     Err(TemplateExportError::Snapshot(error))=>{
                         task.invalidate_list();task.clear_applied();
@@ -492,6 +496,8 @@ impl Templates {
                     }
                 }
                 task.controls();
+                if !close&&task.export.is_mapped()&&task.export.is_sensitive(){task.export.grab_focus();}
+                if success&&Self::smoke(){eprintln!("WEAVE_TEMPLATE_EXPORT_NATIVE_OK port={port} exact-private-new-file");}
                 if close{if let Some(window)=task.window.upgrade(){window.close();}}
             });
         });
@@ -532,7 +538,7 @@ impl Templates {
         self.controls();
         self.manual_confirm.grab_focus();
         if Self::smoke(){
-            assert!(self.manual_confirm.has_focus());
+            assert!(Self::focus_in_subtree(&self.manual_confirm));
             eprintln!("WEAVE_TEMPLATE_MANUAL_REVIEW {}",if replacing{"replace"}else{"create"});
         }
     }
@@ -582,7 +588,7 @@ impl Templates {
             self.delete.set_label(&format!("确认删除端口 {port}（点击或空格）"));
             self.status.set_text("点击确认或按空格，仅删除选中的本地模板。");
             self.delete.grab_focus();
-            if Self::smoke() {assert!(self.delete.has_focus());eprintln!("WEAVE_TEMPLATE_DELETE_REVIEW_OK");}
+            if Self::smoke() {assert!(Self::focus_in_subtree(&self.delete));eprintln!("WEAVE_TEMPLATE_DELETE_REVIEW_OK");}
             return;
         }
         let Some(store)=self.store.clone() else {return;};
