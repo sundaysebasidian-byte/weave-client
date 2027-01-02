@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: weave-core-lab-${{ github.ref }}-${{ contains(github.event.head_commit.message, '[soak]') }}-${{ contains(github.event.head_commit.message, '[sweep]') }}
+  group: weave-core-lab-${{ github.ref }}-${{ contains(github.event.head_commit.message, '[soak]') }}-${{ contains(github.event.head_commit.message, '[wide]') }}
   cancel-in-progress: true
 defaults:
   run:
@@ -42,9 +42,9 @@ jobs:
             target/release/examples/compare --soak target/release/weave-core target/soak 1800
           fi
   sweep:
-    if: contains(github.event.head_commit.message, '[sweep]') || contains(github.event.head_commit.message, '[tls-load]')
+    if: contains(github.event.head_commit.message, '[sweep]') || contains(github.event.head_commit.message, '[wide]')
     runs-on: windows-2025
-    timeout-minutes: 12
+    timeout-minutes: 27
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -54,9 +54,12 @@ jobs:
         run: |
           cargo build --offline --locked --release --bin weave-core --example compare
           python validation/compare.py --sweep
+      - name: Validate the Windows default under sustained traffic for 15 minutes
+        if: contains(github.event.head_commit.message, '[wide]')
+        run: target/release/examples/compare --soak target/release/weave-core target/soak-default 900
   scale:
     runs-on: windows-2025
-    timeout-minutes: 12
+    timeout-minutes: 27
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -66,6 +69,9 @@ jobs:
         run: |
           cargo build --offline --locked --release --bin weave-core --example compare
           python validation/compare.py --scale
+      - name: Hold 511 active sessions while rotating the last slot for 15 minutes
+        if: contains(github.event.head_commit.message, '[wide]')
+        run: target/release/examples/compare --soak-512 target/release/weave-core target/soak-512 900
   host:
     strategy:
       fail-fast: false

@@ -26,12 +26,36 @@ fn dns() -> (SocketAddr, Arc<AtomicU64>) {
 }
 
 fn sample(pid: u32, t: Instant, rounds: u64, churn: u64, reloads: u64) {
-    let mem = rss(pid);
-    let workers = threads(pid);
-    println!("SOAK seconds={} rss_kib={mem} threads={workers} batches={rounds} churn={churn} reloads={reloads}",t.elapsed().as_secs());
+    #[cfg(not(windows))]
+    let memory = format!("rss_kib={} threads={}", rss(pid), threads(pid));
+    #[cfg(windows)]
+    let memory = {
+        let output = Command::new("powershell.exe")
+            .args(["-NoProfile","-NonInteractive","-Command",&format!(
+                "$p=Get-Process -Id {pid}; $p.WorkingSet64; $p.Threads.Count; $p.HandleCount; $p.PrivateMemorySize64"
+            )]).output().unwrap();
+        assert!(output.status.success());
+        let data = String::from_utf8(output.stdout).unwrap();
+        let counters: Vec<u64> = data
+            .split_whitespace()
+            .map(|v| v.parse().unwrap())
+            .collect();
+        assert_eq!(counters.len(), 4);
+        format!(
+            "rss_kib={} threads={} handles={} private_kib={}",
+            counters[0] / 1024,
+            counters[1],
+            counters[2],
+            counters[3] / 1024
+        )
+    };
+    println!(
+        "SOAK seconds={} {memory} batches={rounds} churn={churn} reloads={reloads}",
+        t.elapsed().as_secs()
+    );
 }
 
-pub(super) fn run(program: &str, dir: &Path, seconds: u64) {
+pub(super) fn run(program: &str, dir: &Path, seconds: u64, wide: bool) {
     assert!(seconds > 0);
     let dest = echo();
     let udp = udp_echo();
@@ -39,9 +63,13 @@ pub(super) fn run(program: &str, dir: &Path, seconds: u64) {
     fs::create_dir(dir).unwrap();
     let rules = dir.join("soak.rules");
     fs::write(&rules,format!("DNS,{server},A\nDOMAIN,rotate.test,DIRECT\nIP-CIDR,127.0.0.0/8,DIRECT,no-resolve\nMATCH,REJECT\n")).unwrap();
+    let mut command = Command::new(program);
+    command.arg(rules);
+    if wide {
+        command.args(["0", "4", "512"]);
+    }
     let mut child = Proxy(
-        Command::new(program)
-            .arg(rules)
+        command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -59,8 +87,8 @@ pub(super) fn run(program: &str, dir: &Path, seconds: u64) {
         .parse()
         .unwrap();
     let input = child.0.stdin.as_mut().unwrap();
-    const N: usize = 120;
-    let mut peers: Vec<_> = (0..N).map(|_| tunnel(addr, dest)).collect();
+    let persistent = if wide { 507 } else { 120 };
+    let mut peers: Vec<_> = (0..persistent).map(|_| tunnel(addr, dest)).collect();
     let mut datagrams: Vec<_> = (0..4).map(|_| Datagram::open(addr, udp)).collect();
     let mut data = [0x5a; 8192];
     let mut reply = [0; 8192];
@@ -89,11 +117,11 @@ pub(super) fn run(program: &str, dir: &Path, seconds: u64) {
         }
         data[..8].copy_from_slice(&rounds.to_be_bytes());
         for (i, s) in peers.iter_mut().enumerate() {
-            data[8] = i as u8;
+            data[8..10].copy_from_slice(&(i as u16).to_be_bytes());
             s.write_all(&data).unwrap();
         }
         for (i, s) in peers.iter_mut().enumerate() {
-            data[8] = i as u8;
+            data[8..10].copy_from_slice(&(i as u16).to_be_bytes());
             s.read_exact(&mut reply).unwrap();
             assert!(reply == data, "bad payload in batch {rounds} tunnel {i}");
         }
@@ -134,7 +162,7 @@ pub(super) fn run(program: &str, dir: &Path, seconds: u64) {
         assert!(stats.contains(&format!("{field}: 0,")), "{stats}");
     }
     for (name, count) in [
-        ("completed", N as u64 + 4 + churn),
+        ("completed", persistent as u64 + 4 + churn),
         ("udp_received", 4 * rounds),
         ("udp_sent", 4 * rounds),
     ] {
@@ -142,5 +170,5 @@ pub(super) fn run(program: &str, dir: &Path, seconds: u64) {
     }
     writeln!(input, "stop").unwrap();
     assert!(child.0.wait().unwrap().success());
-    println!("SOAK_OK seconds={} tcp_bytes={} udp_packets={} dns_queries={churn} reloads={reloads} active=0",start.elapsed().as_secs(),rounds*N as u64*8192,rounds*4);
+    println!("SOAK_OK seconds={} tcp_bytes={} udp_packets={} dns_queries={churn} reloads={reloads} active=0",start.elapsed().as_secs(),rounds*persistent as u64*8192,rounds*4);
 }

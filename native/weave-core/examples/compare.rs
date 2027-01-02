@@ -521,8 +521,13 @@ fn main() {
             scale(&args);
             return;
         }
-        if flag == "--soak" {
-            soak::run(program, Path::new(directory), seconds.parse().unwrap());
+        if flag == "--soak" || flag == "--soak-512" {
+            soak::run(
+                program,
+                Path::new(directory),
+                seconds.parse().unwrap(),
+                flag == "--soak-512",
+            );
             return;
         }
     }
@@ -537,7 +542,13 @@ fn main() {
     let dest = echo();
     let udp = udp_echo();
     interop(&args[1], &args[2], dir, dest, udp);
-    let engines = [("weave", 1), ("mihomo", 2), ("previous", 3), ("eight", 1)];
+    let alternative = if cfg!(windows) { "workers-4" } else { "eight" };
+    let engines = [
+        ("weave", 1),
+        ("mihomo", 2),
+        ("previous", 3),
+        (alternative, 1),
+    ];
     // Balance position and immediate predecessor over the four rounds.
     for round in 1..=4 {
         for offset in [0, 1, 3, 2] {

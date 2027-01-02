@@ -106,7 +106,10 @@ pub struct Stats {
 
 impl Core {
     pub fn bind(port: u16, policy: Policy, limit: usize) -> io::Result<Self> {
-        Self::bind_with_relays(port, policy, limit, 4.min(limit))
+        // The Windows 128-tunnel sweep favors two ports. Keep four for the
+        // larger capacity profile tested with 512 simultaneous tunnels.
+        let workers = if cfg!(windows) && limit <= 128 { 2 } else { 4 };
+        Self::bind_with_relays(port, policy, limit, workers.min(limit))
     }
 
     pub fn bind_with_relays(
