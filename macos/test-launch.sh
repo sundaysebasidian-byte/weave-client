@@ -38,9 +38,9 @@ PY_CHECK
     python3 -B "$macos_root/Tools/LightweightQA/test_main_host.py"
     python3 -B "$macos_root/Tools/LightweightQA/test_memory_regions.py"
     python3 -B "$macos_root/Tools/LightweightQA/test_connected_main_host.py"
-    # One matched, controlled-connected supplemental tour, not another
-    # offline timing repeat. Existing original lightweight and smoke gates
-    # remain mandatory. Local relay only; no public test destination.
+    # Keep the existing controlled-connected supplemental tour. The distinct
+    # offline scale case uses a larger library, not another 150-node timing
+    # repeat. Original lightweight/smoke gates remain mandatory; local relay only.
     python3 -B "$macos_root/Tools/LightweightQA/connected-main-host.py" "$app" "$evidence/main-host-connected" || host_status=$?
     python3 - "$evidence/main-host-connected/terminal.json" <<'PY_HOST'
 import json, sys
@@ -54,14 +54,18 @@ PY_HOST
     if [[ "$host_status" != 0 ]]; then
       echo "HOLD: separate controlled connected main-host observation exit $host_status"
     fi
-    # Only proven pre-launch reversibility HOLD and exact fixture cleanup
-    # admit the offline fallback. Never continue after uncertain network state.
-    if python3 - "$evidence/main-host-connected/terminal.json" <<'PY_FALLBACK'
+    # A completed connected comparison with exact cleanup, or the original
+    # proven pre-launch reversible HOLD, admits the independent offline scale
+    # case. Never continue after an incomplete attempted connection or unknown
+    # network state, and never treat a different fixture as a connected pass.
+    if python3 - "$evidence/main-host-connected/terminal.json" "$host_status" <<'PY_FALLBACK'
 import json, sys
 from pathlib import Path
 r=json.loads(Path(sys.argv[1]).read_text())
-sys.exit(0 if r.get("offlineFallbackEligible") is True and r.get("connectionAttempted") is False
-         and r.get("fixtureCleanupExact") is True and r.get("actualConnectedComparisonComplete") is False else 1)
+complete = r.get("actualConnectedComparisonComplete") is True and sys.argv[2] == "0"
+safe_prelaunch = (r.get("offlineFallbackEligible") is True and r.get("connectionAttempted") is False
+                  and r.get("actualConnectedComparisonComplete") is False)
+sys.exit(0 if r.get("fixtureCleanupExact") is True and (complete or safe_prelaunch) else 1)
 PY_FALLBACK
     then
       offline_status=0
@@ -70,9 +74,9 @@ PY_FALLBACK
 import json, sys
 from pathlib import Path
 r=json.loads(Path(sys.argv[1]).read_text())
-assert r["safeToContinue"] is True and r["fixture"] == "offline-150-node-main-app-only"
+assert r["safeToContinue"] is True and r["fixture"] == "offline-6-provider-3000-node-main-app-only"
 if r["actualComparisonComplete"] is not True:
-    print("HOLD: offline fallback comparison incomplete")
+    print("HOLD: independent offline scale comparison incomplete")
 PY_OFFLINE
       if [[ "$offline_status" != 0 ]]; then
         echo "HOLD: separate offline main-host observation exit $offline_status"

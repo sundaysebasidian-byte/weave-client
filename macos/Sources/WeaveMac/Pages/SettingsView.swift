@@ -21,10 +21,7 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        // General preferences are model-backed. Defer its below-viewport
-        // view graph while retaining the original ScrollView and tab binding;
-        // connection/network/about editor and inspection pages stay eager.
-        WeavePage(lazyContent: tab.wrappedValue == .general) {
+        WeavePage {
             PageHeader(title: "设置") {
                 WeaveSegments(values: Tab.allCases, title: \.title, selected: tab.wrappedValue) { tab.wrappedValue = $0 }
             }
@@ -99,7 +96,7 @@ struct SettingsView: View {
     }
 
     private var general: some View {
-        WeaveGroup(title: "启动与后台", growing: true) {
+        WeaveGroup(title: "启动与后台") {
             toggle("power", "开机启动", isOn: preferences.opensAtLogin) { preferences.setOpensAtLogin($0) }
             if !preferences.loginItemMessage.isEmpty {
                 Text(L(preferences.loginItemMessage)).font(.system(size: 12)).foregroundStyle(Color.weaveError)

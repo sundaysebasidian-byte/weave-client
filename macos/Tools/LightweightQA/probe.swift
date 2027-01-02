@@ -23,6 +23,58 @@ if args.count == 5, args[1] == "seed" {
     let key = try Data(contentsOf: URL(fileURLWithPath: args[2]))
     guard key.count == 32 else { exit(64) }
     let mode = args[4]
+    if mode == "host-scale" {
+        // Only the explicitly owned offline supplemental scale fixture.
+        // No external endpoints, user subscription contents, production key,
+        // or changes to the ordinary/connected 150-node seed modes.
+        guard env["WEAVE_MAIN_HOST_COMPARISON"] == "1",
+              env["WEAVE_MAIN_HOST_SCALE_COMPARISON"] == "1",
+              env["WEAVE_MAIN_HOST_CONNECTED_COMPARISON"] != "1" else { exit(64) }
+        func nodeName(_ provider: Int, _ node: Int) -> String {
+            "🇭🇰 " + String(format: "Scale S%02d N%04d", provider, node) +
+                (provider == 5 && node.isMultiple(of: 10) ? " Retired" : "") + " x1"
+        }
+        func profile(_ provider: Int, _ count: Int) -> String {
+            "proxies:\n" + (1...count).map { node in
+                "  - {name: '\(nodeName(provider,node))', type: http, server: example.invalid, port: \(10000+provider*600+node)}"
+            }.joined(separator: "\n") + "\n"
+        }
+        var entries: [[String: Any]] = []
+        var currentBytes = 0
+        var previousBytes = 0
+        for provider in 1...6 {
+            let payload = profile(provider, 500)
+            currentBytes += payload.utf8.count
+            var entry: [String: Any] = [
+                "id": String(format: "20000000-0000-4000-8000-%012d", provider),
+                "name": String(format: "Scale QA %02d", provider), "source": "",
+                "nodeCount": 500, "updatedAt": 0, "payload": payload
+            ]
+            switch provider {
+            case 2: entry["options"] = ["hiddenWords": ["no fixture match"]]
+            case 3: entry["options"] = ["maxMultiplier": 3.0]
+            case 4: entry["options"] = ["hidden": [nodeName(provider, 250)]]
+            case 5: entry["options"] = ["hiddenWords": ["Retired"]]
+            case 6: entry["options"] = ["hidden": ["no longer present"], "aliases": [nodeName(provider, 1): "Local alias"]]
+            default: break
+            }
+            if provider == 2 || provider == 5 {
+                let previous = profile(provider, 480)
+                previousBytes += previous.utf8.count
+                entry["previous"] = previous
+            }
+            entries.append(entry)
+        }
+        let plain = try JSONSerialization.data(withJSONObject: entries, options: [.sortedKeys])
+        let box = try AES.GCM.seal(plain, using: SymmetricKey(data: key))
+        guard let data = box.combined else { exit(65) }
+        try data.write(to: URL(fileURLWithPath: args[3]), options: .atomic)
+        let fixtureSHA = SHA256.hash(data: plain).map { String(format: "%02x", $0) }.joined()
+        emit(["ok": true, "providers": 6, "nodesPerProvider": 500, "sourceNodeCount": 3000,
+              "expectedOfferedCounts": [500,500,500,499,450,500], "currentPayloadBytes": currentBytes,
+              "previousPayloadBytes": previousBytes, "plaintextBytes": plain.count, "fixturePlainSHA256": fixtureSHA])
+        exit(0)
+    }
     var server = "example.invalid", port = 9
     if mode.hasPrefix("host-connected:") {
         guard env["WEAVE_MAIN_HOST_CONNECTED_COMPARISON"] == "1",
@@ -275,6 +327,34 @@ if action == "close-main" {
     let status = press(close)
     emit(["ok": accepted(status), "pid": pid, "singlePress": true, "axResult": status.rawValue])
     exit(accepted(status) ? 0 : 1)
+}
+if action == "host-scale-ready" {
+    // Read-only actual ordinary Home in the exact disposable scale fixture.
+    // An enabled connect control witnesses the completed node-cache policy;
+    // do not dispatch it or make a network request.
+    guard env["WEAVE_MAIN_HOST_SCALE_COMPARISON"] == "1",
+          env["WEAVE_MAIN_HOST_CONNECTED_COMPARISON"] != "1",
+          wanted == pid, actualWindows().count == 1, let win = actualWindows().first,
+          let origin = point(win), let extent = size(win),
+          let cg = ownedWindows(pid),
+          cg.filter({ kind($0) == "main" && ($0["visible"] as? Bool) == true }).count == 1,
+          app.activationPolicy == .regular else { fail("scale Home not uniquely observable") }
+    let frame = CGRect(origin: origin, size: extent)
+    func visibleContent(_ e: AXUIElement) -> Bool {
+        guard own(e), let p = point(e), let s = size(e), s.width > 0, s.height > 0,
+              p.x > origin.x+185 else { return false }
+        return frame.contains(CGPoint(x: p.x+s.width/2, y: p.y+s.height/2))
+    }
+    let nodes = all([win]).filter { role($0) == kAXButtonRole && visibleContent($0) && pressable($0) }
+    let chooser = nodes.filter { e in
+        labels(e).contains("选择节点") && labels(e).contains("Scale QA 01")
+    }
+    let power = nodes.filter { e in
+        labels(e).contains("连接") && (value(e, kAXEnabledAttribute) as? NSNumber)?.boolValue == true
+    }
+    emit(["ok": true, "pid": pid, "readyScaleHome": chooser.count == 1 && power.count == 1 ? 1 : 0,
+          "scaleChooserMatches": chooser.count, "enabledConnectMatches": power.count])
+    exit(0)
 }
 if action == "host-connected-home" {
     // Read-only actual visible Home witness, scoped only to this exact process.

@@ -8,6 +8,72 @@ import Testing
 
 @Suite("Subscription selection and staged refresh") @MainActor
 struct SubscriptionSelectionTests {
+
+    @Test func homeObservationIgnoresUnrelatedModelPulsesAndKeepsRelevantInputs() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.close() }
+        let model = fixture.model()
+        try await settle(model)
+        let home = HomeModelObservation(model: model)
+        #expect(home.model === model)
+        var homeEvents = 0, allEvents = 0
+        let h = home.objectWillChange.sink { homeEvents += 1 }
+        let a = model.objectWillChange.sink { allEvents += 1 }
+        defer { h.cancel(); a.cancel() }
+
+        // Actual AppModel publishers, no import/connection or device action.
+        for index in 0..<64 {
+            model.importLink = "fixture-\(index)"
+            model.transferBusy = index.isMultiple(of: 2)
+        }
+        #expect(allEvents == 128)
+        #expect(homeEvents == 0)
+
+        let second = fixture.vault.subscriptions[1]
+        model.selectSubscription(second.id)
+        #expect(homeEvents > 0)
+        #expect(home.model.selectedSubscriptionID == second.id)
+        var previous = homeEvents
+        model.selectNode("Beta")
+        #expect(homeEvents > previous)
+        #expect(home.model.selectedNodeName == "Beta")
+        previous = homeEvents
+        model.updateRouting { $0.mode = .global }
+        #expect(homeEvents > previous)
+        #expect(home.model.routing.mode == .global)
+        previous = homeEvents
+        model.tunEnabled.toggle() // pure fixture publisher; do not start or modify a network session.
+        #expect(homeEvents > previous)
+        #expect(home.model.tunEnabled == model.tunEnabled)
+
+        // A real library publication changes the selected subscription's
+        // label immediately; a subsequent real filter updates the node cache.
+        previous = homeEvents
+        try fixture.vault.modify(second.id) { $0.name = "Renamed fixture" }
+        #expect(homeEvents > previous)
+        #expect(home.model.selectedSubscription?.name == "Renamed fixture")
+        previous = homeEvents
+        try fixture.vault.modify(second.id) {
+            var options = $0.settings
+            options.aliases["Beta"] = "Hidden fixture"
+            options.hiddenWords = ["Hidden fixture"]
+            $0.options = options
+        }
+        try await settle(model)
+        #expect(homeEvents > previous)
+        #expect(home.model.selectedNodes.isEmpty)
+
+        // Preserve the first direct core will-change signal. This is a pure
+        // publisher witness, not a real connection or a claim about traffic.
+        previous = homeEvents
+        model.core.objectWillChange.send()
+        #expect(homeEvents == previous + 1)
+        // Exit latency remains an independent direct ConnectionView observer.
+        previous = homeEvents
+        model.core.live.exit.latency = .measuring
+        #expect(homeEvents == previous)
+        await model.shutdown()
+    }
     @Test func mainPageGraphReceivesDirectModalChangesButNotUnrelatedModelPulses() async throws {
         let fixture = try await Fixture()
         defer { fixture.close() }

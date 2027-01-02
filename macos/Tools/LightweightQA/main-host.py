@@ -341,6 +341,96 @@ class HostJourney(Journey):
         check(stages == {a+"-"+s for a in ("baseline","candidate") for s in STAGES},
               "missing paired host resource stages")
 
+SCALE_FIXTURE = "offline-6-provider-3000-node-main-app-only"
+SCALE_JOURNEY_FIXTURE = "offline-synthetic-6-providers-3000-nodes"
+SCALE_NUMERIC = {"providers":6, "nodesPerProvider":500, "sourceNodeCount":3000,
+                 "currentPayloadBytes":276454, "previousPayloadBytes":88722}
+SCALE_OFFERED = [500,500,500,499,450,500]
+
+def checked_scale_seed(row):
+    # Scalar native seed custody only. Counts are the deterministic fixture's
+    # expected offered rows, not an observation of a product parser result.
+    keys = {"ok",*SCALE_NUMERIC,"expectedOfferedCounts","plaintextBytes","fixturePlainSHA256"}
+    check(type(row) is dict and set(row)==keys and row["ok"] is True and
+          all(type(row[k]) is int and row[k]==v for k,v in SCALE_NUMERIC.items()) and
+          type(row["expectedOfferedCounts"]) is list and
+          all(type(x) is int for x in row["expectedOfferedCounts"]) and
+          row["expectedOfferedCounts"]==SCALE_OFFERED and
+          type(row["plaintextBytes"]) is int and 365176<row["plaintextBytes"]<405176 and
+          type(row["fixturePlainSHA256"]) is str and
+          re.fullmatch("[0-9a-f]{64}",row["fixturePlainSHA256"]),
+          "invalid scale fixture scalar seed")
+    return row
+
+def scale_home_ready(row,pid):
+    return (native_pass(row) and type(row.get("pid")) is int and row["pid"]==pid and
+            all(type(row.get(key)) is int and row[key]==1 for key in
+                ("readyScaleHome","scaleChooserMatches","enabledConnectMatches")))
+
+class LargeHostJourney(HostJourney):
+    """Distinct offline scale scenario only; the inherited original ordinary
+    lifecycle and the ConnectedJourney subclass keep the 150-node seed."""
+    def save(self):
+        (self.out/"journey.json").write_text(json.dumps({"schema":1,
+            "fixture":SCALE_JOURNEY_FIXTURE,"rows":self.rows,
+            "memory":self.memory,"cleanup":self.cleanup},indent=2,sort_keys=True)+"\n")
+
+    def seed(self,mode="full"):
+        check(mode=="full","scale fixture may not replace original empty-vault tests")
+        result=command([self.probe,"seed",self.work/"fixture.key",self.vault,"host-scale"])
+        row=checked_scale_seed(json.loads(result.stdout.decode()))
+        self.event("host-scale-seed",**row)
+
+    def launch(self,app,stage,*,cold=False,cg_only=False):
+        if cold or cg_only or not stage.endswith("-ordinary"):
+            return super().launch(app,stage,cold=cold,cg_only=cg_only)
+        # Measure observed LaunchServices -> real enabled Home under the same
+        # bounded PID/AX/census observation overhead in both arms. Retain only
+        # sampled resource maxima, never call it the true process peak.
+        self.begin(stage)
+        idle_product()
+        self.current,self.pid=app,None
+        started=time.monotonic_ns()
+        command(["open","-n",app])
+        limit=time.monotonic()+12
+        while time.monotonic()<limit:
+            row=self.native("pid",app,allowed_failure=True,timeout=4)
+            if native_pass(row) and type(row.get("pid")) is int and row["pid"]>1:
+                self.pid=row["pid"]
+                break
+            time.sleep(.15)
+        check(self.pid is not None,"owned process never appeared")
+        arm=stage.removesuffix("-ordinary")
+        limit=time.monotonic()+18
+        samples=[]
+        ready=False
+        while time.monotonic()<limit:
+            sample=self.own_sample(stage+"-sample")
+            check(sample["pid"]==self.pid,"scale startup PID changed")
+            sample.pop("stage")
+            samples.append(sample)
+            self.event("host-scale-startup-sample",arm=arm,ordinal=len(samples),**sample)
+            witness=self.native("host-scale-ready",app,self.pid,allowed_failure=True,timeout=6)
+            if scale_home_ready(witness,self.pid):
+                ready=True
+                break
+            time.sleep(.10)
+        check(ready,"actual scale Home cache-ready witness unavailable")
+        elapsed=(time.monotonic_ns()-started)/1e6
+        footprints=[r["physicalMiB"] for r in samples if r["physicalMiB"] is not None]
+        self.event("host-scale-startup-ready",arm=arm,pid=self.pid,
+                   enabledConnectMatches=witness["enabledConnectMatches"],
+                   scaleChooserMatches=witness["scaleChooserMatches"],nativeExit=witness["nativeExit"],
+                   semanticReadyMs=elapsed,sampleCount=len(samples),
+                   sampledRSSKiBMax=max(r["rssKiB"] for r in samples),
+                   sampledPhysicalMiBMax=max(footprints) if len(footprints)==len(samples) else None,
+                   physicalSamples=len(footprints),sampledNotTruePeak=True)
+        # Preserve the ordinary real native visibility milestone too. The
+        # inherited arm immediately rechecks the original ready-main rail.
+        self.observe(stage,"state")
+        check(type(self.pid) is int and self.pid>1,"invalid owned pid")
+
+
 def main():
     privacy_preflight()
     check(len(sys.argv) == 3, "usage: main-host.py candidate.app evidence")
@@ -355,6 +445,7 @@ def main():
     check(not baseline.exists() and not baseline.is_symlink(), "baseline fixture already exists")
     baseline.mkdir(mode=0o700, exist_ok=False)
     os.environ["WEAVE_MAIN_HOST_COMPARISON"] = "1"
+    os.environ["WEAVE_MAIN_HOST_SCALE_COMPARISON"] = "1"
     j = None
     work = None
     error = None
@@ -362,7 +453,7 @@ def main():
     try:
         old = prepare_old(baseline)
         work = Path(tempfile.mkdtemp(prefix="weave-main-host-fixture.",dir=runner))
-        j = HostJourney(old,trial,out,work)
+        j = LargeHostJourney(old,trial,out,work)
         j.setup()
         j.run()
     except Exception as exc:
@@ -386,7 +477,7 @@ def main():
             idle_product()
             safe = True
         (out/"terminal.json").write_text(json.dumps({"actualComparisonComplete":error is None and safe,
-              "safeToContinue":safe,"error":error,"fixture":"offline-150-node-main-app-only",
+              "safeToContinue":safe,"error":error,"fixture":SCALE_FIXTURE,
               "hardwareClaim":False,"baselineOrder":"first","candidateOrder":"second"},sort_keys=True)+"\n")
         if safe:
             if work is not None:
