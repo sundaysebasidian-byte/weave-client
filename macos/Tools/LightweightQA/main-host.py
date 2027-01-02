@@ -271,6 +271,16 @@ class HostJourney(Journey):
         print("WEAVE_MAIN_HOST "+json.dumps({"stage":"warm-reopen","arm":label,
                 "semanticUsableMs":semantic_ms},sort_keys=True),flush=True)
 
+    def visit_tour(self,label):
+        times=[]
+        for index,page in enumerate(TOUR):
+            times.append(self.nav(page,label))
+            if index<len(PAGES):
+                row=self.own_sample(label+"-first-visit-"+page)
+                row.pop("stage")
+                self.event("host-first-page-resource",arm=label,page=page,ordinal=index+1,**row)
+        return times
+
     def arm(self, app, label, executable_sha):
         self.reset_modes()
         self.launch(app,label+"-ordinary")
@@ -278,7 +288,7 @@ class HostJourney(Journey):
         self.nav("connection",label+"-initial")
         self.sample(label+"-ordinary-home")
         before = self.own_sample(label+"-tour-begin")
-        times = [self.nav(page,label) for page in TOUR]
+        times = self.visit_tour(label)
         after = self.own_sample(label+"-tour-end")
         check(before["pid"] == after["pid"], "main PID changed during UI action sequence")
         self.memory.extend([before,after])
@@ -294,7 +304,8 @@ class HostJourney(Journey):
             raw = after["cpuRawMachTicks"]-before["cpuRawMachTicks"]
         summary = {"arm":label,"visits":len(times),"semanticMedianMs":statistics.median(times),
                    "semanticMaxMs":max(times),"tourWallSeconds":elapsed,"tourMainCPUSeconds":cpu,
-                   "tourMainCPURawMachTicks":raw}
+                   "tourMainCPURawMachTicks":raw,"firstVisitResourceSamples":len(PAGES),
+                   "tourIncludesFirstVisitResourceSampling":True}
         self.event("host-tour-summary",**summary)
         print("WEAVE_MAIN_HOST "+json.dumps({"stage":"tour",**summary},sort_keys=True),flush=True)
         self.sample(label+"-post-tour-home")

@@ -21,7 +21,7 @@ import tempfile
 import threading
 import time
 
-from journey import DOMAIN, check, command, idle_product, native_pass, privacy_preflight, scalar
+from journey import DOMAIN, CLEANUP_FIELDS, check, command, idle_product, native_pass, privacy_preflight, scalar
 
 spec=importlib.util.spec_from_file_location("offline_main_host",Path(__file__).with_name("main-host.py"))
 offline=importlib.util.module_from_spec(spec)
@@ -32,6 +32,125 @@ MARKER=b"weave-main-host-controlled\n"
 PAYLOAD=bytes(range(256))*64
 PAYLOAD_SHA=hashlib.sha256(PAYLOAD).hexdigest()
 FIXTURE_ID="20000000-0000-4000-8000-000000000001"
+
+# The signed baseline restores endpoints only from nonempty server/port
+# snapshots. Refuse empty or absent dormant fields rather than seed them.
+PROXY_FIELDS = frozenset(("HTTPEnable","HTTPProxy","HTTPPort",
+    "HTTPSEnable","HTTPSProxy","HTTPSPort","SOCKSEnable","SOCKSProxy","SOCKSPort",
+    "ProxyAutoConfigEnable","ProxyAutoConfigURLString","ProxyAutoDiscoveryEnable",
+    "ExceptionsList","ExcludeSimpleHostnames","HTTPProxyAuthenticated",
+    "HTTPSProxyAuthenticated","SOCKSProxyAuthenticated"))
+
+def nonempty_snapshot_text(value):
+    if type(value) is str:
+        return bool(value)
+    return (type(value) is dict and set(value)=={"sha256","characters"} and
+            type(value["characters"]) is int and value["characters"]>0 and
+            type(value["sha256"]) is str and re.fullmatch(r"[0-9a-f]{64}",value["sha256"]) is not None)
+
+def initial_proxy_reversible(typed):
+    """Conservative all-enabled-services check; no system settings writes."""
+    services=typed.get("services")
+    if type(services) is not list or any(type(r) is not dict or type(r.get("enabled")) is not bool for r in services):
+        return False
+    enabled=[r for r in services if r["enabled"]]
+    if not enabled:
+        return False
+    for r in enabled:
+        if not all(r.get(k) is True for k in ("proxyProtocolPresent","proxyProtocolEnabled","proxyConfigPresent")):
+            return False
+        values=r.get("proxies")
+        if type(values) is not dict:
+            return False
+        for kind in ("HTTP","HTTPS","SOCKS"):
+            if (type(values.get(kind+"Enable")) is not int or values[kind+"Enable"]!=0 or
+                values.get(kind+"Proxy") not in ("127.0.0.1","localhost","::1") or
+                type(values.get(kind+"Port")) is not int or not 1<=values[kind+"Port"]<=65535):
+                return False
+        for k in ("ProxyAutoConfigEnable","ProxyAutoDiscoveryEnable"):
+            if type(values.get(k)) is not int or values[k]!=0:
+                return False
+        # No configured PAC may be transiently enabled by the old client's
+        # restore command. Missing URL denotes no stored URL; unknown/hashed
+        # or nonempty values fail the explicit preflight.
+        if values.get("ProxyAutoConfigURLString","")!="":
+            return False
+        for k in ("HTTPProxyAuthenticated","HTTPSProxyAuthenticated","SOCKSProxyAuthenticated"):
+            if k in values and (type(values[k]) is not int or values[k]!=0):
+                return False
+        # A known nonempty list has a defined inverse in the existing product.
+        # An omitted/empty list may be normalized on write: refuse this fixture.
+        exceptions=values.get("ExceptionsList")
+        if type(exceptions) is not list or not exceptions or not all(nonempty_snapshot_text(x) for x in exceptions):
+            return False
+    return True
+
+def changed_keys(before,after):
+    return {k for k in before.keys() | after.keys() if k not in before or k not in after or before[k]!=after[k]}
+
+def network_delta(before,after):
+    """Categorical diff only: no endpoint values, service IDs or DNS."""
+    b,a=before["typed"],after["typed"]
+    old={r["id"]:r for r in b["services"]}
+    new={r["id"]:r for r in a["services"]}
+    proxy_keys=set()
+    other_proxy=0; dns=0; protocol=0
+    for key in old.keys() & new.keys():
+        x,y=old[key],new[key]
+        diff=changed_keys(x["proxies"],y["proxies"])
+        proxy_keys.update(diff & PROXY_FIELDS)
+        other_proxy+=len(diff-PROXY_FIELDS)
+        dns+=int(x.get("dns")!=y.get("dns"))
+        protocol+=len(changed_keys({k:v for k,v in x.items() if k not in ("id","dns","proxies")},
+                                   {k:v for k,v in y.items() if k not in ("id","dns","proxies")}))
+    dynamic=changed_keys(b["dynamicProxies"],a["dynamicProxies"])
+    return {"rawEqual":before["rawSHA"]==after["rawSHA"],
+            "typedEqual":b==a,"routeEqual":b["routeInterface"]==a["routeInterface"],
+            "serviceRosterEqual":old.keys()==new.keys(),
+            "dynamicChangedKnownFields":sorted(dynamic & PROXY_FIELDS),
+            "dynamicOtherFieldCount":len(dynamic-PROXY_FIELDS),
+            "serviceProxyChangedKnownFields":sorted(proxy_keys),
+            "serviceProxyOtherFieldCount":other_proxy,"changedDNSServiceCount":dns,
+            "changedServiceProtocolFieldCount":protocol}
+
+def wait_network_exact(baseline,readback,*,clock=time.monotonic,sleep=time.sleep):
+    # Require two consecutive exact full typed AND raw snapshots. No ignored
+    # difference, field normalization, privilege or network setting write.
+    start=clock();deadline=start+7
+    attempts=0;consecutive=0;last=None;unavailable=0
+    while attempts<8 and clock()<=deadline:
+        attempts+=1
+        try:
+            row=readback()
+            last=network_delta(baseline,row)
+            consecutive=consecutive+1 if row==baseline else 0
+            if consecutive==2:
+                return {"typedAndRawExact":True,"attempts":attempts,"unavailableReads":unavailable,
+                        "durationMs":round((clock()-start)*1000,3),"delta":last}
+        except (RuntimeError,OSError,ValueError,KeyError,TypeError,AttributeError,subprocess.TimeoutExpired):
+            unavailable+=1;consecutive=0
+        if attempts<8 and clock()<deadline:
+            sleep(min(.3,max(0,deadline-clock())))
+    return {"typedAndRawExact":False,"attempts":attempts,"unavailableReads":unavailable,
+            "durationMs":round((clock()-start)*1000,3),"delta":last}
+
+def retire_connected_fixture(j):
+    """Commit safety only after every owned cleanup and final full readback."""
+    try:
+        j.retire()
+        if set(j.cleanup)!=set(CLEANUP_FIELDS) or not all(v is True for v in j.cleanup.values()):
+            return False,"cleanup-incomplete"
+        if j.network_baseline is None:
+            return (False,"cleanup-network-baseline-missing") if j.connection_attempted else (True,None)
+        if j.network_readback()!=j.network_baseline:
+            return False,"cleanup-network-mismatch"
+        return True,None
+    except Exception as exc:
+        j.report_failure("cleanup-hold",exc)
+        return False,"cleanup-hold"
+
+def may_fallback_offline(reversibility_hold,attempted,safe,error):
+    return reversibility_hold is True and attempted is False and safe is True and error is not None
 
 def bounded_headers(stream):
     for _ in range(32):
@@ -148,6 +267,8 @@ class ConnectedJourney(offline.HostJourney):
         super().__init__(old,trial,out,work)
         self.relay=relay
         self.network_baseline=None
+        self.reversibility_hold=False
+        self.connection_attempted=False
 
     def save(self):
         (self.out/"journey.json").write_text(json.dumps({"schema":1,
@@ -176,6 +297,13 @@ class ConnectedJourney(offline.HostJourney):
         check(type(dynamic) is dict and not any(dynamic.get(k) for k in ("HTTPEnable","HTTPSEnable","SOCKSEnable","ProxyAutoConfigEnable","ProxyAutoDiscoveryEnable")) and
               not self.network_baseline["typed"]["routeInterface"].startswith("utun"),
               "preexisting system proxy or TUN route; refuse connected fixture")
+        if not initial_proxy_reversible(self.network_baseline["typed"]):
+            self.reversibility_hold=True
+            self.event("network-restoration-preflight",reversible=False,
+                       reason="original dormant proxy fields not provably reversible")
+            raise RuntimeError("initial network restoration not provably reversible")
+        check(self.network_readback()==self.network_baseline,"initial network baseline not stable")
+        self.event("network-restoration-preflight",reversible=True)
         # Product-owned preferences only after Journey established its exact
         # prior state and fixture ownership; restored by Journey.retire.
         write_data("weave.macos.routing.v1",fixture_routing(self.relay.port))
@@ -204,6 +332,7 @@ class ConnectedJourney(offline.HostJourney):
         return row
 
     def launch(self,app,stage,*,cold=False,cg_only=False):
+        self.connection_attempted=True
         super().launch(app,stage,cold=cold,cg_only=cg_only)
         deadline=time.monotonic()+45
         while time.monotonic()<deadline:
@@ -232,13 +361,28 @@ class ConnectedJourney(offline.HostJourney):
         check(proof==after,"controlled actual transit changed")
         self.event("connected-resource-transit",resourceStage=stage,**proof)
 
+    def restoration(self,stage):
+        if self.network_baseline is None:
+            check(not self.connection_attempted,"network baseline lost after connection attempt")
+            return True
+        result=wait_network_exact(self.network_baseline,self.network_readback)
+        self.event("connected-product-network-restoration",armStage=stage,**result)
+        return result["typedAndRawExact"]
+
     def quit(self,stage,*,cleanup=False):
         super().quit(stage,cleanup=cleanup)
-        if self.network_baseline is not None:
-            current=self.network_readback()
-            same=current==self.network_baseline
-            self.event("connected-product-network-restoration",armStage=stage,typedAndRawExact=same)
+        same=self.restoration(stage)
+        # The next normal arm may not proceed when network differs. During
+        # failure retirement, super proved app gone; let independent owned
+        # keychain/preferences retire, and preserve the support/journal until
+        # the separate full network gate admits its deletion.
+        if not cleanup:
             check(same,"product local proxy did not restore the exact prior network state")
+
+    def before_retire_files(self):
+        check(self.restoration("before-fixture-file-retirement"),
+              "network restoration not established; preserve owned recovery journal")
+
 
 def main():
     privacy_preflight()
@@ -270,13 +414,8 @@ def main():
             j.report_failure("journey-hold",exc)
     finally:
         if j is not None:
-            try:
-                j.retire()
-                safe=all(j.cleanup.values())
-                if j.network_baseline is not None: safe=safe and j.network_readback()==j.network_baseline
-            except Exception as exc:
-                j.report_failure("cleanup-hold",exc)
-                error=error or "cleanup-hold"
+            safe,cleanup_error=retire_connected_fixture(j)
+            error=error or cleanup_error
             j.save()
         else:
             idle_product();safe=True
@@ -284,9 +423,12 @@ def main():
             if relay is not None:relay.retire()
         except (OSError,RuntimeError):
             safe=False;error=error or "relay-cleanup-hold"
+        attempted=bool(j is not None and j.connection_attempted)
+        fallback=may_fallback_offline(bool(j is not None and j.reversibility_hold),attempted,safe,error)
         (out/"terminal.json").write_text(json.dumps({"actualConnectedComparisonComplete":error is None and safe,
             "fixtureCleanupExact":safe,"error":error,"appOnly":True,"coreMemoryIncluded":False,
-            "noExternalRelay":True,"proxyMode":"local-only synthetic fixture"},sort_keys=True)+"\n")
+            "noExternalRelay":True,"proxyMode":"local-only synthetic fixture",
+            "connectionAttempted":attempted,"offlineFallbackEligible":fallback},sort_keys=True)+"\n")
         if safe:
             if work is not None:shutil.rmtree(work)
             if baseline.exists():shutil.rmtree(baseline)

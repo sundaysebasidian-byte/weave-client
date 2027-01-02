@@ -99,5 +99,18 @@ class ResourceTests(unittest.TestCase):
         for item in (True,float("inf"),float("nan"),-1,30001,None):
             self.assertFalse(host.finite_timing(item))
 
+class FirstVisitTests(unittest.TestCase):
+    def test_exact_first_visit_roster_no_extra_nav(self):
+        j=host.HostJourney.__new__(host.HostJourney)
+        nav=[];samples=[];rows=[]
+        j.nav=lambda page,arm:(nav.append((page,arm)) or 12.0)
+        j.own_sample=lambda stage:(samples.append(stage) or {"stage":stage,"pid":123,"rssKiB":456})
+        j.event=lambda stage,**fields:rows.append({"stage":stage,**fields})
+        self.assertEqual(j.visit_tour("baseline"),[12.0]*len(host.TOUR))
+        self.assertEqual([p for p,_ in nav],list(host.TOUR))
+        self.assertEqual(samples,["baseline-first-visit-"+p for p in host.PAGES])
+        self.assertEqual([(r["page"],r["ordinal"]) for r in rows],list(zip(host.PAGES,range(1,len(host.PAGES)+1))))
+        self.assertTrue(all(r["pid"]==123 and r["rssKiB"]==456 for r in rows))
+
 if __name__=="__main__":
     unittest.main()

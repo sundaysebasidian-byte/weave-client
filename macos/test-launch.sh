@@ -54,6 +54,30 @@ PY_HOST
     if [[ "$host_status" != 0 ]]; then
       echo "HOLD: separate controlled connected main-host observation exit $host_status"
     fi
+    # Only proven pre-launch reversibility HOLD and exact fixture cleanup
+    # admit the offline fallback. Never continue after uncertain network state.
+    if python3 - "$evidence/main-host-connected/terminal.json" <<'PY_FALLBACK'
+import json, sys
+from pathlib import Path
+r=json.loads(Path(sys.argv[1]).read_text())
+sys.exit(0 if r.get("offlineFallbackEligible") is True and r.get("connectionAttempted") is False
+         and r.get("fixtureCleanupExact") is True and r.get("actualConnectedComparisonComplete") is False else 1)
+PY_FALLBACK
+    then
+      offline_status=0
+      python3 -B "$macos_root/Tools/LightweightQA/main-host.py" "$app" "$evidence/main-host" || offline_status=$?
+      python3 - "$evidence/main-host/terminal.json" <<'PY_OFFLINE'
+import json, sys
+from pathlib import Path
+r=json.loads(Path(sys.argv[1]).read_text())
+assert r["safeToContinue"] is True and r["fixture"] == "offline-150-node-main-app-only"
+if r["actualComparisonComplete"] is not True:
+    print("HOLD: offline fallback comparison incomplete")
+PY_OFFLINE
+      if [[ "$offline_status" != 0 ]]; then
+        echo "HOLD: separate offline main-host observation exit $offline_status"
+      fi
+    fi
   fi
 fi
 

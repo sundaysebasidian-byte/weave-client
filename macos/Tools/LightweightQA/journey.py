@@ -718,6 +718,9 @@ class Journey:
             time.sleep(.15)
         raise RuntimeError("preference baseline not restored")
 
+    def before_retire_files(self):
+        """Ordinary fixtures do not own live network changes."""
+
     def retire(self):
         # Restore only after all exact owned native processes are retired. Do
         # not delete a keychain or state while a protected prompt may be live.
@@ -761,6 +764,10 @@ class Journey:
         check(hasattr(self, "prior_prefs"), "fixture baseline not observed")
         self.restore_preferences()
         self.cleanup["preferencesRestored"] = True
+        # Connected fixtures may still need their owned restoration journal.
+        # Retire independent keychain/preferences first, then require exact
+        # network state before deleting the fixture support directory.
+        self.before_retire_files()
         self.begin("retire-files")
         if self.created_support:
             check(self.support.is_dir() and not self.support.is_symlink(), "fixture support changed unexpectedly")
