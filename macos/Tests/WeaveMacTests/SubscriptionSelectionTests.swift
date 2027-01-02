@@ -1,4 +1,6 @@
 import WeaveCoreRuntime
+import AppKit
+import Combine
 import CryptoKit
 import Foundation
 import Testing
@@ -6,6 +8,126 @@ import Testing
 
 @Suite("Subscription selection and staged refresh") @MainActor
 struct SubscriptionSelectionTests {
+    @Test func alwaysResidentStatusIgnoresUnrelatedModelAndInvisibleLatencyChanges() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.close() }
+        let model = fixture.model()
+        let exit = model.core.live.exit
+        let menu = MenuBarLabelModel(model: model, exit: exit)
+        var changes = 0
+        var direct = 0
+        var preparing: [Bool] = []
+        let w = menu.objectWillChange.sink { changes += 1 }
+        let d = model.objectWillChange.sink { direct += 1 }
+        let p = model.preparingConnectionPublisher.sink { preparing.append($0) }
+        defer { w.cancel(); d.cancel(); p.cancel() }
+        #expect(model.core.state == .stopped)
+        #expect(preparing == [false])
+        let initial = menu.presentation
+
+        for index in 0..<64 {
+            model.importLink = "fixture-\(index)"
+            model.transferBusy = index.isMultiple(of: 2)
+        }
+        #expect(direct == 128)
+        #expect(menu.presentation == initial)
+        #expect(changes == 0)
+        #expect(preparing == [false])
+        exit.latency = .measuring
+        exit.latency = .milliseconds(180)
+        // A stopped status displays the same headline regardless of exit delay.
+        #expect(menu.presentation == initial)
+        #expect(changes == 0)
+
+        let original = Localization.current
+        let prior = model.preferences.language
+        defer {
+            model.preferences.language = prior
+            Localization.current = original
+        }
+        let language: WeaveLanguage = prior == .ar ? .en : .ar
+        model.preferences.language = language
+        #expect(menu.presentation.language == language)
+        #expect(changes == 1)
+        model.preferences.language = language
+        #expect(changes == 1)
+        #expect(preparing == [false])
+    }
+
+    @Test func sceneOwnerKeepsChildEventsWithoutRebuildingScenesForModelChurn() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.close() }
+        let model = fixture.model()
+        let scene = AppSceneModel(model: model)
+        #expect(scene.model === model)
+        #expect(scene.preferences == .current(model.preferences))
+        var sceneEvents = 0
+        var childEvents = 0
+        let sceneWatch = scene.objectWillChange.sink { sceneEvents += 1 }
+        let childWatch = model.objectWillChange.sink { childEvents += 1 }
+        defer { sceneWatch.cancel(); childWatch.cancel() }
+
+        // Real AppModel publishers that used to invalidate the owning Scene as well.
+        // No import, connection, network request or keychain access occurs here.
+        for index in 0..<64 {
+            model.importLink = "fixture-\(index)"
+            model.importConfirmationCode = "code-\(index)"
+            model.transferBusy = index.isMultiple(of: 2)
+        }
+        #expect(childEvents == 192)
+        #expect(sceneEvents == 0)
+
+        model.preferences.updateHours = 6
+        model.preferences.updateHours = 12
+        #expect(childEvents == 194)
+        #expect(sceneEvents == 0)
+
+        // The real menu predicate must still update exactly once, and repeated
+        // bindings must not publish identical snapshots.
+        let savedMenu = model.preferences.menuBar
+        model.preferences.setMenuBar(!savedMenu)
+        #expect(scene.preferences.menuBar == !savedMenu)
+        #expect(sceneEvents == 1)
+        model.preferences.setMenuBar(!savedMenu)
+        #expect(sceneEvents == 1)
+        model.preferences.setMenuBar(savedMenu)
+        #expect(scene.preferences.menuBar == savedMenu)
+        #expect(sceneEvents == 2)
+        #expect(childEvents == 196)
+
+        // Language and palette are scene-level presentation preferences. Keep
+        // their real global side effects within this synchronous main-actor segment.
+        let originalLanguage = model.preferences.language
+        let originalPalette = model.preferences.palette
+        let globalLanguage = Localization.current
+        let globalPalette = WeavePalette.current
+        let appearance = NSApplication.shared.appearance
+        defer {
+            model.preferences.language = originalLanguage
+            model.preferences.palette = originalPalette
+            Localization.current = globalLanguage
+            WeavePalette.current = globalPalette
+            NSApplication.shared.appearance = appearance
+        }
+        let language: WeaveLanguage = originalLanguage == .ar ? .en : .ar
+        model.preferences.language = language
+        #expect(scene.preferences.language == language)
+        #expect(sceneEvents == 3)
+        model.preferences.language = language
+        #expect(sceneEvents == 3)
+
+        let palette: WeavePalette = originalPalette == .sunrise ? .waterLilies : .sunrise
+        model.preferences.palette = palette
+        #expect(scene.preferences.palette == palette)
+        #expect(sceneEvents == 4)
+        model.preferences.palette = palette
+        #expect(sceneEvents == 4)
+
+        let snapshot = scene.preferences
+        #expect(snapshot != ScenePreferenceSnapshot(language: snapshot.language, palette: snapshot.palette,
+            menuBar: snapshot.menuBar, appLock: !snapshot.appLock))
+    }
+
     @Test func aliasesInvalidateFilteredNodesEvenWhenTheNumberOfAliasesIsUnchanged() async throws {
         let fixture = try await Fixture()
         defer { fixture.close() }

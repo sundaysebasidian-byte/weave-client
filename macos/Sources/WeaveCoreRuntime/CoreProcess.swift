@@ -124,14 +124,33 @@ package final class CoreProcess: @unchecked Sendable {
         lock.withLock { if case .running = state { _ = kill(processIdentifier, number) } }
     }
 
+    /// Each sleep targets the original monotonic deadline, not another fixed
+    /// interval after the previous wake. A busy scheduler must not multiply the
+    /// TERM or KILL grace period by delaying each poll.
+    package static func nextShutdownPoll(now: ContinuousClock.Instant,
+                                         deadline: ContinuousClock.Instant) -> ContinuousClock.Instant? {
+        guard now < deadline else { return nil }
+        return min(deadline, now + .milliseconds(50))
+    }
+
+    private func awaitShutdownExit(for grace: Duration) async {
+        let clock = ContinuousClock()
+        let deadline = clock.now + grace
+        while isRunning, let next = Self.nextShutdownPoll(now: clock.now, deadline: deadline) {
+            try? await clock.sleep(until: next, tolerance: nil)
+        }
+    }
+
     package func stop() async -> Bool {
         let (id, task) = lock.withLock {
             if let shutdown { return shutdown }
             let next = (id: UUID(), task: Task.detached { [self] in
                 signal(SIGTERM)
-                for _ in 0..<30 where isRunning { try? await Task.sleep(for: .milliseconds(50)) }
-                if isRunning { signal(SIGKILL) }
-                for _ in 0..<20 where isRunning { try? await Task.sleep(for: .milliseconds(50)) }
+                await awaitShutdownExit(for: .milliseconds(1_500))
+                if isRunning {
+                    signal(SIGKILL)
+                    await awaitShutdownExit(for: .seconds(1))
+                }
                 return !isRunning
             })
             shutdown = next

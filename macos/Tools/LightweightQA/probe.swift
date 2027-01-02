@@ -264,6 +264,60 @@ if action == "close-main" {
     emit(["ok": accepted(status), "pid": pid, "singlePress": true, "axResult": status.rawValue])
     exit(accepted(status) ? 0 : 1)
 }
+if action.hasPrefix("host-rail-") {
+    let page = String(action.dropFirst("host-rail-".count))
+    let railTitles = ["connection":"连接", "routes":"分流", "subscriptions":"订阅", "transfer":"互传",
+                      "diagnostics":"检测", "settings":"设置"]
+    // All current non-Connection PageHeader titles match their exact rail title.
+    // Do not keep a second stale lookup table: 0.5.3 Transfer is "互传".
+    guard wanted == pid, let title = railTitles[page], actualWindows().count == 1,
+          let win = actualWindows().first, let origin = point(win), let extent = size(win),
+          let cg = ownedWindows(pid),
+          cg.filter({ kind($0) == "main" && ($0["visible"] as? Bool) == true }).count == 1
+    else { fail("no unique owned host resource window") }
+    let frame = CGRect(origin: origin, size: extent)
+    func visible(_ e: AXUIElement) -> Bool {
+        guard own(e), let p = point(e), let s = size(e), s.width > 0, s.height > 0 else { return false }
+        return frame.contains(CGPoint(x: p.x+s.width/2, y: p.y+s.height/2))
+    }
+    let matches = all([win]).filter { e in
+        role(e) == kAXButtonRole && pressable(e) && visible(e) &&
+            (point(e)?.x ?? .infinity) < origin.x+220 &&
+            (labels(e).contains("weave.navigation."+page) || labels(e).contains(title))
+    }
+    guard matches.count == 1 else { fail("host rail not unique/visible") }
+    let started = DispatchTime.now().uptimeNanoseconds
+    let status = press(matches[0])
+    let dispatchMs = Double(DispatchTime.now().uptimeNanoseconds-started)/1e6
+    guard accepted(status) else { fail("host rail action refused") }
+    let limit = started + 2_500_000_000
+    var observed = false
+    var semanticMatches = 0
+    while DispatchTime.now().uptimeNanoseconds < limit {
+        guard ownedApp()?.processIdentifier == pid else { fail("lost exact owned host resource app") }
+        let nodes = all(actualWindows())
+        if page == "connection" {
+            semanticMatches = nodes.filter { e in
+                role(e) == kAXButtonRole && visible(e) &&
+                    (point(e)?.x ?? 0) > origin.x+220 &&
+                    (labels(e).contains("weave.connection.power") ||
+                     labels(e).contains(where: { ["连接","断开","取消连接"].contains($0) }))
+            }.count
+        } else {
+            semanticMatches = nodes.filter { e in
+                role(e) != kAXButtonRole && visible(e) && (point(e)?.x ?? 0) > origin.x+185 &&
+                    labels(e).contains(title)
+            }.count
+        }
+        observed = semanticMatches > 0
+        if observed { break }
+        Thread.sleep(forTimeInterval: 0.012)
+    }
+    emit(["ok": observed, "pid": pid, "page": page, "singlePress": true, "axResult": status.rawValue,
+          "dispatchMs": dispatchMs, "semanticObserved": observed, "semanticMatches": semanticMatches,
+          "semanticMs": Double(DispatchTime.now().uptimeNanoseconds-started)/1e6])
+    exit(observed ? 0 : 1)
+}
 if action == "settings" || action == "enable" {
     guard actualWindows().count == 1, let win = actualWindows().first,
           let origin = point(win), let extent = size(win) else { fail("no unique main window") }

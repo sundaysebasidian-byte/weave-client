@@ -99,18 +99,20 @@ def idle_product():
 SAFE_PHASES = frozenset(["preview-close-main", "preview-legacy-menu-only", "preview-legacy-menu-idle",
                          "preview-legacy-menu-reopen", "preview-legacy-reopened-main",
                          "trial-close-main", "trial-legacy-menu-only", "trial-legacy-menu-idle", 'actual-status-menu-mini', 'actual-status-menu-open', 'all-native-journeys', 'different-executable-first-ordinary', 'empty-vault-exit', 'empty-vault-ordinary-library-ready', 'empty-vault-seed', 'failure-retirement', 'initial', 'launch-services-reopen-main', 'locked-fixture-ordinary-window', 'locked-fixture-retirement', 'locked-keychain', 'locked-keychain-status-before', 'locked-keychain-status-after', 'malformed-override-exit', 'malformed-override-ordinary-fallback', 'malformed-override-ordinary-library-ready', 'malformed-override-remove', 'malformed-override-seed', 'ordinary-ui-opt-in', 'package-identity', 'preview-cold-before-any-menu', 'preview-cold-idle', 'preview-first-exit', 'preview-ordinary', 'preview-ordinary-idle', 'preview-ordinary-library-ready', 'preview-restored-main-mini-exit', 'real-preview-qualification', 'requalified-by-real-ordinary-launch', 'restored-main-same-pid', 'restored-mini-same-pid', 'restored-readable-fixture-cold', 'restored-readable-fixture-exit', 'restored-vault', 'retire-files', 'retire-keychain', 'retire-owned', 'retire-preferences', 'retire-proxy', 'settings-rail', 'setup-fresh-baseline', 'setup-keychain-create', 'setup-keychain-fixture', 'setup-observer-build', 'setup-observer-capability', 'setup-package-identity', 'setup-prefs', 'setup-seed', 'setup-support', 'synthetic-fixture', 'trial-cold-idle', 'trial-cold-with-prior-window-restoration', 'trial-first-exit', 'trial-ordinary-idle', 'trial-reopen-exit', 'trial-reopen-request', 'valid-empty-vault-ordinary-fallback', 'verify-vault'])
-SAFE_NATIVE_REASONS = frozenset(['no unique main close button', 'AX or CG observation unavailable', 'CG census unavailable', 'cold app not found', 'force requires exact PID', 'lightweight setting not unique/visible', 'lost exact owned app or CG census', 'main readiness not observable', 'no status scope', 'no unique main window', 'not a fresh observable cold launch', 'preexisting open menu', 'settings rail not unique/visible', 'settings scroll not unique', 'settings scroll refused', 'status item not unique', 'status open refused', 'unique exact owned app missing', 'unknown action', 'unowned scroll', 'unowned status scope', 'visible exact menu action not unique', 'no native JSON', 'invalid native response'])
+SAFE_NATIVE_REASONS = frozenset(['no unique main close button', 'AX or CG observation unavailable', 'CG census unavailable', 'cold app not found', 'force requires exact PID', 'lightweight setting not unique/visible', 'lost exact owned app or CG census', 'main readiness not observable', 'no status scope', 'no unique main window', 'not a fresh observable cold launch', 'preexisting open menu', 'settings rail not unique/visible', 'settings scroll not unique', 'settings scroll refused', 'status item not unique', 'status open refused', 'unique exact owned app missing', 'unknown action', 'unowned scroll', 'unowned status scope', 'visible exact menu action not unique', 'no native JSON', 'invalid native response']) | frozenset(("no unique owned host resource window", "host rail not unique/visible", "host rail action refused", "lost exact owned host resource app"))
 SAFE_NATIVE_ACTIONS = frozenset(("preferences-verify", "capabilities", "pid", "state", "cg-state", "ready-main",
                                  "settings", "enable", "menu-open-main", "menu-open-mini", "close-main",
-                                 "watch-cold", "watch-ordinary", "keychain-status", "quit", "force-quit"))
+                                 "watch-cold", "watch-ordinary", "keychain-status", "quit", "force-quit",
+                                 "host-rail-connection", "host-rail-routes", "host-rail-subscriptions",
+                                 "host-rail-transfer", "host-rail-diagnostics", "host-rail-settings"))
 SAFE_NUMBERS = ("nativeExit", "axStatus", "visibleMain", "visibleMini", "readyMain",
                 "settingsRailMatches", "samples", "knownAX", "peakMain", "peakMini",
                 "peakAX", "finalAXStatus", "finalAXWindows", "axResult", "menuOpen",
                 "actionResult", "visibleMatches", "visibleMenuCount", "visibleItemCount",
                 "missingPreferenceKeys", "extraPreferenceKeys", "changedPreferenceValues",
-                "keychainStatus", "regularDockSamples")
+                "keychainStatus", "regularDockSamples", "semanticMatches")
 SAFE_BOOLEANS = ("ok", "axTrusted", "cgAllowed", "axObserved", "singlePress",
-                 "defaultUnlocked", "defaultReadable", "dockRegular", "dockAccessory")
+                 "defaultUnlocked", "defaultReadable", "dockRegular", "dockAccessory", "semanticObserved")
 CLEANUP_FIELDS = ("ownedProcessRetired", "preferencesRestored", "keychainRestored",
                   "fixtureFilesRetired", "proxyBaselineUnchanged")
 
@@ -450,20 +452,7 @@ class Journey:
     def seed(self, mode="full"):
         command([self.probe, "seed", self.work / "fixture.key", self.vault, mode])
 
-    def setup(self):
-        self.begin("setup-fresh-baseline")
-        idle_product()
-        check(not self.saved_state.exists() and not self.saved_state.is_symlink(), "non-fresh saved state; refuse fixture")
-        if self.support.exists():
-            check(self.support.is_dir() and not self.support.is_symlink() and not any(self.support.iterdir()),
-                  "non-fresh user data; refuse fixture")
-            self.preexisting_empty_support = True
-        check(not self.support.is_symlink(), "non-fresh support path; refuse fixture")
-        self.prior_prefs = prefs()
-        check(not self.prior_prefs or (OPT not in self.prior_prefs and QUAL not in self.prior_prefs),
-              "preexisting lightweight preference; refuse fixture")
-        self.prior_default, self.prior_search = self.key_state()
-        self.proxy = hashlib.sha256(command(["scutil", "--proxy"]).stdout).hexdigest()
+    def verify_packages(self):
         self.begin("setup-package-identity")
         self.preview_sha = sha(self.preview / "Contents/MacOS/WeaveMac")
         self.trial_sha = sha(self.trial / "Contents/MacOS/WeaveMac")
@@ -483,6 +472,22 @@ class Journey:
             command(["codesign", "--verify", "--deep", "--strict", app])
         self.event("package-identity", sourceCommit=source_sha, previewExecutableSHA256=self.preview_sha,
                    trialExecutableSHA256=self.trial_sha, differentExecutable=True)
+
+    def setup(self):
+        self.begin("setup-fresh-baseline")
+        idle_product()
+        check(not self.saved_state.exists() and not self.saved_state.is_symlink(), "non-fresh saved state; refuse fixture")
+        if self.support.exists():
+            check(self.support.is_dir() and not self.support.is_symlink() and not any(self.support.iterdir()),
+                  "non-fresh user data; refuse fixture")
+            self.preexisting_empty_support = True
+        check(not self.support.is_symlink(), "non-fresh support path; refuse fixture")
+        self.prior_prefs = prefs()
+        check(not self.prior_prefs or (OPT not in self.prior_prefs and QUAL not in self.prior_prefs),
+              "preexisting lightweight preference; refuse fixture")
+        self.prior_default, self.prior_search = self.key_state()
+        self.proxy = hashlib.sha256(command(["scutil", "--proxy"]).stdout).hexdigest()
+        self.verify_packages()
         self.begin("setup-observer-build")
         command(["swiftc", Path(__file__).with_name("probe.swift"), "-o", self.probe], timeout=60)
         try:

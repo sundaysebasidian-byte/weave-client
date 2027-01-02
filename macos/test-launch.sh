@@ -29,6 +29,26 @@ assert set(r) == {"ownedProcessRetired","preferencesRestored","keychainRestored"
                   "fixtureFilesRetired","proxyBaselineUnchanged"} and all(v is True for v in r.values())
 PY_CHECK
   fi
+  # Separate same-host performance observation. The existing launch and
+  # lightweight functional gates above/below remain mandatory. A missing
+  # measurement is HOLD, not a claimed optimization; resume smoke only after
+  # exact disposable fixture retirement (or no mutation during preflight).
+  if [[ "$lightweight_status" == 0 ]]; then
+    host_status=0
+    python3 -B "$macos_root/Tools/LightweightQA/test_main_host.py"
+    python3 -B "$macos_root/Tools/LightweightQA/main-host.py" "$app" "$evidence/main-host" || host_status=$?
+    python3 - "$evidence/main-host/terminal.json" <<'PY_HOST'
+import json, sys
+from pathlib import Path
+r = json.loads(Path(sys.argv[1]).read_text())
+assert r["safeToContinue"] is True
+if r["actualComparisonComplete"] is not True:
+    print("HOLD: same-host resource comparison incomplete; no measured improvement claimed")
+PY_HOST
+    if [[ "$host_status" != 0 ]]; then
+      echo "HOLD: separate main-host observation exit $host_status"
+    fi
+  fi
 fi
 
 for round in first second; do

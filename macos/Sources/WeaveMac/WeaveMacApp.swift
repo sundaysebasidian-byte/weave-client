@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 @main
@@ -18,9 +19,47 @@ enum WeaveEntryPoint {
     }
 }
 
+/// A Scene owns one stable model, but only the values that change its structure
+/// or commands invalidate the Scene. Content and status views keep their own model
+/// observations, including connection, lock, update and library events.
+struct ScenePreferenceSnapshot: Equatable {
+    let language: WeaveLanguage
+    let palette: WeavePalette
+    let menuBar: Bool
+    let appLock: Bool
+
+    @MainActor static func current(_ preferences: AppPreferences) -> Self {
+        Self(language: preferences.language, palette: preferences.palette,
+             menuBar: preferences.menuBar, appLock: preferences.appLock)
+    }
+
+    @MainActor static func publisher(_ preferences: AppPreferences) -> AnyPublisher<Self, Never> {
+        Publishers.CombineLatest4(preferences.$language, preferences.$palette,
+                                  preferences.$menuBar, preferences.$appLock)
+            .map { Self(language: $0.0, palette: $0.1, menuBar: $0.2, appLock: $0.3) }
+            .removeDuplicates()
+            .eraseToAnyPublisher()
+    }
+}
+
+@MainActor
+final class AppSceneModel: ObservableObject {
+    let model: AppModel
+    @Published private(set) var preferences: ScenePreferenceSnapshot
+    private var changes: AnyCancellable?
+
+    init(model: AppModel) {
+        self.model = model
+        preferences = .current(model.preferences)
+        changes = ScenePreferenceSnapshot.publisher(model.preferences).dropFirst().sink { [weak self] value in
+            self?.preferences = value
+        }
+    }
+}
+
 struct WeaveMacApp: App {
     @NSApplicationDelegateAdaptor(WeaveAppDelegate.self) private var appDelegate
-    @StateObject private var model: AppModel
+    @StateObject private var sceneModel: AppSceneModel
     @Environment(\.openWindow) private var openWindow
 
     init() {
@@ -28,13 +67,15 @@ struct WeaveMacApp: App {
         let model = AppModel()
         Localization.current = model.preferences.language
         WeavePalette.current = model.preferences.palette
-        _model = StateObject(wrappedValue: model)
+        _sceneModel = StateObject(wrappedValue: AppSceneModel(model: model))
         WeaveAppDelegate.startupModel = model
     }
 
     var body: some Scene {
+        let model = sceneModel.model
+        let preferences = sceneModel.preferences
         Window("Weave", id: "main") {
-            ContentView()
+            ContentView(model: model)
                 .environmentObject(model)
                 .environmentObject(model.vault)
                 .onAppear {
@@ -88,13 +129,13 @@ struct WeaveMacApp: App {
                     .keyboardShortcut("m", modifiers: [.command, .shift])
                 Button(L("立即上锁")) { model.preferences.lock() }
                     .keyboardShortcut("l", modifiers: [.command, .control])
-                    .disabled(!model.preferences.appLock)
+                    .disabled(!preferences.appLock)
             }
         }
 
         Window("Weave · " + L("迷你窗口"), id: "mini") {
             MiniStatus(model: model)
-                .environment(\.layoutDirection, model.preferences.language == .ar ? .rightToLeft : .leftToRight)
+                .environment(\.layoutDirection, preferences.language == .ar ? .rightToLeft : .leftToRight)
         }
         .windowResizability(.contentSize)
 
@@ -108,23 +149,19 @@ struct WeaveMacApp: App {
 }
 
 struct MenuBarStatusLabel: View {
-    @ObservedObject var model: AppModel
-    @ObservedObject var exit: LiveMeter.ExitStatus
+    @StateObject private var label: MenuBarLabelModel
     @Environment(\.openWindow) private var openWindow
     var registerOrdinaryOpener: Bool
 
-    init(model: AppModel, exit: LiveMeter.ExitStatus, registerOrdinaryOpener: Bool = true) {
-        _model = ObservedObject(wrappedValue: model)
-        _exit = ObservedObject(wrappedValue: exit)
+    @MainActor init(model: AppModel, exit: LiveMeter.ExitStatus, registerOrdinaryOpener: Bool = true) {
+        _label = StateObject(wrappedValue: MenuBarLabelModel(model: model, exit: exit))
         self.registerOrdinaryOpener = registerOrdinaryOpener
     }
 
     var body: some View {
-        let state = model.connectionPresentation(latency: exit.latency)
-        let locked = model.preferences.locked
-        Image(systemName: locked ? "lock.fill" : state.state.isConnected
-              ? "point.3.filled.connected.trianglepath.dotted" : "point.3.connected.trianglepath.dotted")
-            .accessibilityLabel(locked ? "Weave" : "Weave · " + L(state.headline))
+        let status = label.presentation
+        Image(systemName: status.systemImage)
+            .accessibilityLabel(status.headline.map { "Weave · " + L($0) } ?? "Weave")
             .onAppear {
                 // The cold scene installs its own lifecycle-qualified opener.
                 guard registerOrdinaryOpener else { return }

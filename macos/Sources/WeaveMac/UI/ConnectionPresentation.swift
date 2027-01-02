@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 
 /// One presentation policy for the main window, menu bar and mini window.
@@ -11,7 +12,7 @@ struct ConnectionPresentation: Equatable {
     init(state: MacConnectionState, latency: ExitLatency, preparing: Bool, ownsSession: Bool,
          managerBusy: Bool, locked: Bool, vaultLoaded: Bool, coreAvailable: Bool,
          nodeCacheLoading: Bool, hasSubscription: Bool, selectionIssue: String?) {
-        self.state = preparing ? .starting : state
+        self.state = Self.effectiveState(state, preparing: preparing)
         self.latency = latency
         canStop = preparing || ownsSession || state == .starting || state.isConnected
         if locked { disabledReason = "Weave 已上锁" }
@@ -30,6 +31,10 @@ struct ConnectionPresentation: Equatable {
     var headline: String { Self.headline(state: state, latency: latency) }
     var note: String? { Self.note(state: state, latency: latency) }
     var action: String { state == .starting ? "取消连接" : canStop ? "断开" : "连接" }
+
+    static func effectiveState(_ state: MacConnectionState, preparing: Bool) -> MacConnectionState {
+        preparing ? .starting : state
+    }
 
     static func headline(state: MacConnectionState, latency: ExitLatency) -> String {
         switch state {
@@ -66,5 +71,47 @@ extension AppModel {
                                locked: preferences.locked, vaultLoaded: vault.isLoaded,
                                coreAvailable: core.coreAvailable, nodeCacheLoading: nodeCacheLoading,
                                hasSubscription: selectedSubscription != nil, selectionIssue: selectionIssue)
+    }
+}
+
+/// Only the rendered values of the always-resident native status item.
+/// Same policy headline as the full connection UI, without invoking toggle
+/// policy, subscription/node scans or observing unrelated AppModel updates.
+struct MenuBarLabelPresentation: Equatable {
+    let systemImage: String
+    let headline: String?
+    let language: WeaveLanguage?
+
+    init(state: MacConnectionState, latency: ExitLatency, preparing: Bool,
+         locked: Bool, language: WeaveLanguage) {
+        let effective = ConnectionPresentation.effectiveState(state, preparing: preparing)
+        systemImage = locked ? "lock.fill" : effective.isConnected
+            ? "point.3.filled.connected.trianglepath.dotted" : "point.3.connected.trianglepath.dotted"
+        headline = locked ? nil : ConnectionPresentation.headline(state: effective, latency: latency)
+        // The locked accessibility label is always "Weave". An unlocked
+        // label must refresh promptly when its localization changes.
+        self.language = locked ? nil : language
+    }
+}
+
+@MainActor
+final class MenuBarLabelModel: ObservableObject {
+    @Published private(set) var presentation: MenuBarLabelPresentation
+    private var changes: AnyCancellable?
+
+    init(model: AppModel, exit: LiveMeter.ExitStatus) {
+        presentation = MenuBarLabelPresentation(state: model.core.state, latency: exit.latency,
+            preparing: model.preparingConnection, locked: model.preferences.locked,
+            language: model.preferences.language)
+        changes = Publishers.CombineLatest4(model.core.$state, exit.$latency,
+                                         model.preparingConnectionPublisher, model.preferences.$locked)
+            .combineLatest(model.preferences.$language)
+            .map { values, language in
+                MenuBarLabelPresentation(state: values.0, latency: values.1, preparing: values.2,
+                    locked: values.3, language: language)
+            }
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] next in self?.presentation = next }
     }
 }

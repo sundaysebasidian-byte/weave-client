@@ -1,30 +1,75 @@
 import AppKit
+import Combine
 import SwiftUI
 
+/// Only the five values that choose the native window's content hierarchy.
+/// AppModel, vault details and live connection data remain observed by the
+/// actual child views, not a closed/locked shell or its entire page container.
+struct ContentPresentation: Equatable {
+    let locked: Bool
+    let language: WeaveLanguage
+    let palette: WeavePalette
+    let libraryLoaded: Bool
+    let closed: Bool
+
+    enum Phase: Equatable { case locked, opening, closed, main }
+    var phase: Phase {
+        if locked { return .locked }
+        if !libraryLoaded { return .opening }
+        if closed { return .closed }
+        return .main
+    }
+}
+
+@MainActor
+final class ContentPresentationModel: ObservableObject {
+    @Published private(set) var value: ContentPresentation
+    private var changes: AnyCancellable?
+
+    init(preferences: AppPreferences, vault: SubscriptionVault, presence: WindowPresence) {
+        value = ContentPresentation(locked: preferences.locked, language: preferences.language,
+            palette: preferences.palette, libraryLoaded: vault.isLoaded, closed: presence.closed)
+        changes = Publishers.CombineLatest4(preferences.$locked, preferences.$language,
+                                         preferences.$palette, vault.$isLoaded)
+            .combineLatest(presence.$closed)
+            .map { state, closed in
+                ContentPresentation(locked: state.0, language: state.1, palette: state.2,
+                    libraryLoaded: state.3, closed: closed)
+            }
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] next in self?.value = next }
+    }
+}
+
 struct ContentView: View {
-    @EnvironmentObject private var model: AppModel
-    @EnvironmentObject private var vault: SubscriptionVault
-    @ObservedObject private var presence = WindowPresence.shared
+    @StateObject private var presentation: ContentPresentationModel
     @State private var destination: MacDestination = .connection
 
+    @MainActor init(model: AppModel) {
+        _presentation = StateObject(wrappedValue: ContentPresentationModel(
+            preferences: model.preferences, vault: model.vault, presence: .shared))
+    }
+
     var body: some View {
-        let preferences = model.preferences
+        let state = presentation.value
         ZStack {
             // Removed while locked, which also closes any sheet showing subscription contents.
-            if preferences.locked {
+            switch state.phase {
+            case .locked:
                 LockView()
-            } else if !vault.isLoaded {
+            case .opening:
                 OpeningView()
-            } else if presence.closed {
+            case .closed:
                 Color.weaveCanvas
-            } else {
+            case .main:
                 // Rebuilt when the palette or language changes so every colour and label is read again.
                 MainView(destination: $destination)
-                    .id("\(preferences.palette.rawValue).\(preferences.language.rawValue)")
+                    .id("\(state.palette.rawValue).\(state.language.rawValue)")
             }
         }
-        .environment(\.layoutDirection, preferences.language == .ar ? .rightToLeft : .leftToRight)
-        .environment(\.locale, Locale(identifier: preferences.language.rawValue))
+        .environment(\.layoutDirection, state.language == .ar ? .rightToLeft : .leftToRight)
+        .environment(\.locale, Locale(identifier: state.language.rawValue))
         .background(WeaveWindowChrome())
         // Otherwise SwiftUI draws the toolbar's own material over the rail and the paintings.
         .toolbarBackground(.hidden, for: .windowToolbar)

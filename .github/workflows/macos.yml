@@ -27,7 +27,11 @@ jobs:
           test "$(uname -m)" = arm64
           test "$(shasum -a 256 macos/Resources/mihomo | cut -d' ' -f1)" = "$(sed -n 's/^mihomo.darwin-arm64.sha256=//p' core-lock.properties)"
       - name: Regression tests
-        run: bash macos/test.sh --parallel --skip 'CoreInstallationTests|CoreServiceHostTests|ServiceMachineLeaseTests'
+        run: bash macos/test.sh --parallel --skip 'CoreInstallationTests|CoreServiceHostTests|ServiceMachineLeaseTests|BrokerTransportTests'
+      # Keep the entire original native XPC suite isolated from unrelated
+      # parallel suites. All request, signature and timeout checks are unchanged.
+      - name: Isolated authenticated XPC transport
+        run: bash macos/test.sh --skip-build --filter BrokerTransportTests
       # Signing/copying fixtures block worker threads; keep them out of the timed
       # XPC/process regression batch without changing production or test deadlines.
       - name: Signed installation snapshots
