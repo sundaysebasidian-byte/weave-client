@@ -180,7 +180,7 @@ private struct MainView: View {
     var body: some View {
         WeaveShell(destination: $destination, showUpdate: modals.readyVersion == nil ? nil : { showUpdate = true }) {
             ZStack {
-                retainedPage(ConnectionView(exit: model.core.live.exit, manager: model.core.serviceManager, active: destination == .connection, addSubscription: add,
+                retainedPage(ConnectionView(model: model, exit: model.core.live.exit, manager: model.core.serviceManager, active: destination == .connection, addSubscription: add,
                                             open: { destination = $0 }, openConnectionSettings: {
                                                 settingsTab = .connection
                                                 destination = .settings
@@ -327,8 +327,37 @@ struct NoticeBar<Actions: View>: View {
     }
 }
 
+/// Home's actual model dependencies. Keep the original model as the reader
+/// and action authority; do not retain a second HomeDisplay/subscription
+/// payload snapshot. Relevant will-change events remain synchronous, while
+/// unrelated transfer, editor, update and diagnostic publications no longer
+/// rebuild the whole Home layout (including while it is retained off-page).
+@MainActor
+final class HomeModelObservation: ObservableObject {
+    let model: AppModel
+    private var changes: AnyCancellable?
+
+    init(model: AppModel) {
+        self.model = model
+        func changed<P: Publisher>(_ values: P) -> AnyPublisher<Void, Never> where P.Failure == Never {
+            values.dropFirst().map { _ in () }.eraseToAnyPublisher()
+        }
+        let inputs: [AnyPublisher<Void, Never>] = [
+            changed(model.$subscriptions), changed(model.$selectedSubscriptionID),
+            changed(model.$selectedNodeName), changed(model.$selectedNodes),
+            changed(model.$tunEnabled), changed(model.$nodeCacheLoading),
+            changed(model.$routing), changed(model.preparingConnectionPublisher),
+            changed(model.preferences.$locked),
+            // The core publisher has no initial replay. Preserve the first
+            // real state/message/session change, not just later ones.
+            model.core.objectWillChange.eraseToAnyPublisher()
+        ]
+        changes = Publishers.MergeMany(inputs).sink { [weak self] _ in self?.objectWillChange.send() }
+    }
+}
+
 private struct ConnectionView: View {
-    @EnvironmentObject private var model: AppModel
+    @StateObject private var observation: HomeModelObservation
     @ObservedObject var exit: LiveMeter.ExitStatus
     @ObservedObject var manager: CoreServiceManager
     @ObservedObject private var presence = WindowPresence.shared
@@ -337,7 +366,21 @@ private struct ConnectionView: View {
     let open: @MainActor (MacDestination) -> Void
     let openConnectionSettings: @MainActor () -> Void
 
+    @MainActor init(model: AppModel, exit: LiveMeter.ExitStatus, manager: CoreServiceManager,
+                    active: Bool, addSubscription: @escaping @MainActor () -> Void,
+                    open: @escaping @MainActor (MacDestination) -> Void,
+                    openConnectionSettings: @escaping @MainActor () -> Void) {
+        _observation = StateObject(wrappedValue: HomeModelObservation(model: model))
+        _exit = ObservedObject(wrappedValue: exit)
+        _manager = ObservedObject(wrappedValue: manager)
+        self.active = active
+        self.addSubscription = addSubscription
+        self.open = open
+        self.openConnectionSettings = openConnectionSettings
+    }
+
     var body: some View {
+        let model = observation.model
         let core = model.core
         let live = core.live
         let presentation = model.connectionPresentation(latency: exit.latency)
