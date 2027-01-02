@@ -5,6 +5,7 @@ import platform
 import socket
 import socketserver
 import struct
+import sys
 import threading
 import time
 from contextlib import ExitStack
@@ -12,14 +13,18 @@ from contextlib import ExitStack
 import tunnel
 
 BLOCK = bytes(range(251)) * 4096
+BURST = BLOCK[:13_000]
 
 
 class Sender(socketserver.BaseRequestHandler):
     def handle(self):
         s = self.request
         s.settimeout(260)
-        if tunnel.exact(s, 1) == b"P":
+        mode = tunnel.exact(s, 1)
+        if mode == b"P":
             s.sendall(BLOCK)
+        elif mode == b"L":
+            s.sendall(BURST)
         assert tunnel.exact(s, 1) == b"D"
         s.sendall(b"done")
 
@@ -95,6 +100,44 @@ def check(adapter, engine, port, seconds):
         time.sleep(0.2)
 
 
+def loss(adapter, engine, port):
+    read, write, fd = adapter
+    dropped = {4: {}, 6: {}}
+    fixed = {4: [], 6: []}
+    packets = {4: 0, 6: 0}
+
+    def send(data):
+        version = data[0] >> 4
+        proto, start = (data[9], 20) if version == 4 else (data[6], 40)
+        if proto == 6 and int.from_bytes(data[start:start+2], "big") == port:
+            length = len(data) - start - (data[start+12] >> 4)*4
+            if length:
+                seq = data[start+4:start+8]
+                if seq in dropped[version]:
+                    fixed[version].append((time.monotonic() - dropped[version].pop(seq)) * 1000)
+                else:
+                    packets[version] += 1
+                    if packets[version] in (1, 4, 7):
+                        dropped[version][seq] = time.monotonic()
+                        return True
+        return write(data)
+
+    with tunnel.pump(engine, (read, send, fd)):
+        for family, dns in [(socket.AF_INET, tunnel.APP_V4), (socket.AF_INET6, tunnel.APP_V6)]:
+            endpoint = (address(family, dns), port)
+            with socket.create_connection(endpoint, timeout=12) as client:
+                client.sendall(b"L")
+                assert tunnel.exact(client, len(BURST)) == BURST
+                client.sendall(b"D")
+                client.shutdown(socket.SHUT_WR)
+                assert tunnel.exact(client, 4) == b"done" and client.recv(1) == b""
+            v = 4 if family == socket.AF_INET else 6
+            print(f"TUN_LOSS ip={v} bytes={len(BURST)} recovered_ms={[round(ms, 2) for ms in fixed[v]]} verified=1", flush=True)
+            assert not dropped[v] and len(fixed[v]) == 3
+        time.sleep(0.2)
+    assert max(fixed[4] + fixed[6]) < 900, "waited for the one-second retransmit timer"
+
+
 def main(seconds=70):
     system = platform.system()
     if system != "Linux" and os.environ.get("GITHUB_ACTIONS") != "true":
@@ -107,6 +150,14 @@ def main(seconds=70):
         engine = tunnel.Engine(f"DNS,127.0.0.1:{dns.server_address[1]},A\nDOMAIN,item.test,DIRECT\nMATCH,REJECT".encode())
         stack.callback(engine.close)
         assert engine.addresses() == 0
+        if seconds == 0:
+            loss(adapter, engine, server.server_address[1])
+            stats = engine.stats()
+            print("TUN_LOSS_STATS", stats.values(), flush=True)
+            assert stats.failed == stats.overloaded == stats.active_tcp == stats.invalid == 0
+            assert stats.tcp_downloaded == 2*(len(BURST) + 4)
+            assert stats.tcp_uploaded == 4
+            return
         check(adapter, engine, server.server_address[1], seconds)
         stats = engine.stats()
         print("TUN_PAUSE_STATS", stats.values(), flush=True)
@@ -116,4 +167,4 @@ def main(seconds=70):
 
 
 if __name__ == "__main__":
-    main()
+    main(0 if sys.argv[1:] == ["--loss"] else 70)

@@ -254,6 +254,50 @@ fn retransmit_a_gap_once_after_three_duplicate_acknowledgements() {
     assert_eq!(tun.stats().dns_questions, 2);
 }
 
+#[test]
+fn partial_acks_repair_several_gaps_without_a_timer_or_duplicate_repair() {
+    let mut tun = Tun::new(Policy::compile("MATCH,REJECT").unwrap(), 1500, 4).unwrap();
+    let key = from_client("198.18.0.2:53".parse().unwrap());
+    let handshake = send(
+        &mut tun,
+        key,
+        Segment {
+            mss: Some(8),
+            ..hello()
+        },
+    );
+    let ready = segment(&handshake[0]);
+    let start = ready.seq.wrapping_add(1);
+    let mut ack = Segment {
+        seq: ready.ack,
+        ack: start,
+        flags: ACK,
+        window: 4096,
+        mss: None,
+        data: Q,
+    };
+    let data = send(&mut tun, key, ack);
+    assert_eq!(data.len(), 6);
+    ack.seq = ack.seq.wrapping_add(Q.len() as u32);
+    ack.data = &[];
+    for _ in 0..2 {
+        assert!(send(&mut tun, key, ack).is_empty());
+    }
+    assert_eq!(send(&mut tun, key, ack), [data[0].clone()]);
+    for offset in [2, 4] {
+        ack.ack = start.wrapping_add(offset * 8);
+        assert_eq!(send(&mut tun, key, ack), [data[offset as usize].clone()]);
+        for _ in 0..5 {
+            assert!(send(&mut tun, key, ack).is_empty());
+        }
+    }
+    ack.ack = start.wrapping_add(45);
+    assert!(send(&mut tun, key, ack).is_empty());
+    assert_eq!(tun.stats().tcp_retransmits, 3);
+    let next = send(&mut tun, key, Segment { data: Q, ..ack });
+    assert_eq!(segment(&next[0]).seq, ack.ack);
+}
+
 // Darwin can repeat its FIN while advancing ACKs for the opposite direction.
 #[test]
 fn repeated_fin_carries_fresh_ack_after_half_close() {

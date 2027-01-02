@@ -40,7 +40,7 @@ if [[ "${1:-}" == --compare ]]; then
     done
 else
     mkdir -p "$dst/assets"
-    printf '%s\n%s\n' "$1" "$duration" > "$dst/assets/tls-port"
+    printf '%s\n%s\n%s\n' "$1" "$duration" "${WEAVE_VPN_MTU:-9000}" > "$dst/assets/tls-port"
     cp "$2" "$dst/assets/lab.der"
     if ((duration == 0)); then
         # Only this disposable test APK receives the one-run server identity.

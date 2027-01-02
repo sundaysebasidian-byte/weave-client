@@ -1,6 +1,7 @@
 #include <jni.h>
 #include <errno.h>
 #include <unistd.h>
+#include <stdlib.h>
 #include <pthread.h>
 #include "weave_lab.h"
 
@@ -163,17 +164,35 @@ static int32_t protect_socket(int fd) {
     return result;
 }
 
+struct test_device {
+    weave_tun *tun;
+    int fd;
+    int loss_port;
+    unsigned packets[2];
+};
+
 static int32_t write_frame(void *arg, const uint8_t *data, size_t length) {
-    int fd = *(const int *)arg;
-    return write(fd, data, length) == (ssize_t)length ? 0 : -1;
+    struct test_device *device = arg;
+    if (device->loss_port) {
+        // Drop three nonadjacent test payloads in the initial TCP burst per family.
+        int v6 = (data[0] >> 4) == 6;
+        size_t start = v6 ? 40 : 20;
+        if (length >= start + 20 && data[v6 ? 6 : 9] == 6 &&
+            ((data[start] << 8) | data[start+1]) == device->loss_port &&
+            length > start + (data[start+12] >> 4)*4) {
+            unsigned n = ++device->packets[v6];
+            if (n == 1 || n == 4 || n == 7) return 0;
+        }
+    }
+    return write(device->fd, data, length) == (ssize_t)length ? 0 : -1;
 }
 
-JNIEXPORT jlong JNICALL Java_io_weave_lab_VpnProbe_open(JNIEnv *env, jclass cls, jbyteArray input) {
-    if (!input) return 0;
+JNIEXPORT jlong JNICALL Java_io_weave_lab_VpnProbe_open(JNIEnv *env, jclass cls, jbyteArray input, jint fd, jint mtu, jint loss_port) {
+    if (!input || mtu > WEAVE_VPN_MTU) return 0;
     jsize n = (*env)->GetArrayLength(env, input);
     jbyte *bytes = (*env)->GetByteArrayElements(env, input, NULL);
     if (!bytes) return 0;
-    weave_tun *t = weave_lab_tun_open_protected_v2((const uint8_t *)bytes, (size_t)n, &tls, WEAVE_VPN_MTU, 128, protect_socket);
+    weave_tun *t = weave_lab_tun_open_protected_v2((const uint8_t *)bytes, (size_t)n, &tls, mtu, 128, protect_socket);
     (*env)->ReleaseByteArrayElements(env, input, bytes, JNI_ABORT);
     const weave_tun_addresses addresses = {
         .dns_v4 = {172, 19, 0, 2},
@@ -186,12 +205,22 @@ JNIEXPORT jlong JNICALL Java_io_weave_lab_VpnProbe_open(JNIEnv *env, jclass cls,
         weave_lab_tun_close(t);
         return 0;
     }
-    return (jlong)(intptr_t)t;
+    if (!t) return 0;
+    struct test_device *device = calloc(1, sizeof(*device));
+    if (!device) {
+        weave_lab_tun_close(t);
+        return 0;
+    }
+    device->tun = t;
+    device->fd = fd;
+    device->loss_port = loss_port;
+    return (jlong)(intptr_t)device;
 }
 
-JNIEXPORT jint JNICALL Java_io_weave_lab_VpnProbe_step(JNIEnv *env, jclass cls, jlong handle, jint descriptor) {
-    weave_tun *t = (weave_tun *)(intptr_t)handle;
-    int fd = descriptor;
+JNIEXPORT jint JNICALL Java_io_weave_lab_VpnProbe_step(JNIEnv *env, jclass cls, jlong handle) {
+    struct test_device *device = (struct test_device *)(intptr_t)handle;
+    weave_tun *t = device->tun;
+    int fd = device->fd;
     uint8_t data[WEAVE_VPN_MTU];
     int count = 0;
     int paused = 0;
@@ -203,15 +232,17 @@ JNIEXPORT jint JNICALL Java_io_weave_lab_VpnProbe_step(JNIEnv *env, jclass cls, 
         // At most 32 packets per step. Errors remain negative.
         if (n >= 40 && data[0] == 0x45 && data[9] == 6 && !data[34] && !data[35]) paused++;
         if (n >= 60 && (data[0] >> 4) == 6 && data[6] == 6 && !data[54] && !data[55]) paused += 256;
-        int rc = weave_lab_tun_step(t, data, (size_t)n, 0, write_frame, &fd);
+        int rc = weave_lab_tun_step(t, data, (size_t)n, 0, write_frame, device);
         if (rc) return rc;
     }
-    int rc = weave_lab_tun_wait_fd(t, fd, count == 0 ? 50 : 0, write_frame, &fd);
+    int rc = weave_lab_tun_wait_fd(t, fd, count == 0 ? 50 : 0, write_frame, device);
     return rc == 0 ? paused : rc;
 }
 
 JNIEXPORT jlongArray JNICALL Java_io_weave_lab_VpnProbe_finish(JNIEnv *env, jclass cls, jlong handle) {
-    weave_tun *t = (weave_tun *)(intptr_t)handle;
+    struct test_device *device = (struct test_device *)(intptr_t)handle;
+    weave_tun *t = device->tun;
+    free(device);
     weave_tun_stats s;
     int rc = weave_lab_tun_stats_v1(t, &s, sizeof(s));
     weave_lab_tun_close(t);

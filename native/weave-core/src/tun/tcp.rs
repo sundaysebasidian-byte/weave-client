@@ -49,6 +49,7 @@ pub(super) struct Session {
     oldest: u32,
     peer_window: usize,
     duplicate_acks: u8,
+    repair_left: u16,
     ack_pending: bool,
     batched: bool,
     burst: usize,
@@ -111,6 +112,7 @@ impl Session {
             oldest: u32::from_be_bytes(crate::random::bytes()?),
             peer_window: usize::from(syn.window),
             duplicate_acks: 0,
+            repair_left: 0,
             ack_pending: false,
             batched: false,
             burst: (10 * mss).min(14600.max(2 * mss)),
@@ -343,6 +345,7 @@ impl Session {
         self.peer_window = usize::from(seg.window);
         if (old_window == 0) != (self.peer_window == 0) {
             self.duplicate_acks = 0;
+            self.repair_left = 0;
             self.retry = None;
             self.retries = 0;
             if n == 0 && self.peer_window != 0 {
@@ -365,7 +368,10 @@ impl Session {
                 && seg.flags == ACK
             {
                 self.duplicate_acks = self.duplicate_acks.saturating_add(1);
-                if self.duplicate_acks == 3 && self.retries == 0 {
+                if self.duplicate_acks == 3 && self.retries == 0 && self.repair_left == 0 {
+                    // Track the bytes outstanding at entry, excluding any later
+                    // writes. The virtual leg caps outstanding data at MAX_BURST.
+                    self.repair_left = self.sent as u16;
                     self.burst = (self.sent / 2).max(2 * self.mss);
                     self.segment(0, self.sent, out);
                     self.retry = Some(now + Duration::from_secs(1));
@@ -376,10 +382,20 @@ impl Session {
         }
         self.duplicate_acks = 0;
         let bytes = n.min(self.sent);
-        self.burst = (self.burst + bytes.min(self.mss)).min((self.mss * 32).min(MAX_BURST));
         self.download.drain(..bytes);
         self.sent -= bytes;
         self.oldest = seg.ack;
+        if self.repair_left == 0 {
+            self.burst = (self.burst + bytes.min(self.mss)).min((self.mss * 32).min(MAX_BURST));
+        } else {
+            self.repair_left = self.repair_left.saturating_sub(bytes as u16);
+            if self.repair_left > 0 {
+                // NewReno partial ACK (RFC 6582 §3). The next gap can be at
+                // the tail of the burst, with no more duplicate ACKs coming.
+                self.segment(0, self.sent.min(self.peer_window), out);
+                out.stats.tcp_retransmits += 1;
+            }
+        }
         if n > bytes {
             self.fin_sent = false;
             self.fin_acked = true;
@@ -662,8 +678,9 @@ impl Session {
                 if !self.established {
                     self.syn_ack(out);
                 } else if self.sent != 0 {
+                    self.repair_left = 0;
                     self.burst = self.mss;
-                    self.segment(0, self.sent, out);
+                    self.segment(0, self.sent.min(self.peer_window), out);
                 } else {
                     self.control(self.oldest, FIN, out);
                 }

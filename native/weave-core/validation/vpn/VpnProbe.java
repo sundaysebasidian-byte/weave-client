@@ -48,8 +48,8 @@ public final class VpnProbe extends Activity {
     private static final int SIZE = 262295;
     private static final int PAUSE = 70;
     private static final int DOMAINS = 33;
-    private static native long open(byte[] rules);
-    private static native int step(long handle, int fd);
+    private static native long open(byte[] rules, int fd, int mtu, int lossPort);
+    private static native int step(long handle);
     private static native long[] finish(long handle);
 
     private static native int runBench(int fd, String lib, String files, long network, int mtu);
@@ -129,21 +129,22 @@ public final class VpnProbe extends Activity {
                     }
                     System.loadLibrary("weave_lab");
                     System.loadLibrary("probe");
+                    int port, seconds, mtu;
+                    try (BufferedReader in = new BufferedReader(new InputStreamReader(getAssets().open("tls-port"), StandardCharsets.US_ASCII));
+                         InputStream root = getAssets().open("lab.der")) {
+                        port = Integer.parseInt(in.readLine());
+                        seconds = Integer.parseInt(in.readLine());
+                        mtu = Integer.parseInt(in.readLine());
+                        DnsTls.testRoot(root);
+                    }
                     try (ParcelFileDescriptor device = new Builder()
                         .setSession("WeaveLab").addAllowedApplication(getPackageName())
-                        .setMtu(9000).setBlocking(false)
+                        .setMtu(mtu).setBlocking(false)
                         .addAddress("172.19.0.1", 30).addRoute("172.19.0.2", 32).addRoute("198.18.0.0", 16)
                         .addAddress("fdfe:dcba:9876::1", 126).addRoute("fdfe:dcba:9876::2", 128)
                         .addRoute("fdfe:dcba:9876:1::", 112)
                         .establish()) {
                         require(device != null, "VPN not established");
-                        int port, seconds;
-                        try (BufferedReader in = new BufferedReader(new InputStreamReader(getAssets().open("tls-port"), StandardCharsets.US_ASCII));
-                             InputStream root = getAssets().open("lab.der")) {
-                            port = Integer.parseInt(in.readLine());
-                            seconds = Integer.parseInt(in.readLine());
-                            DnsTls.testRoot(root);
-                        }
                         AtomicInteger approved = new AtomicInteger();
                         AtomicInteger secure = new AtomicInteger();
                         DnsTls.protection(fd -> {
@@ -162,13 +163,13 @@ public final class VpnProbe extends Activity {
                         try {
                             Network network = waitForAdapter();
                             Log.i(TAG, "TUN_PROVIDER host-loopback");
-                            test(device.getFd(), network, "10.0.2.2", port, port, seconds);
+                            test(device.getFd(), network, "10.0.2.2", port, port, seconds, mtu);
                             require(secure.get() == 2, "expected one protected socket per encrypted upstream");
                             if (seconds == 0) {
                                 require(approved.get() == 6, "TCP, UDP and DNS protection");
                                 Log.i(TAG, "TUN_PROVIDER device-loopback");
                                 try (LocalDns peer = new LocalDns(getAssets(), DOMAINS)) {
-                                    test(device.getFd(), network, "127.0.0.1", peer.dotPort(), peer.dohPort(), seconds);
+                                    test(device.getFd(), network, "127.0.0.1", peer.dotPort(), peer.dohPort(), seconds, mtu);
                                     peer.verify();
                                 }
                             }
@@ -235,7 +236,7 @@ public final class VpnProbe extends Activity {
         return ptr.toByteArray();
     }
 
-    private static InetAddress traffic(Network net, boolean v6, int tcp, int udp) throws IOException {
+    private static InetAddress traffic(Network net, boolean v6, int tcp, int udp, int mtu, byte[] burst) throws IOException {
         InetAddress dns = InetAddress.getByName(v6 ? "fdfe:dcba:9876::2" : "172.19.0.2");
         byte[] q = {1,2,1,0,0,1,0,0,0,0,0,0,4,'i','t','e','m',4,'t','e','s','t',0,0,1,0,1};
         if (v6) q[24] = 28;
@@ -286,6 +287,15 @@ public final class VpnProbe extends Activity {
             }
         }
         try (Socket socket = connect(net, mapped, tcp)) {
+            if (burst.length != 0) {
+                long start = System.nanoTime();
+                byte[] recovered = new byte[burst.length];
+                new DataInputStream(socket.getInputStream()).readFully(recovered);
+                long micros = (System.nanoTime() - start) / 1000;
+                require(Arrays.equals(recovered, burst), "loss recovery content");
+                Log.i(TAG, "TUN_LOSS ip=" + (v6 ? 6 : 4) + " bytes=" + burst.length + " total_us=" + micros + " verified=1");
+                require(micros < 900000, "TCP repair waited for the retransmit timer");
+            }
             byte[] payload = new byte[SIZE];
             for (int i = 0; i < SIZE; ++i) payload[i] = (byte)(i % 251);
             socket.getOutputStream().write(payload);
@@ -296,7 +306,7 @@ public final class VpnProbe extends Activity {
             require(Arrays.equals(payload, reply), "TCP content");
             require(in.read() == 99 && in.read() == -1, "TCP half close");
         }
-        Log.i(TAG, "TUN_TRAFFIC v" + (v6 ? 6 : 4) + " tcp_bytes=" + SIZE + " mtu=9000 udp=7 max_udp=12345 half_close=ok");
+        Log.i(TAG, "TUN_TRAFFIC v" + (v6 ? 6 : 4) + " tcp_bytes=" + SIZE + " mtu=" + mtu + " udp=7 max_udp=12345 half_close=ok");
         return mapped;
     }
 
@@ -482,7 +492,9 @@ public final class VpnProbe extends Activity {
         }
     }
 
-    private static void test(int fd, Network net, String host, int dotPort, int dohPort, int seconds) throws Exception {
+    private static void test(int fd, Network net, String host, int dotPort, int dohPort, int seconds, int mtu) throws Exception {
+        byte[] burst = new byte[mtu == 1500 ? 13000 : 0];
+        for (int i = 0; i < burst.length; i++) burst[i] = (byte)(i % 251);
         ExecutorService tasks = Executors.newFixedThreadPool(seconds >= PAUSE ? 7 : 5);
         InetAddress local = InetAddress.getByName("127.0.0.1");
         try (DatagramSocket dns = new DatagramSocket(0, local);
@@ -520,8 +532,11 @@ public final class VpnProbe extends Activity {
                 return null;
             });
             Future<?> streams = tasks.submit(() -> {
-                echo(tcp.accept());
-                echo(tcp.accept());
+                for (int i = 0; i < 2; i++) {
+                    Socket client = tcp.accept();
+                    if (burst.length > 0) client.getOutputStream().write(burst);
+                    echo(client);
+                }
                 if (seconds > 0) {
                     Future<?>[] readers = new Future<?>[seconds >= PAUSE ? 2 : 0];
                     for (int i = 0; i < readers.length; ++i) {
@@ -541,13 +556,13 @@ public final class VpnProbe extends Activity {
                 + "\nDNS-POLICY,+.doh.test," + host + ":" + dohPort + ",DUAL,DOH,resolver.test,/dns-query"
                 + "\nDNS-POLICY,+.dot.test," + host + ":" + dotPort + ",DUAL,DOT,resolver.test"
                 + "\nDOMAIN,item.test,DIRECT\nMATCH,REJECT";
-            long handle = open(rules.getBytes(StandardCharsets.US_ASCII));
+            long handle = open(rules.getBytes(StandardCharsets.US_ASCII), fd, mtu, burst.length > 0 ? tcp.getLocalPort() : 0);
             require(handle != 0, "engine open");
             AtomicBoolean stop = new AtomicBoolean();
             int[] windows = new int[2];
             Future<?> pump = tasks.submit(() -> {
                 while (!stop.get()) {
-                    int status = step(handle, fd);
+                    int status = step(handle);
                     require(status >= 0, "VPN step " + status);
                     windows[0] += status & 255;
                     windows[1] += status >> 8;
@@ -556,8 +571,8 @@ public final class VpnProbe extends Activity {
             long[] stats;
             long tcpDns;
             try {
-                InetAddress v4 = traffic(net, false, tcp.getLocalPort(), udp.getLocalPort());
-                InetAddress v6 = traffic(net, true, tcp.getLocalPort(), udp.getLocalPort());
+                InetAddress v4 = traffic(net, false, tcp.getLocalPort(), udp.getLocalPort(), mtu, burst);
+                InetAddress v6 = traffic(net, true, tcp.getLocalPort(), udp.getLocalPort(), mtu, burst);
                 try (Encrypted dot = new Encrypted(net, false); Encrypted doh = new Encrypted(net, true)) {
                     if (seconds == 0) {
                         dot.latency();
@@ -588,9 +603,10 @@ public final class VpnProbe extends Activity {
                 require(windows[0] >= 5 && windows[1] >= 5, "missing zero window probes");
             }
             long sent = (2L + paused) * SIZE + 2L * 6279 * seconds;
+            if (burst.length > 0) require(stats[11] >= 6, "three retransmits per family");
             int packets = 14 + seconds * 2;
             int queries = 10 + 4 * (seconds == 0 ? DOMAINS : seconds);
-            long[] expected = {0, 0, 0, 0, sent + 116 + tcpDns, sent + 2 + paused + (seconds > 0 ? seconds + 1 : 0),
+            long[] expected = {0, 0, 0, 0, sent + 116 + tcpDns, sent + 2 * burst.length + 2 + paused + (seconds > 0 ? seconds + 1 : 0),
                 packets, packets, 0, queries};
             require(Arrays.equals(Arrays.copyOf(stats, expected.length), expected), "counts");
         } finally {
