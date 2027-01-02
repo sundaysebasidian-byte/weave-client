@@ -59,19 +59,35 @@ pub extern "C" fn weave_lab_stop() -> i32 {
     }
 }
 
+/// # Safety
+/// The text is borrowed only during the call. Reuse the existing TLS provider
+/// only while its network, trust settings and lifetime remain unchanged.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weave_lab_reload_rules_v1(bytes: *const u8, length: usize) -> i32 {
+    let Some(text) = (unsafe { configuration(bytes, length) }) else {
+        return -1;
+    };
+    let mut slot = INSTANCE.lock().unwrap();
+    let Some(core) = slot.as_mut() else {
+        return -2;
+    };
+    core.reload_rules(text).map_or(-1, |_| 0)
+}
+
+// SAFETY: caller supplies a valid immutable slice for the returned lifetime.
+unsafe fn configuration<'a>(bytes: *const u8, length: usize) -> Option<&'a str> {
+    if bytes.is_null() || length == 0 || length > 8 * 1024 * 1024 {
+        return None;
+    }
+    std::str::from_utf8(unsafe { std::slice::from_raw_parts(bytes, length) }).ok()
+}
+
 unsafe fn compile(
     bytes: *const u8,
     length: usize,
     callbacks: *const tls::Callbacks,
 ) -> Option<Policy> {
-    if bytes.is_null() || length == 0 || length > 8 * 1024 * 1024 {
-        return None;
-    }
-    // The slice is never stored. Compiling owns the strings needed by the workers.
-    let data = unsafe { std::slice::from_raw_parts(bytes, length) };
-    let Ok(text) = std::str::from_utf8(data) else {
-        return None;
-    };
+    let text = unsafe { configuration(bytes, length) }?;
     let tls =
         unsafe { callbacks.as_ref() }.map(|value| Arc::new(*value) as Arc<dyn weave_core::DnsTls>);
     Policy::compile_with_tls(text, tls).ok()

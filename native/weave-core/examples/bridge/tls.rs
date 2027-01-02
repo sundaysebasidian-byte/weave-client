@@ -300,6 +300,24 @@ pub unsafe extern "C" fn weave_lab_probe_tls_v2(port: u16, tls: *const Callbacks
             }
             continue;
         }
+        let cfg = format!("DNS,{}:{port},DUAL,{proto},resolver.test{path}\nDOMAIN,item{cycle}-0.test,DIRECT\nMATCH,REJECT",fixture_ip());
+        let start = Instant::now();
+        assert_eq!(
+            unsafe { super::weave_lab_reload_rules_v1(cfg.as_ptr(), cfg.len()) },
+            0
+        );
+        assert_eq!(stats().entries, 0);
+        connect(bound, dest, &format!("item{cycle}-0.test"), true);
+        drop(listener.accept().unwrap());
+        let s = stats();
+        assert_eq!(
+            (s.tls_opened, s.tls_reused, s.entries, s.errors),
+            (0, 1, 1, 0)
+        );
+        println!(
+            "TLS_RELOAD {proto} host=mixed opened=0 reused=1 queries=2 total_us={}",
+            start.elapsed().as_micros()
+        );
         encrypted_tunnel(unsafe { *tls }, port, proto, path);
         pair_latency(unsafe { *tls }, port, proto, path);
         burst(unsafe { *tls }, port, proto, path);
@@ -451,6 +469,44 @@ fn encrypted_tunnel(tls: Callbacks, port: u16, proto: &str, path: &str) {
             t.udp_dropped
         ),
         (12, 12, 16, 0, 0)
+    );
+    let before = Instant::now();
+    assert_eq!(
+        unsafe { super::adapter::weave_lab_tun_reload_rules_v1(&mut tun, cfg.as_ptr(), cfg.len()) },
+        0
+    );
+    let reset = tun.dns_stats().unwrap();
+    assert_eq!(
+        (reset.tls_idle, reset.entries, tun.stats().active_udp),
+        (1, 0, 0)
+    );
+    let q = b"\0\x42\x01\0\0\x01\0\0\0\0\0\0\x04real\x04test\0\0\x01\0\x01";
+    let mut answer = Vec::new();
+    tun.input(&frame([198, 18, 0, 2], 53, q), |_| {
+        panic!("old cache survived reload")
+    })
+    .unwrap();
+    while answer.is_empty() {
+        assert!(before.elapsed() < WAIT);
+        tun.poll(Duration::from_millis(50), |data| {
+            answer.extend_from_slice(&data[28..])
+        })
+        .unwrap();
+    }
+    assert!(answer.ends_with(&LOCAL.octets()));
+    let after = tun.dns_stats().unwrap();
+    assert_eq!(
+        (
+            after.tls_opened,
+            after.tls_reused,
+            after.entries,
+            after.errors
+        ),
+        (0, 1, 1, 0)
+    );
+    println!(
+        "TLS_RELOAD {proto} host=tun opened=0 reused=1 queries=2 total_us={}",
+        before.elapsed().as_micros()
     );
     println!("TLS_TUN {proto} domains=15 queries=28 real=4 opened={} reused={} pipelined={} udp=12 cleartext=0 virtual_us={total} first_us={} warm_p50_us={} warm_max_us={}",s.tls_opened,s.tls_reused,s.dot_pipelined + s.doh_pipelined,elapsed[0],elapsed[6],elapsed[11]);
 }

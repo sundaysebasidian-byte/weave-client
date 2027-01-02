@@ -46,7 +46,7 @@ struct Pool {
 pub(super) struct Secure {
     name: String,
     pub path: Option<String>,
-    tls: Arc<dyn DnsTls>,
+    pub(super) tls: Arc<dyn DnsTls>,
     pool: Mutex<Pool>,
     available: Condvar,
 }
@@ -94,6 +94,13 @@ impl Secure {
 
     pub fn identity(&self) -> (&str, Option<&str>) {
         (&self.name, self.path.as_deref())
+    }
+
+    pub fn inherit_idle(&mut self, from: &Self) {
+        // The new policy is not yet visible. A checked-out stream always
+        // finishes in its original pool, even when reload races a query.
+        let sessions = std::mem::take(&mut from.pool.lock().unwrap().idle);
+        self.pool.get_mut().unwrap().idle = sessions;
     }
 
     pub fn stats(&self, stats: &mut super::DnsStats) {

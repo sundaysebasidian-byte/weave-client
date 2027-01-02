@@ -129,6 +129,22 @@ impl Resolver {
         })
     }
 
+    pub(crate) fn provider(&self) -> Option<Arc<dyn DnsTls>> {
+        self.upstreams
+            .iter()
+            .find_map(|u| u.secure.as_ref().map(|s| s.tls.clone()))
+    }
+
+    pub(crate) fn inherit_idle(&mut self, from: &Self) {
+        for next in &mut self.upstreams {
+            if let Some(previous) = from.upstreams.iter().find(|old| old.same(next)) {
+                if let (Some(new), Some(old)) = (&mut next.secure, &previous.secure) {
+                    new.inherit_idle(old);
+                }
+            }
+        }
+    }
+
     pub fn stats(&self) -> DnsStats {
         let mut state = self.state.lock().unwrap();
         let mut stats = DnsStats {

@@ -181,6 +181,14 @@ impl Core {
         self.addr
     }
 
+    /// Only when network and TLS trust are unchanged. Move matching idle
+    /// connections into a fresh policy and cache. Use apply_policy otherwise.
+    pub fn reload_rules(&mut self, text: &str) -> Result<(), crate::InvalidLine> {
+        let current = self.shared.policy.read().unwrap().clone();
+        self.apply_policy(current.recompile(text)?);
+        Ok(())
+    }
+
     pub fn reload(&self, text: &str) -> Result<(), InvalidLine> {
         self.apply_policy(Policy::compile(text)?);
         Ok(())

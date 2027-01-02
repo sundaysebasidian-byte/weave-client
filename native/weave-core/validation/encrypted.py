@@ -249,7 +249,7 @@ if __name__ == "__main__":
             n = DEVICE or 33
             assert server.counts == {"authenticated": 2, "DoH1": n, "DoH28": n, "DoT1": n, "DoT28": n}
             sys.exit(0)
-        expected = 9 + 14 + 66 + CYCLES
+        expected = 9 + 14 + 66 + 2 + CYCLES
         handshakes = server.counts.pop("authenticated")
         span = 30 if CYCLES % 60 == 0 else 1
         assert 8 + CYCLES // span <= handshakes <= 38 + CYCLES // span

@@ -584,3 +584,44 @@ fn full_cache_churn_keeps_fresh_answers_and_one_stream() {
         s.evictions, times[2047], times[3891]
     );
 }
+
+#[test]
+fn rules_only_reload_preserves_matched_idle_tls_but_no_answers() {
+    for mode in [DOT, DOH] {
+        let initial = policy(mode, "");
+        initial.resolver().unwrap().resolve("name.test").unwrap();
+        let mut core = weave_core::Core::bind(0, initial, 8).unwrap();
+        assert!(core.reload_rules("DNS,broken\nMATCH,REJECT").is_err());
+        let s = core.dns_stats().unwrap();
+        assert_eq!((s.tls_idle, s.entries), (1, 1));
+        let changed = format!(
+            "DNS,127.0.0.2:53,AAAA\nDNS-POLICY,+.test,127.0.0.1:9443,A,{mode}\nMATCH,REJECT"
+        );
+        core.reload_rules(&changed).unwrap();
+        let s = core.dns_stats().unwrap();
+        assert_eq!((s.tls_idle, s.entries, s.tls_opened), (1, 0, 0));
+        // Full apply explicitly establishes a new trust and network context.
+        core.apply_policy(policy(mode, ""));
+        assert_eq!(core.dns_stats().unwrap().tls_idle, 0);
+        core.stop().unwrap();
+
+        for alternate in [
+            format!("127.0.0.2:9443,A,{mode}"),
+            format!("127.0.0.1:8443,A,{mode}"),
+            format!("127.0.0.1:9443,A,{}", mode.replace("Resolver", "Other")),
+            "127.0.0.1:9443,A,DOH,resolver.test,/other".to_string(),
+            format!("127.0.0.1:9443,A,{}", if mode == DOT { DOH } else { DOT }),
+            "127.0.0.1:9443,A".to_string(),
+        ] {
+            let p = policy(mode, "");
+            p.resolver().unwrap().resolve("test.test").unwrap();
+            let mut tun = weave_core::Tun::new(p, 1500, 4).unwrap();
+            tun.reload_rules(&changed).unwrap();
+            let s = tun.dns_stats().unwrap();
+            assert_eq!((s.entries, s.tls_idle), (0, 1));
+            tun.reload_rules(&format!("DNS,{alternate}\nMATCH,REJECT"))
+                .unwrap();
+            assert_eq!(tun.dns_stats().unwrap().tls_idle, 0, "{alternate}");
+        }
+    }
+}

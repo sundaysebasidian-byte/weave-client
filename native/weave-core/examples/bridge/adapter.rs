@@ -81,6 +81,22 @@ pub unsafe extern "C" fn weave_lab_tun_apply_v2(
 }
 
 /// # Safety
+/// As for apply_v2 with the same provider, trust and network context.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weave_lab_tun_reload_rules_v1(
+    handle: *mut Tun,
+    bytes: *const u8,
+    len: usize,
+) -> i32 {
+    let (Some(tun), Some(text)) = (unsafe { handle.as_mut() }, unsafe {
+        super::configuration(bytes, len)
+    }) else {
+        return -1;
+    };
+    tun.reload_rules(text).map_or(-1, |_| 0)
+}
+
+/// # Safety
 /// A live exclusive handle, readable input or NULL for polling, and a non-reentrant
 /// writer and context valid for this call. The writer must not retain the slice.
 #[unsafe(no_mangle)]

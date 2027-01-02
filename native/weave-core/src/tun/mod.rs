@@ -225,6 +225,14 @@ impl Tun {
             .map(crate::Resolver::stats)
     }
 
+    /// Only when network and TLS trust are unchanged. Move matching idle
+    /// connections into a fresh policy and cache. Use apply_policy otherwise.
+    pub fn reload_rules(&mut self, text: &str) -> Result<(), crate::InvalidLine> {
+        let current = self.engine.shared.policy.read().unwrap().clone();
+        self.apply_policy(current.recompile(text)?);
+        Ok(())
+    }
+
     /// Invalidate unfinished dials and datagram paths immediately. Live TCP
     /// sessions retain their established sockets, including during a policy swap.
     pub fn apply_policy(&mut self, policy: Policy) {

@@ -148,6 +148,15 @@ impl Policy {
         self.sockets = sockets;
     }
 
+    pub(crate) fn recompile(&self, text: &str) -> Result<Self, InvalidLine> {
+        let previous = self.resolver();
+        let mut next = Self::compile_with_tls(text, previous.and_then(crate::Resolver::provider))?;
+        if let (Some(new), Some(old)) = (&mut next.resolver, previous) {
+            new.inherit_idle(old);
+        }
+        Ok(next)
+    }
+
     pub fn compile(text: &str) -> Result<Self, InvalidLine> {
         Self::compile_with_tls(text, None)
     }
