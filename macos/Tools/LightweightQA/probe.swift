@@ -22,8 +22,20 @@ if args.count == 5, args[1] == "seed" {
     // The key and encrypted library are synthetic and confined to the runner.
     let key = try Data(contentsOf: URL(fileURLWithPath: args[2]))
     guard key.count == 32 else { exit(64) }
-    let nodes = (1...150).map { "  - {name: 'Node \($0)', type: http, server: example.invalid, port: 9}" }
-    let items: [[String: Any]] = args[4] == "empty" ? [] :
+    let mode = args[4]
+    var server = "example.invalid", port = 9
+    if mode.hasPrefix("host-connected:") {
+        guard env["WEAVE_MAIN_HOST_CONNECTED_COMPARISON"] == "1",
+              let ownedPort = Int(mode.dropFirst("host-connected:".count)),
+              (1024...65535).contains(ownedPort) else { exit(64) }
+        // This optional synthetic profile only addresses its own loopback fixture.
+        server = "127.0.0.1"
+        port = ownedPort
+    } else {
+        guard ["empty", "full"].contains(mode) else { exit(64) }
+    }
+    let nodes = (1...150).map { "  - {name: 'Node \($0)', type: http, server: \(server), port: \(port)}" }
+    let items: [[String: Any]] = mode == "empty" ? [] :
         [["id": "20000000-0000-4000-8000-000000000001", "name": "Synthetic QA",
           "source": "", "nodeCount": 150, "updatedAt": 0,
           "payload": "proxies:\n" + nodes.joined(separator: "\n") + "\n"]]
@@ -263,6 +275,31 @@ if action == "close-main" {
     let status = press(close)
     emit(["ok": accepted(status), "pid": pid, "singlePress": true, "axResult": status.rawValue])
     exit(accepted(status) ? 0 : 1)
+}
+if action == "host-connected-home" {
+    // Read-only actual visible Home witness, scoped only to this exact process.
+    guard wanted == pid, actualWindows().count == 1, let win = actualWindows().first,
+          let origin = point(win), let extent = size(win), let cg = ownedWindows(pid),
+          cg.filter({ kind($0) == "main" && ($0["visible"] as? Bool) == true }).count == 1
+    else { fail("no unique owned host resource window") }
+    let frame = CGRect(origin: origin, size: extent)
+    func visibleContent(_ e: AXUIElement) -> Bool {
+        guard own(e), let p = point(e), let s = size(e), s.width > 0, s.height > 0,
+              p.x > origin.x+185 else { return false }
+        return frame.contains(CGPoint(x: p.x+s.width/2, y: p.y+s.height/2))
+    }
+    let nodes = all([win])
+    let headlines = nodes.filter { e in
+        role(e) != kAXButtonRole && visibleContent(e) && labels(e).contains {
+            $0 == "已连接" || $0.hasPrefix("已连接 ·")
+        }
+    }.count
+    let disconnect = nodes.filter { e in
+        role(e) == kAXButtonRole && visibleContent(e) && pressable(e) && labels(e).contains("断开")
+    }.count
+    let ok = headlines > 0 && disconnect == 1
+    emit(["ok": ok, "pid":pid, "connectedHeadlineMatches":headlines, "disconnectActionMatches":disconnect])
+    exit(ok ? 0 : 1)
 }
 if action.hasPrefix("host-rail-") {
     let page = String(action.dropFirst("host-rail-".count))

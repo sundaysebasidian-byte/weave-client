@@ -104,13 +104,13 @@ SAFE_NATIVE_ACTIONS = frozenset(("preferences-verify", "capabilities", "pid", "s
                                  "settings", "enable", "menu-open-main", "menu-open-mini", "close-main",
                                  "watch-cold", "watch-ordinary", "keychain-status", "quit", "force-quit",
                                  "host-rail-connection", "host-rail-routes", "host-rail-subscriptions",
-                                 "host-rail-transfer", "host-rail-diagnostics", "host-rail-settings"))
+                                 "host-rail-transfer", "host-rail-diagnostics", "host-rail-settings", "host-connected-home"))
 SAFE_NUMBERS = ("nativeExit", "axStatus", "visibleMain", "visibleMini", "readyMain",
                 "settingsRailMatches", "samples", "knownAX", "peakMain", "peakMini",
                 "peakAX", "finalAXStatus", "finalAXWindows", "axResult", "menuOpen",
                 "actionResult", "visibleMatches", "visibleMenuCount", "visibleItemCount",
                 "missingPreferenceKeys", "extraPreferenceKeys", "changedPreferenceValues",
-                "keychainStatus", "regularDockSamples", "semanticMatches")
+                "keychainStatus", "regularDockSamples", "semanticMatches", "connectedHeadlineMatches", "disconnectActionMatches")
 SAFE_BOOLEANS = ("ok", "axTrusted", "cgAllowed", "axObserved", "singlePress",
                  "defaultUnlocked", "defaultReadable", "dockRegular", "dockAccessory", "semanticObserved")
 CLEANUP_FIELDS = ("ownedProcessRetired", "preferencesRestored", "keychainRestored",

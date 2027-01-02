@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Supplemental same-host comparison: public 0.5.3 versus current trial, offline main UI only.
+"""Supplemental same-host comparison: public 0.5.4 versus current trial, main UI only; standalone offline or controlled connected subclass.
 No production key, user device, proxy change, traffic, or whole-app/core aggregate.
 The original LightweightQA and ordinary launch gates still run in full.
 """
@@ -17,14 +17,16 @@ import tempfile
 import time
 import zipfile
 
+from memory_regions import capture as capture_memory_regions
+
 from journey import (Journey, DOMAIN, OPT, QUAL, check, command, exists_process,
                      idle_product, native_pass, physical_ledger, prefs, privacy_preflight,
                      scalar, sha, safe_native)
 
-BASE_COMMIT = "72c14d1a9f50d11ad772ed91bf48d35ef84d76f7"
-BASE_URL = "https://github.com/sundaysebasidian-byte/weave-client/releases/download/macos-v0.5.3/Weave-macOS-0.5.3-arm64.zip"
-BASE_SHA = "c766a66f62248f8188a42e3d3f278f9cd6af41250c2166c26aaa3114f8df53b1"
-BASE_BYTES = 25438548
+BASE_COMMIT = "1f6771f88fd1f26632956e9b937feae5f7365052"
+BASE_URL = "https://github.com/sundaysebasidian-byte/weave-client/releases/download/macos-v0.5.4/Weave-macOS-0.5.4-arm64.zip"
+BASE_SHA = "0e3831a5d76b3094d61c380359970bb9f8b1c8aaa86f8d45fabf8be8f72e7d68"
+BASE_BYTES = 25451121
 ORIGINAL_LEAF = "B084291FCB0CB32612587DAE7C7F4E21B7AEF099"
 PAGES = ("routes", "subscriptions", "transfer", "diagnostics", "settings", "connection")
 TOUR = PAGES * 4
@@ -92,7 +94,7 @@ def resource_summary(rows):
             "cpuCorePercentOverSample": (cpu[-1]-cpu[0]) / 1e7 / elapsed if len(cpu) == len(rows) else None}
 
 def prepare_old(root):
-    archive = root/"0.5.3.zip"
+    archive = root/"0.5.4.zip"
     command(["curl","--fail","--silent","--show-error","--location","--proto","=https","--proto-redir","=https",
              "--max-time","90","--output",archive,BASE_URL], timeout=100)
     check(archive.stat().st_size == BASE_BYTES and sha(archive) == BASE_SHA,
@@ -103,7 +105,7 @@ def prepare_old(root):
             (n.startswith("Weave.app/") or n.startswith("__MACOSX/")) and not n.startswith("/") and
             ".." not in Path(n).parts and "\\" not in n for n in names), "unexpected baseline archive paths")
         check(z.testzip() is None, "baseline ZIP CRC failed")
-    package = root/"package.053"
+    package = root/"package.054"
     package.mkdir(mode=0o700)
     command(["ditto","-x","-k",archive,package],timeout=30)
     return package/"Weave.app"
@@ -111,6 +113,7 @@ def prepare_old(root):
 class HostJourney(Journey):
     def setup(self):
         self.cpu_calibration = None
+        self.vmRegionFailure = None
         super().setup()
         receipt = {"available": False, "nativeExit": self.resource_compile_exit}
         if self.resource_compiled:
@@ -140,7 +143,7 @@ class HostJourney(Journey):
         old = json.loads((self.preview/"Contents/Resources/build-info.json").read_text())
         info = plistlib.loads((self.preview/"Contents/Info.plist").read_bytes())
         check(old.get("commit") == BASE_COMMIT and old.get("dirty") is False and old.get("architecture") == "arm64"
-              and info.get("CFBundleShortVersionString") == "0.5.3", "actual baseline signed source mismatch")
+              and info.get("CFBundleShortVersionString") == "0.5.4", "actual baseline signed source mismatch")
         command(["codesign","--verify","--deep","--strict","-R",
                  '=identifier "io.weave.client.macos" and certificate leaf = H"'+ORIGINAL_LEAF+'"',self.preview])
         candidate = json.loads((self.trial/"Contents/Resources/build-info.json").read_text())
@@ -155,9 +158,13 @@ class HostJourney(Journey):
                    baselineExecutableSHA256=self.preview_sha, originalLeafVerified=True,
                    candidateSource=source, candidateExecutableSHA256=self.trial_sha)
 
-    def own_sample(self, stage):
+    def owned_resource_scope(self):
         check(not any(exists_process(n) for n in ("mihomo","WeaveCoreServiceHost")),
               "offline resource fixture unexpectedly started a core or service")
+        return {"coreAndHostCount":0}
+
+    def own_sample(self, stage):
+        scope = self.owned_resource_scope()
         check(self.native("pid",self.current,self.pid).get("pid") == self.pid, "main resource PID lost")
         rss = int(scalar(["ps","-o","rss=","-p",str(self.pid)]))
         check(rss > 0, "main RSS unavailable")
@@ -173,13 +180,12 @@ class HostJourney(Journey):
             except OSError:
                 native_exit = 127
         check(self.native("pid",self.current,self.pid).get("pid") == self.pid, "main resource PID lost")
-        check(not any(exists_process(n) for n in ("mihomo","WeaveCoreServiceHost")),
-              "offline resource fixture unexpectedly started a core or service")
+        check(self.owned_resource_scope() == scope, "owned main resource scope changed")
         return {"stage":stage,"pid":self.pid,"rssKiB":rss,"physicalMiB":footprint,
                 "cpuNanoseconds":cpu,"cpuRawMachTicks":raw_cpu,
                 "machTimebaseNumerator":tb[0] if tb else None,"machTimebaseDenominator":tb[1] if tb else None,
                 "nativeExit":native_exit,"osError":error,
-                "monotonicNs":time.monotonic_ns(),"coreAndHostCount":0}
+                "monotonicNs":time.monotonic_ns(),**scope}
 
     def sample(self, stage):
         self.begin(stage)
@@ -193,6 +199,29 @@ class HostJourney(Journey):
         summary = resource_summary(rows)
         self.event("host-resource-summary", resourceStage=stage, **summary)
         print("WEAVE_MAIN_HOST "+json.dumps({"stage":stage,**summary},sort_keys=True),flush=True)
+
+        if stage.endswith(("-ordinary-home","-post-tour-home","-retired-home","-cold-idle")) or (
+                stage.endswith("-legacy-menu-idle") and not stage.endswith("-second-legacy-menu-idle")):
+            self.memory_region_sample(stage)
+
+    def memory_region_sample(self, stage):
+        # No VM addresses or unrestricted text retained. The sampling call is
+        # outside the measured page-tour interval; no privilege escalation.
+        check(self.native("pid",self.current,self.pid).get("pid")==self.pid, "main VM census PID lost")
+        started=time.monotonic_ns()
+        if self.vmRegionFailure is None:
+            result=capture_memory_regions(self.pid,command)
+            if not result["available"]:
+                # Without a matching first sample, later snapshots cannot
+                # establish a paired result. Preserve the actual first
+                # refusal; never repeat the same unavailable native probe.
+                self.vmRegionFailure={"firstUnavailableStage":stage,
+                                      "firstUnavailableReason":result["reason"]}
+        else:
+            result={"available":False,"reason":"prior-native-unavailable",**self.vmRegionFailure}
+        check(self.native("pid",self.current,self.pid).get("pid")==self.pid, "main VM census PID lost")
+        self.event("host-memory-region-summary",resourceStage=stage,pid=self.pid,
+                   durationMs=(time.monotonic_ns()-started)/1e6,**result)
 
     def nav(self, page, label):
         check(page in PAGES, "unknown bounded resource page")
