@@ -1,7 +1,7 @@
 //! Four-way local measurements. All measurements sample only the proxy process.
 #![forbid(unsafe_code)]
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::thread::{self, sleep};
@@ -96,7 +96,18 @@ impl Drop for Proxy {
 }
 
 fn echo() -> SocketAddr {
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    echo_at(Ipv4Addr::LOCALHOST.into())
+}
+
+// Separate the two legs. On one IP a valid client can get the source port
+// of another outbound flow and be rejected as a loop by the reference.
+fn comparison_echo() -> SocketAddr {
+    println!("TCP_FIXTURE listener=127.0.0.1 echo=::1");
+    echo_at(Ipv6Addr::LOCALHOST.into())
+}
+
+fn echo_at(ip: IpAddr) -> SocketAddr {
+    let listener = TcpListener::bind((ip, 0)).unwrap();
     let addr = listener.local_addr().unwrap();
     thread::spawn(move || {
         for stream in listener.incoming() {
@@ -189,12 +200,17 @@ fn start_proxy(
         }
     } else {
         let path = dir.join("fixture.yaml");
-        let mut yaml=format!("mixed-port: {}\nallow-lan: false\nbind-address: 127.0.0.1\nmode: rule\nlog-level: error\nfind-process-mode: off\ndns:\n  enable: false\n{extra}rules:\n",addr.port());
+        let mut yaml=format!("mixed-port: {}\nallow-lan: false\nbind-address: 127.0.0.1\nmode: rule\nipv6: true\nlog-level: warning\nfind-process-mode: off\ndns:\n  enable: false\n{extra}rules:\n",addr.port());
         for rule in lines.lines() {
             yaml.push_str(&format!("  - {rule}\n"));
         }
         fs::write(&path, yaml).unwrap();
-        cmd.arg("-d").arg(dir).arg("-f").arg(path).env("GOGC", "50");
+        cmd.arg("-d")
+            .arg(dir)
+            .arg("-f")
+            .arg(path)
+            .env("GOGC", "50")
+            .env("SKIP_SYSTEM_IPV6_CHECK", "true");
     }
     let mut child = Proxy(cmd.stdin(Stdio::piped()).spawn().unwrap());
     let start = Instant::now();
@@ -378,14 +394,16 @@ fn rules() -> String {
     for i in 0..10_000 {
         lines.push_str(&format!("DOMAIN-SUFFIX,n{i}.test,REJECT\n"));
     }
-    lines.push_str("IP-CIDR,127.0.0.0/8,DIRECT,no-resolve\nMATCH,REJECT\n");
+    lines.push_str(
+        "IP-CIDR,127.0.0.0/8,DIRECT,no-resolve\nIP-CIDR6,::1/128,DIRECT,no-resolve\nMATCH,REJECT\n",
+    );
     lines
 }
 
 fn sweep(args: &[String]) {
     let dir = Path::new(&args[4]);
     fs::create_dir(dir).unwrap();
-    let dest = echo();
+    let dest = comparison_echo();
     let configs = [
         "workers-1",
         "workers-2",
@@ -413,7 +431,7 @@ fn sweep(args: &[String]) {
 fn scale(args: &[String]) {
     let dir = Path::new(&args[4]);
     fs::create_dir(dir).unwrap();
-    let dest = echo();
+    let dest = comparison_echo();
     let engines = [("scale", &args[2]), ("mihomo", &args[3])];
     for round in 1..=4 {
         for i in 0..2 {
@@ -546,6 +564,7 @@ fn main() {
     for _ in 0..3 {
         interop(&args[1], &args[2], dir, dest, udp);
     }
+    let dest = comparison_echo();
     let alternative = if cfg!(any(windows, target_os = "macos")) {
         "workers-4"
     } else {
