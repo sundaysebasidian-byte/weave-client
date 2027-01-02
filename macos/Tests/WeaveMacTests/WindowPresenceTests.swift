@@ -13,6 +13,62 @@ struct WindowPresenceTests {
         #expect(WindowPresence.policy(closed: true, startingInMenu: true, menuBar: false) == .regular)
     }
 
+    /// The real NSWindow will-close notification must retire the old pending
+    /// allocator pass when the same window is re-presented. Count the exact
+    /// callback instead of timing or forcing the production allocator.
+    @Test func nativeCloseOpenCoalescesReliefForOnlyTheClosedResidence() async throws {
+        var reliefs = 0
+        var artworkReleases = 0
+        let presence = WindowPresence(closeReliefDelay: .milliseconds(60),
+            closeReliefAction: { reliefs += 1 },
+            closeArtworkAction: { artworkReleases += 1 })
+        let window = NSWindow(contentRect: NSRect(x: 60, y: 60, width: 320, height: 180),
+                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let probe = WeaveWindowChrome.Probe(frame: NSRect(x: 0, y: 0, width: 320, height: 180))
+        probe.presence = presence
+        window.contentView = probe
+        presence.openWith { [weak window] in window?.orderFrontRegardless() }
+        defer {
+            window.contentView = nil
+            window.orderOut(nil)
+            window.close()
+        }
+
+        window.orderFrontRegardless()
+        #expect(window.isVisible && !presence.closed)
+        window.close()
+        #expect(presence.closed && artworkReleases == 1)
+        presence.open()
+        #expect(window.isVisible && !presence.closed)
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(reliefs == 0)
+
+        // A genuine close followed by visibility restoration without calling
+        // open() also cancels the old close task (native occlusion callback path).
+        window.close()
+        #expect(presence.closed && artworkReleases == 2)
+        window.orderFrontRegardless()
+        presence.shown(true)
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(reliefs == 0 && !presence.closed && window.isVisible)
+
+        window.close()
+        #expect(presence.closed && artworkReleases == 3)
+        presence.close() // duplicated close signal within the same residence
+        presence.close()
+        #expect(artworkReleases == 3)
+        for _ in 0..<30 where reliefs == 0 { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(reliefs == 1 && presence.closed)
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(reliefs == 1)
+        presence.open()
+        #expect(window.isVisible && !presence.closed)
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(reliefs == 1)
+        print("WEAVE_WINDOW_RELIEF_NATIVE quickReopen=0 visibilityRestore=0 duplicateClose=coalesced sustainedClose=1 lateReopen=1 artReleases=\(artworkReleases)")
+    }
+
     /// Connected, the ring has to be whole and even all the way round, in every appearance.
     @Test func theConnectedRingHasNoGap() throws {
         let prior = WeavePalette.current

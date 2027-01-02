@@ -148,6 +148,8 @@ private struct UpdateCard: View {
 /// Lets the page run to the top of the window, with the window buttons resting on the rail.
 struct WeaveWindowChrome: NSViewRepresentable {
     final class Probe: NSView {
+        var presence = WindowPresence.shared
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             let center = NotificationCenter.default
@@ -155,8 +157,8 @@ struct WeaveWindowChrome: NSViewRepresentable {
             guard let window else { return }
             center.addObserver(self, selector: #selector(occlusionChanged), name: NSWindow.didChangeOcclusionStateNotification, object: window)
             center.addObserver(self, selector: #selector(windowClosed), name: NSWindow.willCloseNotification, object: window)
-            WindowPresence.shared.mainWindow = window
-            WindowPresence.shared.shown(true)
+            presence.mainWindow = window
+            presence.shown(true)
             center.addObserver(self, selector: #selector(restyle), name: NSWindow.didBecomeKeyNotification, object: window)
             style(window)
             // SwiftUI finishes setting the window up after its content arrived.
@@ -179,11 +181,11 @@ struct WeaveWindowChrome: NSViewRepresentable {
         }
 
         @objc private func occlusionChanged() {
-            WindowPresence.shared.shown(window?.occlusionState.contains(.visible) == true)
+            presence.shown(window?.occlusionState.contains(.visible) == true)
             restyle()
         }
 
-        @objc private func windowClosed() { WindowPresence.shared.close() }
+        @objc private func windowClosed() { presence.close() }
     }
 
     func makeNSView(context: Context) -> Probe { Probe() }
