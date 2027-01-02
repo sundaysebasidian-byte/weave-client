@@ -177,6 +177,18 @@ def wintun(path):
         path.write_bytes(src.read("wintun/bin/amd64/wintun.dll"))
 
 
+def windows_addresses(name):
+    subprocess.run(["powershell.exe", "-NoProfile", "-Command", """
+            $ErrorActionPreference='Stop'
+            $index=(Get-NetAdapter -Name @ADAPTER@).ifIndex
+            foreach ($family in 'IPv4','IPv6') {
+                Set-NetIPInterface -InterfaceIndex $index -AddressFamily $family -NlMtuBytes 1500 -DadTransmits 0 -PolicyStore ActiveStore
+            }
+            New-NetIPAddress -InterfaceIndex $index -IPAddress '198.18.0.1' -PrefixLength 16 -PolicyStore ActiveStore | Out-Null
+            New-NetIPAddress -InterfaceIndex $index -IPAddress 'fdfe:dcba:9876:1::1' -PrefixLength 112 -PolicyStore ActiveStore | Out-Null
+        """.replace("@ADAPTER@", name)], check=True, timeout=45)
+
+
 @contextmanager
 def windows():
     path = Path(os.environ["RUNNER_TEMP"], "wintun.dll")
@@ -204,15 +216,7 @@ def windows():
         if not session:
             raise c.WinError(c.get_last_error())
         stack.callback(api("EndSession", None, PTR), session)
-        subprocess.run(["powershell.exe", "-NoProfile", "-Command", """
-            $ErrorActionPreference='Stop'
-            $index=(Get-NetAdapter -Name WeaveLab).ifIndex
-            foreach ($family in 'IPv4','IPv6') {
-                Set-NetIPInterface -InterfaceIndex $index -AddressFamily $family -NlMtuBytes 1500 -DadTransmits 0 -PolicyStore ActiveStore
-            }
-            New-NetIPAddress -InterfaceIndex $index -IPAddress '198.18.0.1' -PrefixLength 16 -PolicyStore ActiveStore | Out-Null
-            New-NetIPAddress -InterfaceIndex $index -IPAddress 'fdfe:dcba:9876:1::1' -PrefixLength 112 -PolicyStore ActiveStore | Out-Null
-        """], check=True, timeout=45)
+        windows_addresses("WeaveLab")
 
         def read():
             size = U32()

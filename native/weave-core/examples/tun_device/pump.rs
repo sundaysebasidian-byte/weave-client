@@ -1,0 +1,101 @@
+use std::io;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
+use std::time::Duration;
+use weave_core::Tun;
+
+#[cfg(target_os = "macos")]
+#[path = "utun.rs"]
+mod utun;
+
+#[cfg(windows)]
+#[path = "windows.rs"]
+mod windows;
+
+#[cfg(unix)]
+fn run(
+    tun: &mut Tun,
+    descriptor: &str,
+    stop: &AtomicBool,
+    batch: Option<(usize, usize)>,
+) -> io::Result<()> {
+    use std::io::{Read, Write};
+    use std::os::fd::{AsFd, FromRawFd};
+    let fd: i32 = descriptor.parse().unwrap();
+    assert!(fd >= 3);
+    // SAFETY: the parent passes a dedicated nonblocking TUN fd to this process.
+    let device = unsafe { std::fs::File::from_raw_fd(fd) };
+    #[cfg(target_os = "macos")]
+    let offset = {
+        tun.prepare_utun(device.as_fd())?;
+        if let Some((mtu, count)) = batch {
+            return utun::run(tun, &device, stop, mtu, count);
+        }
+        4
+    };
+    #[cfg(not(target_os = "macos"))]
+    let offset = {
+        let _ = batch;
+        0
+    };
+    let mut buffer = [0u8; 65540];
+    let mut send = |packet: &[u8]| {
+        #[cfg(target_os = "macos")]
+        let n = {
+            let family = if packet[0] >> 4 == 6 { 30u32 } else { 2u32 };
+            (&device)
+                .write_vectored(&[
+                    io::IoSlice::new(&family.to_be_bytes()),
+                    io::IoSlice::new(packet),
+                ])
+                .unwrap()
+        };
+        #[cfg(not(target_os = "macos"))]
+        let n = (&device).write(packet).unwrap();
+        assert_eq!(n, packet.len() + offset);
+    };
+    println!("DEVICE_READY");
+    while !stop.load(Ordering::Relaxed) {
+        let mut drained = false;
+        for _ in 0..32 {
+            match (&device).read(&mut buffer) {
+                Ok(n) if n > offset => tun.input(&buffer[offset..n], &mut send)?,
+                Ok(_) => return Err(io::ErrorKind::UnexpectedEof.into()),
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                    drained = true;
+                    break;
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        let timeout = if drained {
+            Duration::from_secs(1)
+        } else {
+            Duration::ZERO
+        };
+        tun.poll_fd(device.as_fd(), timeout, &mut send)?;
+    }
+    Ok(())
+}
+
+pub fn drive(tun: &mut Tun, descriptor: &str, batch: Option<(usize, usize)>) -> io::Result<()> {
+    let stop = Arc::new(AtomicBool::new(false));
+    let wake = tun.waker();
+    let done = stop.clone();
+    std::thread::spawn(move || {
+        let mut line = String::new();
+        io::stdin().read_line(&mut line).unwrap();
+        done.store(true, Ordering::Relaxed);
+        wake.wake().unwrap();
+    });
+    #[cfg(unix)]
+    run(tun, descriptor, &stop, batch)?;
+    #[cfg(windows)]
+    {
+        let _ = (descriptor, batch);
+        windows::run(tun, &stop)?;
+    }
+    Ok(())
+}

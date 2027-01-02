@@ -201,6 +201,13 @@ def linux(port, ca):
     assert lib.weave_lab_probe_tls_v2(port, table) == 0 and not sessions
 
 
+def windows_provider(port):
+    return ["pwsh", "-NoProfile", "-Command",
+                   '$ErrorActionPreference="Stop"; $env:PATH="$(Resolve-Path target/release/examples);$env:PATH"; '
+                   'Add-Type -Path bridge/Probe.cs,bridge/DnsTls.cs; '
+                   f"[DnsTls]::Test({port}, $env:WEAVE_TEST_CA)"]
+
+
 def run(directory, server):
     port = server.server_port
     ca = directory / "lab.der"
@@ -218,10 +225,7 @@ def run(directory, server):
                    "WeaveProbe", guest + "/libweave_lab.so", guest + "/libprobe.so",
                    str(port), guest + "/lab.der"]
     elif platform.system() == "Windows":
-        command = ["pwsh", "-NoProfile", "-Command",
-                   '$ErrorActionPreference="Stop"; $env:PATH="$(Resolve-Path target/release/examples);$env:PATH"; '
-                   'Add-Type -Path bridge/Probe.cs,bridge/DnsTls.cs; '
-                   f"[DnsTls]::Test({port}, $env:WEAVE_TEST_CA)"]
+        command = windows_provider(port)
         os.environ["WEAVE_TEST_CA"] = str(ca)
     elif platform.system() == "Darwin":
         command = ["target/probe", str(port), str(ca)]

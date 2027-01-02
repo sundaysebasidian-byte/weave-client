@@ -179,6 +179,11 @@ pub unsafe extern "C" fn weave_lab_probe_tls_v2(port: u16, tls: *const Callbacks
     if tls.is_null() {
         return -1;
     }
+    #[cfg(all(feature = "device-test", not(target_os = "android")))]
+    if let Ok(fd) = std::env::var("WEAVE_TEST_TUN") {
+        // SAFETY: the host owns this table for the entire synchronous probe.
+        return live_tun(unsafe { *tls }, port, &fd);
+    }
     let listener = TcpListener::bind((LOCAL, 0)).unwrap();
     let dest = listener.local_addr().unwrap().port();
     let cycles: u32 = std::env::var("WEAVE_TLS_CYCLES")
@@ -526,4 +531,52 @@ fn burst(tls: Callbacks, port: u16, proto: &str, path: &str) {
         "{s:?}"
     );
     println!("TLS_NATIVE_BURST {proto} queries=16 active_peak={} waited={} opened={} reused={} idle={} elapsed_us={}",s.tls_peak,s.tls_waits,s.tls_opened,s.tls_reused,s.tls_idle,begin.elapsed().as_micros());
+}
+
+#[cfg(all(feature = "device-test", not(target_os = "android")))]
+fn live_tun(tls: Callbacks, port: u16, fd: &str) -> i32 {
+    let dns: u16 = std::env::var("WEAVE_PLAIN_PORT").unwrap().parse().unwrap();
+    let cycles: u64 = std::env::var("WEAVE_DEVICE_SECONDS")
+        .unwrap()
+        .parse()
+        .unwrap();
+    let rules = format!(
+        "DNS,127.0.0.1:{dns},A\n\
+         DNS-REAL,+.dot.test\nDNS-REAL,+.doh.test\n\
+         DNS-POLICY,+.dot.test,127.0.0.1:{port},DUAL,DOT,resolver.test\n\
+         DNS-POLICY,+.doh.test,127.0.0.1:{port},DUAL,DOH,resolver.test,/dns-query\n\
+         DOMAIN,item.test,DIRECT\nMATCH,REJECT"
+    );
+    let policy =
+        weave_core::Policy::compile_with_tls(&rules, Some(std::sync::Arc::new(tls))).unwrap();
+    let mut tun = weave_core::Tun::new(policy, 1500, 128).unwrap();
+    let batch = cfg!(target_os = "macos").then_some((1500, 64));
+    if let Err(e) = super::pump::drive(&mut tun, fd, batch) {
+        eprintln!("DEVICE_FAILURE {e}");
+        return -2;
+    }
+    let s = tun.stats();
+    let dns = tun.dns_stats().unwrap();
+    println!("LIVE_TUN {s:?} reserved_bytes={}", tun.tcp_buffer_bytes());
+    println!("LIVE_DNS {dns:?}");
+    if (
+        s.active_tcp,
+        s.connecting,
+        s.failed,
+        s.overloaded,
+        s.udp_dropped,
+    ) != (0, 0, 0, 0, 0)
+        || s.udp_sent != cycles * 2
+        || s.udp_received != cycles * 2
+        || s.dns_questions != cycles * 4 + 2
+        || (dns.errors, dns.dot_queries, dns.doh_queries, dns.tls_opened)
+            != (0, cycles * 2, cycles * 2, 2)
+        || dns.tls_active != 0
+        || dns.entries > 512
+        || dns.in_flight != 0
+        || dns.tls_opened + dns.tls_reused + dns.dot_pipelined + dns.doh_pipelined != cycles * 4
+    {
+        return -3;
+    }
+    0
 }

@@ -48,3 +48,27 @@ jobs:
           cmdline-tools-version: '15859902'
       - name: Mixed traffic and authenticated DNS on Android
         run: bash validation/android.sh --endurance
+  live-desktop:
+    if: contains(github.event.head_commit.message, '[live-desktop]') || contains(github.event.head_commit.message, '[live-test]')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 355
+    env:
+      WEAVE_DEVICE_SECONDS: ${{ contains(github.event.head_commit.message, '[live-test]') && '17280' || '60' }}
+    steps:
+      - *checkout
+      - name: Drive the system adapter with long TCP, short TCP, UDP, DoT and DoH
+        run: |
+          cargo build --locked --offline --release --features device-test --example weave_lab
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            cp bridge/Probe.swift target/main.swift
+            swiftc -import-objc-header bridge/weave_lab.h target/main.swift bridge/DnsTls.swift \
+              -L target/release/examples -lweave_lab -o target/probe
+            sudo -n env GITHUB_ACTIONS=true WEAVE_DEVICE_SECONDS="$WEAVE_DEVICE_SECONDS" \
+              "$(command -v python3)" validation/steady.py
+          else
+            python validation/steady.py
+          fi

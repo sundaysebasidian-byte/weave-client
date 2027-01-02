@@ -6,6 +6,10 @@ rust-version = "1.85"
 license = "GPL-3.0-or-later"
 publish = false
 
+[features]
+# Only the isolated adapter probe loads the external Windows driver.
+device-test = []
+
 [lib]
 crate-type = ["rlib", "staticlib"]
 

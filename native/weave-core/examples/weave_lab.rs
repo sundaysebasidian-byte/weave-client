@@ -1,6 +1,9 @@
 //! A single lab instance per library. Hosts own the input only for this call.
 #[path = "bridge/adapter.rs"]
 mod adapter;
+#[cfg(all(feature = "device-test", not(target_os = "android")))]
+#[path = "tun_device/pump.rs"]
+mod pump;
 #[path = "bridge/tls.rs"]
 mod tls;
 use std::sync::{Arc, Mutex};

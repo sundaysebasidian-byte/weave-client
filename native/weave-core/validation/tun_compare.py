@@ -226,7 +226,8 @@ def main(directory):
             else:
                 for index in range(1, 4):
                     for mode in engines:
-                        losses.extend(run_engine(directory, reference, weave, int(number), mode, index))
+                        batch = 64 if SYSTEM == "Darwin" and mode == "weave" else None
+                        losses.extend(run_engine(directory, reference, weave, int(number), mode, index, batch=batch))
                     engines = engines[1:] + engines[:1]
             assert not losses, f"UDP timeouts in {losses}"
         finally:
