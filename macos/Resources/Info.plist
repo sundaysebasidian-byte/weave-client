@@ -34,9 +34,9 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.5.3</string>
+    <string>0.5.4</string>
     <key>CFBundleVersion</key>
-    <string>23</string>
+    <string>24</string>
     <!-- The allocator gives freed memory back to macOS instead of keeping it for the next burst. -->
     <key>LSEnvironment</key>
     <dict>
