@@ -2,7 +2,8 @@
 //! StatusNotifierHost and item are observed. No network, credentials or core control.
 use gtk::{gio, glib, prelude::*};
 use glib::variant::ToVariant;
-use std::{cell::RefCell, rc::{Rc, Weak}, time::{Duration, Instant}};
+use std::{cell::{Cell,RefCell},fs,io,path::{Path,PathBuf},rc::{Rc, Weak}, time::{Duration, Instant}};
+use super::Preferences;
 
 const WATCHER: &str = "org.kde.StatusNotifierWatcher";
 const WATCHER_PATH: &str = "/StatusNotifierWatcher";
@@ -77,6 +78,32 @@ fn icon(size: i32) -> (i32, i32, Vec<u8>) {
     (size,size,argb)
 }
 
+// Separate versioned local preference; old application builds ignore this
+// file and keep their original exit behavior. Unknown/unsafe bytes never hide.
+const CLOSE_HIDE:&[u8]=b"WEAVE_TRAY_CLOSE_V1\nhide\n";
+const CLOSE_EXIT:&[u8]=b"WEAVE_TRAY_CLOSE_V1\nexit\n";
+fn read_close_policy(path:&Path)->io::Result<Option<bool>>{
+    match Preferences::read_private_bytes(path)?{
+        None=>Ok(None),
+        Some(raw) if raw==CLOSE_HIDE=>Ok(Some(true)),
+        Some(raw) if raw==CLOSE_EXIT=>Ok(Some(false)),
+        _=>Err(io::Error::new(io::ErrorKind::InvalidData,"invalid tray close preference")),
+    }
+}
+fn save_close_policy(path:&Path,hide:bool)->io::Result<()>{
+    let parent=Preferences::prepare_parent(path)?;
+    let _lock=Preferences::acquire_lock(parent)?;
+    let current=read_close_policy(path)?;
+    if current==Some(hide){return Ok(());}
+    let temp=parent.join(format!(".tray-close-{}-{}.tmp",std::process::id(),Preferences::unique()?));
+    Preferences::write_new(&temp,if hide{CLOSE_HIDE}else{CLOSE_EXIT})?;
+    let result=fs::rename(&temp,path).and_then(|_|fs::File::open(parent)?.sync_all());
+    if result.is_err(){let _=fs::remove_file(temp);}
+    result?;
+    if read_close_policy(path)?!=Some(hide){return Err(io::Error::new(io::ErrorKind::InvalidData,"tray close preference not confirmed"));}
+    Ok(())
+}
+
 struct State {
     connection: Option<gio::DBusConnection>,
     watcher_cleanup: Option<Box<dyn FnOnce()>>,
@@ -92,6 +119,13 @@ struct Inner {
     enable: gtk::Button,
     hide: gtk::Button,
     disable: gtk::Button,
+    policy:gtk::CheckButton,
+    policy_status:gtk::Label,
+    policy_path:Option<PathBuf>,
+    close_to_tray:Cell<bool>,
+    policy_sync:Cell<bool>,
+    policy_valid:Cell<bool>,
+    quit_requested:Cell<bool>,
 }
 #[derive(Clone)]
 pub struct Tray(Rc<Inner>);
@@ -107,6 +141,32 @@ impl Inner {
         self.enable.set_sensitive(!active && !s.pending);
         self.hide.set_sensitive(active && !s.pending && !s.hidden);
         self.disable.set_sensitive(active && !s.pending);
+        self.policy.set_sensitive(self.policy_valid.get());
+    }
+    fn policy_feedback(&self){
+        self.policy_status.set_text(if self.close_to_tray.get(){
+            "已记住：窗口启动时可见；仅托盘宿主已确认时关闭窗口才收起。Ctrl+Q 始终退出。"
+        }else{"关闭窗口退出；也可主动启用并收起本次托盘。"});
+    }
+    fn policy_changed(&self,hide:bool){
+        if self.policy_sync.get(){return;}
+        let result=self.policy_path.as_deref().ok_or_else(||io::Error::new(io::ErrorKind::NotFound,"no preferences path"))
+            .and_then(|path|save_close_policy(path,hide));
+        match result{
+            Ok(())=>{
+                self.close_to_tray.set(hide);self.policy_feedback();
+                if hide&&self.enable.is_sensitive(){self.enable.emit_clicked();}
+            }
+            Err(_)=>{
+                self.close_to_tray.set(false);
+                self.policy_sync.set(true);self.policy.set_active(false);self.policy_sync.set(false);
+                self.policy_status.set_text("关闭偏好未确认，本次关闭将退出。未覆盖无法读取的资料；下次启动重新核验。");
+            }
+        }
+    }
+    fn may_close_to_tray(&self)->bool{
+        self.close_to_tray.get()&&self.policy_path.as_deref()
+            .is_some_and(|path|matches!(read_close_policy(path),Ok(Some(true))))&&self.state.borrow().connection.is_some()
     }
     fn show(&self) {
         let window = {
@@ -270,7 +330,7 @@ async fn register(weak: Weak<Inner>, generation: u64) {
         s.watcher_cleanup=Some(cleanup);
         s.pending=false;
     }
-    inner.status.set_text("已确认桌面托盘图标。可以主动收起到托盘；正常关闭仍退出。");
+    inner.status.set_text("已确认桌面托盘图标。可以主动收起；关闭行为见下方设置。");
     inner.buttons();
     log("REGISTERED_REAL_HOST");
 }
@@ -291,7 +351,21 @@ impl Tray {
         disable.update_property(&[gtk::accessible::Property::KeyShortcuts("Alt+D")]);
         controls.append(&hide); controls.append(&disable);
         card.append(&enable); card.append(&controls);
-        let rc=Rc::new(Inner { state:RefCell::new(State{connection:None,watcher_cleanup:None,pending:false,hidden:false,generation:0,hide_epoch:0,window:glib::WeakRef::new()}),status,enable,hide,disable });
+        let policy_path=super::preferences_path().map(|path|path.with_file_name("tray-close-behavior"));
+        let saved=policy_path.as_deref().map(read_close_policy);
+        let close_to_tray=matches!(&saved,Some(Ok(Some(true))));
+        let policy_valid=matches!(&saved,Some(Ok(_)));
+        let policy=gtk::CheckButton::with_label("关闭窗口时收起到托盘（记住选择）");
+        policy.update_property(&[gtk::accessible::Property::KeyShortcuts("Alt+Shift+T")]);
+        policy.set_active(close_to_tray);
+        let policy_status=super::label("关闭窗口退出。","muted");
+        card.append(&policy);card.append(&policy_status);
+        let rc=Rc::new(Inner { state:RefCell::new(State{connection:None,watcher_cleanup:None,pending:false,hidden:false,generation:0,hide_epoch:0,window:glib::WeakRef::new()}),status,enable,hide,disable,
+            policy,policy_status,policy_path,close_to_tray:Cell::new(close_to_tray),policy_sync:Cell::new(false),policy_valid:Cell::new(policy_valid),quit_requested:Cell::new(false) });
+        if policy_valid{rc.policy_feedback();}
+        else{rc.policy_status.set_text("关闭偏好无法读取，默认退出；未覆盖已有资料。");}
+        let w=Rc::downgrade(&rc);
+        rc.policy.connect_toggled(move |control|{if let Some(inner)=w.upgrade(){inner.policy_changed(control.is_active());}});
         let w=Rc::downgrade(&rc);
         rc.enable.connect_clicked(move |_| {
             let Some(i)=w.upgrade() else { return; };
@@ -355,11 +429,11 @@ impl Tray {
             });
         });
         let w=Rc::downgrade(&rc);
-        rc.disable.connect_clicked(move |_| { if let Some(i)=w.upgrade(){i.disconnect("托盘已关闭。",true);} });
+        rc.disable.connect_clicked(move |_| { if let Some(i)=w.upgrade(){i.disconnect("本次托盘已关闭。当前关闭窗口将退出。",true);} });
         rc.buttons();
         (card,Self(rc))
     }
-    pub fn attach(&self,window:&gtk::ApplicationWindow,app:&gtk::Application) {
+    pub fn attach(&self,window:&gtk::ApplicationWindow,app:&gtk::Application,deferred_close:impl Fn()->bool+'static) {
         self.0.state.borrow().window.set(Some(window));
         // A normal second application activation presents the same hidden
         // window, so synchronize the tray state rather than leaving a hidden
@@ -383,12 +457,38 @@ impl Tray {
         show.connect_activate(move |_,_|{if let Some(inner)=show_weak.upgrade(){inner.show();}});
         app.add_action(&show);
         let keep=self.clone();
-        window.connect_close_request(move |_| { keep.0.disconnect("窗口关闭，托盘退出。",false); glib::Propagation::Proceed });
+        window.connect_close_request(move |_| {
+            // Existing earlier catalog/template guards run first. They may
+            // defer until an actual durable write succeeds. Explicit Quit
+            // remains distinct from the normal window-close policy.
+            let exit=keep.0.quit_requested.replace(false);
+            if !exit&&keep.0.may_close_to_tray(){
+                let pending=keep.0.state.borrow().pending;
+                if !pending&&keep.0.hide.is_sensitive(){keep.0.hide.emit_clicked();}
+                return glib::Propagation::Stop;
+            }
+            keep.0.disconnect("窗口关闭，托盘退出。",false);
+            glib::Propagation::Proceed
+        });
         let weak=window.downgrade();
+        let inner=Rc::downgrade(&self.0);
+        let deferred_close:Rc<dyn Fn()->bool>=Rc::new(deferred_close);
         let quit=gio::SimpleAction::new("prototype-quit",None);
-        quit.connect_activate(move |_,_| { if let Some(w)=weak.upgrade(){w.close();} });
+        quit.connect_activate(move |_,_| {
+            let (Some(window),Some(i))=(weak.upgrade(),inner.upgrade())else{return;};
+            i.quit_requested.set(true);
+            window.close();
+            // A deferred durable write owns the pending close. Its exact
+            // success reissues close; its refusal directly cancels Quit
+            // via the guard callback. No polling or stale next-close flag.
+            if i.quit_requested.get()&&!deferred_close(){i.quit_requested.set(false);}
+        });
         app.add_action(&quit);
         app.set_accels_for_action("app.prototype-quit",&["<Control>q"]);
+        let policy=self.0.policy.clone();
+        let change=gio::SimpleAction::new("tray-close-policy",None);
+        change.connect_activate(move |_,_|{if policy.is_sensitive(){policy.set_active(!policy.is_active());}});
+        app.add_action(&change);app.set_accels_for_action("app.tray-close-policy",&["<Alt><Shift>t"]);
         for (name, key, button) in [
             ("tray-enable","<Alt>t",self.0.enable.clone()),
             ("tray-hide","<Alt>h",self.0.hide.clone()),
@@ -399,7 +499,16 @@ impl Tray {
             app.add_action(&action);
             app.set_accels_for_action(&format!("app.{name}"),&[key]);
         }
+        // Explicit persisted opt-in registers on startup but NEVER hides
+        // before the user's normal close request and a true current host.
+        if self.0.close_to_tray.get()&&self.0.enable.is_sensitive(){self.0.enable.emit_clicked();}
     }
+    // Exact test-only observations of the real host and deferred Quit intent.
+    pub fn policy_host_ready(&self)->bool{
+        self.0.close_to_tray.get()&&self.0.state.borrow().connection.is_some()&&!self.0.state.borrow().pending
+    }
+    pub fn quit_pending(&self)->bool{self.0.quit_requested.get()}
+    pub fn cancel_pending_quit(&self){self.0.quit_requested.set(false);}
     pub fn smoke(&self,expected_host:bool) {
         let tray=self.clone();
         glib::MainContext::default().spawn_local(async move {
@@ -433,6 +542,35 @@ impl Tray {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn close_policy_is_private_explicit_and_rejects_unknown_bytes(){
+        use std::os::unix::fs::{MetadataExt,PermissionsExt,symlink};
+        struct Fixture(PathBuf);
+        impl Drop for Fixture{fn drop(&mut self){let _=fs::remove_dir_all(&self.0);}}
+        let root=Fixture(std::env::temp_dir().join(format!("weave-tray-policy-{}-{}",std::process::id(),Preferences::unique().unwrap())));
+        fs::create_dir(&root.0).unwrap();
+        fs::set_permissions(&root.0,fs::Permissions::from_mode(0o700)).unwrap();
+        let path=root.0.join("app").join("tray-close-behavior");
+        assert_eq!(read_close_policy(&path).unwrap(),None);
+        assert!(!path.parent().unwrap().exists());
+        save_close_policy(&path,true).unwrap();
+        assert_eq!(read_close_policy(&path).unwrap(),Some(true));
+        assert_eq!(fs::metadata(&path).unwrap().mode()&0o777,0o600);
+        let inode=fs::metadata(&path).unwrap().ino();
+        save_close_policy(&path,true).unwrap();
+        assert_eq!(fs::metadata(&path).unwrap().ino(),inode);
+        save_close_policy(&path,false).unwrap();
+        assert_eq!(read_close_policy(&path).unwrap(),Some(false));
+        fs::write(&path,b"invalid synthetic tray preference").unwrap();
+        assert!(read_close_policy(&path).is_err());
+        assert!(save_close_policy(&path,true).is_err());
+        assert_eq!(fs::read(&path).unwrap(),b"invalid synthetic tray preference");
+        fs::remove_file(&path).unwrap();
+        let outside=root.0.join("outside");
+        fs::write(&outside,CLOSE_HIDE).unwrap();fs::set_permissions(&outside,fs::Permissions::from_mode(0o600)).unwrap();
+        symlink(&outside,&path).unwrap();
+        assert!(read_close_policy(&path).is_err()&&save_close_policy(&path,false).is_err());
+        assert_eq!(fs::read(outside).unwrap(),CLOSE_HIDE);
+    }
     #[test] fn fixed_icon_has_correct_argb_shape() {
         for size in [16,32] {
             let (w,h,bytes)=icon(size);

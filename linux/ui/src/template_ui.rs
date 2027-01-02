@@ -38,6 +38,7 @@ pub struct Templates {
     busy:Rc<Cell<bool>>,
     writing:Rc<Cell<bool>>,
     close_after:Rc<Cell<bool>>,
+    close_refused:Rc<RefCell<Option<Rc<dyn Fn()>>>>,
     window:Rc<glib::WeakRef<gtk::ApplicationWindow>>,
     snapshot:Rc<RefCell<Option<TemplateSnapshot>>>,
     delete_review:Rc<Cell<Option<u16>>>,
@@ -176,7 +177,7 @@ impl Templates {
         body.append(&status);
         let h=Self{store,preview:Rc::new(Cell::new(None)),external_preview_busy:Rc::new(Cell::new(false)),
             applied_port:Rc::new(Cell::new(None)),applied_review:Rc::new(RefCell::new(None)),home_generation:Rc::new(Cell::new(0)),home_status,home_check,remembered:Rc::new(RefCell::new(None)),remember_status,home_remember,home_forget,on_preview:Rc::new(on_preview),busy:Rc::new(Cell::new(false)),
-            writing:Rc::new(Cell::new(false)),close_after:Rc::new(Cell::new(false)),window:Rc::new(glib::WeakRef::new()),
+            writing:Rc::new(Cell::new(false)),close_after:Rc::new(Cell::new(false)),close_refused:Rc::new(RefCell::new(None)),window:Rc::new(glib::WeakRef::new()),
             snapshot:Rc::new(RefCell::new(None)),delete_review:Rc::new(Cell::new(None)),save,manage,panel,list,delete,apply,export,export_status,export_dialog:Rc::new(RefCell::new(None)),preflight,preflight_status,manual_panel,manual_input,manual_create,manual_replace,manual_confirm,manual_status,manual_review:Rc::new(RefCell::new(None)),preflight_generation:Rc::new(Cell::new(0)),status,
             undo:Rc::new(RefCell::new(None)),undo_reviewed:Rc::new(Cell::new(false)),undo_focus_generation:Rc::new(Cell::new(0)),undo_panel,undo_review,undo_confirm,undo_cancel,undo_status,backup_import,backup_export,backup_cancel,backup_confirm,backup_status,backup_review:Rc::new(RefCell::new(None)),backup_generation:Rc::new(Cell::new(0)),
             recovery_panel,recovery_open,recovery_confirm,recovery_cancel,recovery_status,
@@ -280,7 +281,7 @@ impl Templates {
         h.restore_remembered();
         (body,home,h)
     }
-    fn smoke()->bool { matches!(std::env::var("WEAVE_UI_SMOKE").ok().as_deref(),Some("config-preview"|"template-remembered")) }
+    fn smoke()->bool { matches!(std::env::var("WEAVE_UI_SMOKE").ok().as_deref(),Some("config-preview"|"template-remembered"|"template-close-refusal")) }
     fn focus_in_subtree(widget:&impl IsA<gtk::Widget>)->bool{
         let widget:&gtk::Widget=widget.as_ref();
         widget.is_mapped()&&widget.root().and_then(|root|root.focus())
@@ -603,6 +604,7 @@ impl Templates {
             h.busy.set(false);h.writing.set(false);
             let close=h.close_after.replace(false);
             let (operation,observed)=result;
+            let success=operation.as_ref().is_ok_and(|record|observed.as_ref()==Ok(record));
             match operation{
                 Ok(record) if observed.as_ref()==Ok(&record)=>{
                     *h.remembered.borrow_mut()=Some(record.clone());
@@ -624,7 +626,7 @@ impl Templates {
                 }
             }
             h.controls();
-            if close{if let Some(window)=h.window.upgrade(){window.close();}}
+            h.finish_deferred_close(close,success);
         });
     }
     fn clear_home(&self){
@@ -877,7 +879,7 @@ impl Templates {
                 task.controls();
                 if !close&&task.export.is_mapped()&&task.export.is_sensitive(){task.export.grab_focus();}
                 if success&&Self::smoke(){eprintln!("WEAVE_TEMPLATE_EXPORT_NATIVE_OK port={port} exact-private-new-file");}
-                if close{if let Some(window)=task.window.upgrade(){window.close();}}
+                task.finish_deferred_close(close,success);
             });
         });
         dialog.show();
@@ -972,6 +974,7 @@ impl Templates {
             }).await.unwrap_or(Err(LocalError::Io));
             h.writing.set(false);h.busy.set(false);
             let close=h.close_after.replace(false);
+            let success=result.is_ok();
             match result{
                 Ok((snapshot,remembered))=>{
                     let count=snapshot.ports().len();
@@ -980,7 +983,6 @@ impl Templates {
                     h.update_list(snapshot);
                     h.status.set_text(&format!("{}已确认，{count} 项。未选用、未运行核心。",if previous{"上一次有效版本回退"}else{"上一份模板恢复"}));
                     if Self::smoke(){eprintln!("WEAVE_TEMPLATE_{}_COMMITTED count={count}",if previous{"PREVIOUS"}else{"RECOVERY"});}
-                    if close{if let Some(window)=h.window.upgrade(){window.close();}}
                 }
                 Err(error)=>{
                     h.invalidate_list();h.clear_applied();
@@ -997,6 +999,7 @@ impl Templates {
                 }
             }
             h.controls();
+            h.finish_deferred_close(close,success);
         });
     }
     fn open_backup(&self,export:bool){
@@ -1037,6 +1040,7 @@ impl Templates {
                         .unwrap_or(Err(TemplateExportError::Snapshot(LocalError::Io)));
                     task.busy.set(false);task.writing.set(false);
                     let close=task.close_after.replace(false);
+                    let success=result.is_ok();
                     match result{
                         Ok(())=>{
                             task.backup_status.set_text("已创建并核对完整端口备份；未覆盖原有文件。");
@@ -1048,7 +1052,7 @@ impl Templates {
                         }
                         Err(TemplateExportError::Destination(error))=>task.backup_status.set_text(&format!("备份导出未确认：{}。",error.message())),
                     }
-                    task.controls();if close{if let Some(window)=task.window.upgrade(){window.close();}}
+                    task.controls();task.finish_deferred_close(close,success);
                 });
             }else{
                 h.backup_status.set_text("正在读取有界端口备份…");
@@ -1111,6 +1115,7 @@ impl Templates {
             let result=gio::spawn_blocking(move ||store.merge_backup(&review)).await.unwrap_or(Err(LocalError::Io));
             h.busy.set(false);h.writing.set(false);
             let close=h.close_after.replace(false);
+            let success=result.is_ok();
             match result{
                 Ok(snapshot)=>{
                     let count=snapshot.ports().len();h.update_list(snapshot);
@@ -1123,7 +1128,7 @@ impl Templates {
                     if Self::smoke(){eprintln!("WEAVE_TEMPLATE_BACKUP_MERGE_REJECTED {:?}",error);}
                 }
             }
-            h.controls();if close{if let Some(window)=h.window.upgrade(){window.close();}}
+            h.controls();h.finish_deferred_close(close,success);
         });
     }
     fn clear_manual(&self){
@@ -1300,6 +1305,7 @@ impl Templates {
             let result=gio::spawn_blocking(move ||store.mutate(&candidate.after,candidate.inverse)).await.unwrap_or(Err(LocalError::Io));
             h.busy.set(false);h.writing.set(false);
             let close=h.close_after.replace(false);
+            let success=result.is_ok();
             match result{
                 Ok(snapshot)=>{
                     let count=snapshot.ports().len();
@@ -1317,7 +1323,7 @@ impl Templates {
                 }
             }
             h.controls();
-            if close{if let Some(window)=h.window.upgrade(){window.close();}}
+            h.finish_deferred_close(close,success);
         });
     }
     fn begin_write(&self){
@@ -1334,6 +1340,7 @@ impl Templates {
     fn finish_write(&self,result:Result<TemplateSnapshot,LocalError>,saving:bool,inverse:Option<TemplateMutation>) {
         self.writing.set(false);self.busy.set(false);
         let close=self.close_after.replace(false);
+        let success=result.is_ok();
         match result {
             Ok(snapshot)=>{
                 let count=snapshot.ports().len();
@@ -1343,7 +1350,6 @@ impl Templates {
                 if Self::smoke() {
                     eprintln!("WEAVE_TEMPLATE_{}_OK count={count}",if saving {"SAVE"}else{"DELETE"});
                 }
-                if close {if let Some(window)=self.window.upgrade(){window.close();}}
             }
             Err(error)=>{
                 self.invalidate_list();
@@ -1353,9 +1359,58 @@ impl Templates {
             }
         }
         self.controls();
+        self.finish_deferred_close(close,success);
     }
-    pub fn attach_close_guard(&self,window:&gtk::ApplicationWindow) {
+    fn finish_deferred_close(&self,close:bool,success:bool){
+        if !close{return;}
+        if success{if let Some(window)=self.window.upgrade(){window.close();}}
+        else if let Some(refused)=self.close_refused.borrow().clone(){refused();}
+    }
+    // Existing isolated UI acceptance only. Exercise a real remembered
+    // record writer refusal with an exact held local lock and the normal
+    // close action in the same GTK event turn.
+    pub fn verify_deferred_remember_close(&self,window:&gtk::ApplicationWindow,quit:impl Fn(),quit_pending:impl Fn()->bool){
+        let wait=||{
+            let end=std::time::Instant::now()+std::time::Duration::from_secs(5);
+            while self.busy.get()&&std::time::Instant::now()<end{
+                glib::MainContext::default().iteration(false);
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            assert!(!self.busy.get(),"typed template worker did not retire");
+        };
+        wait();
+        self.list();wait();
+        self.apply();wait();
+        assert!(self.applied_review.borrow().is_some()&&self.home_remember.is_sensitive());
+        let dir=super::preferences_path().expect("isolated preferences").with_file_name("template-data");
+        let selector=dir.join("remembered-selection");
+        let before=std::fs::read(&selector).expect("synthetic forgotten record");
+        let lock=std::fs::OpenOptions::new().read(true).write(true).open(dir.join("write.lock")).unwrap();
+        lock.try_lock().unwrap();
+        self.remember_opt_in(false);
+        assert!(self.writing.get());
+        quit();
+        assert!(self.close_after.get()&&window.is_visible()&&quit_pending());
+        wait();
+        assert!(window.is_visible()&&!self.close_after.get()&&!quit_pending());
+        assert_eq!(std::fs::read(&selector).unwrap(),before);
+        assert!(self.remember_status.text().contains("未确认"));
+        drop(lock);
+        eprintln!("WEAVE_TEMPLATE_DEFERRED_REMEMBER_REFUSAL_OK visible-error-exact-record-quit-cancelled");
+        self.list();wait();
+        self.apply();wait();
+        assert!(self.applied_review.borrow().is_some()&&self.home_remember.is_sensitive());
+        self.remember_opt_in(false);
+        assert!(self.writing.get());
+        quit();
+        assert!(self.close_after.get()&&window.is_visible()&&quit_pending());
+        eprintln!("WEAVE_TEMPLATE_DEFERRED_REMEMBER_QUIT dispatched-pending-real-writer");
+        // Successful durable result, not the harness, closes the window.
+    }
+    pub fn has_deferred_close(&self)->bool{self.close_after.get()}
+    pub fn attach_close_guard(&self,window:&gtk::ApplicationWindow,refused:impl Fn()+'static) {
         self.window.set(Some(window));
+        *self.close_refused.borrow_mut()=Some(Rc::new(refused));
         let h=self.clone();
         window.connect_close_request(move |_|{
             if h.writing.get(){

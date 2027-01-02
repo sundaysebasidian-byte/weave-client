@@ -924,6 +924,24 @@ for log in "$work/previous-equal-prior.log" "$work/previous-deleted-prior.log" "
   grep -E '^WEAVE_(TEMPLATE_PREVIOUS_|HOME_REMEMBER_|TEMPLATE_RECOVERY_)' "$log" || true
 done
 echo WEAVE_TEMPLATE_PREVIOUS_NATIVE_GREEN actual-delete-restart review-diff cancel stale-refused restored reversible retained-prior forgotten no-auto-use
+# Previously this remember writer closed even when an exact held lock refused
+# the deferred write. Real native controlled same-turn close must retain the
+# window/error and clear explicit Quit, then a successful retry exits.
+env -u GSK_RENDERER WEAVE_UI_SMOKE=template-close-refusal "$binary" >"$work/template-deferred-close.log" 2>&1 &
+pid=$!
+for _ in $(seq 1 150); do
+  if ! kill -0 "$pid" 2>/dev/null; then break; fi
+  sleep .1
+done
+if kill -0 "$pid" 2>/dev/null; then cat "$work/template-deferred-close.log"; exit 1; fi
+wait "$pid";pid=''
+grep -Fxq 'WEAVE_TEMPLATE_DEFERRED_REMEMBER_REFUSAL_OK visible-error-exact-record-quit-cancelled' "$work/template-deferred-close.log"
+grep -Fxq 'WEAVE_TEMPLATE_DEFERRED_REMEMBER_QUIT dispatched-pending-real-writer' "$work/template-deferred-close.log"
+cmp <(printf 'WEAVE_LOCAL_REMEMBERED_SELECTION_V1\n42435\nWEAVE_LOCAL_TEMPLATES_V1\n42435\n') "$remembered"
+cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n42435\n') "$template_file"
+cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n42434\n42435\n') "$template_previous"
+cat "$work/template-deferred-close.log"
+echo WEAVE_TEMPLATE_DEFERRED_CLOSE_NATIVE_GREEN actual-refusal-kept-window-exact-record-explicit-quit-cleared-success-exit
 echo WEAVE_TEMPLATE_BACKUP_NATIVE_GREEN actual-new-portable-file preview-cancel merge-missing-only duplicate-invalid-stale-refused restart-no-auto-use
 echo 'WEAVE_TEMPLATE_EXPORT_ROUNDTRIP_NATIVE_GREEN explicit-local-save cancel no-overwrite exact-canonical-private-file reimport-save-restart-apply-delete'
 echo 'WEAVE_TEMPLATE_MANUAL_NATIVE_GREEN actual-entry invalid-duplicate explicit-review-create-restart-apply replace-restart-apply-delete unchanged-v1'

@@ -223,4 +223,106 @@ for _ in $(seq 1 100); do
 done
 test "$gone" = 1
 echo WEAVE_TRAY_SINGLE_CLOSE_OK actual-watcher-item-removed
+# Real persistent opt-in: ordinary process starts visibly, explicit preference,
+# actual close request hides only after the same real registered host/item.
+policy="$XDG_CONFIG_HOME/weave-linux-prototype/tray-close-behavior"
+test ! -e "$policy"
+wait_item_gone() {
+  local old="$1"
+  for _ in $(seq 1 100); do
+    if items="$(prop RegisteredStatusNotifierItems)" && [[ "$items" != *"$old/StatusNotifierItem"* ]]; then return 0; fi
+    sleep .1
+  done
+  return 1
+}
+wait_item() {
+  local found
+  for _ in $(seq 1 100); do
+    found="$(item_name 2>/dev/null || true)"
+    if [[ -n "$found" ]]; then printf '%s\n' "$found"; return 0; fi
+    kill -0 "$app" || return 1
+    sleep .1
+  done
+  return 1
+}
+/fixture/weave-linux-desktop >"$work/normal-policy.log" 2>&1 &
+app=$!
+window="$(wait_visible)"
+xdotool windowfocus "$window"
+xdotool key --clearmodifiers alt+shift+t
+policy_item="$(wait_item)"
+cmp <(printf 'WEAVE_TRAY_CLOSE_V1\nhide\n') "$policy"
+test "$(stat -c %a "$policy")" = 600
+test "$(wait_visible)" = "$window"
+xdotool key --clearmodifiers alt+F4
+wait_hidden
+kill -0 "$app"
+test "$(item_name)" = "$policy_item"
+timeout 8 /fixture/weave-linux-desktop
+test "$(wait_visible)" = "$window"
+test "$(xdotool getwindowpid "$window")" = "$app"
+test "$(item_name)" = "$policy_item"
+close_app
+wait_item_gone "$policy_item"
+echo WEAVE_TRAY_POLICY_NATIVE_CLOSE_QUIT actual-opt-in-normal-close-same-process-reopen-explicit-quit
+# Restart with remembered opt-in: registration, not hidden startup.
+ /fixture/weave-linux-desktop >"$work/normal-policy-restart.log" 2>&1 &
+app=$!
+window="$(wait_visible)"
+policy_item="$(wait_item)"
+test "$(wait_visible)" = "$window"
+xdotool windowfocus "$window";xdotool key --clearmodifiers alt+F4
+wait_hidden
+kill -0 "$app"
+stop_panel
+window="$(wait_visible)"
+test "$(xdotool getwindowpid "$window")" = "$app"
+# No host remains: normal close must exit, not leave an invisible process.
+xdotool windowfocus "$window";xdotool key --clearmodifiers alt+F4
+for _ in $(seq 1 100); do if ! kill -0 "$app" 2>/dev/null; then break; fi; sleep .1; done
+if kill -0 "$app" 2>/dev/null; then exit 1; fi
+wait "$app";app=''
+echo WEAVE_TRAY_POLICY_NATIVE_HOST_LOSS actual-visible-restart-real-host-restored-no-host-close-exits
+start_panel
+# Real deferred Quit with a persisted policy and a real XFCE host. The held
+# catalog writer lock refuses first; exact intent must clear immediately.
+WEAVE_UI_SMOKE=tray-policy-pending-quit /fixture/weave-linux-desktop >"$work/ui.log" 2>&1 &
+app=$!
+wait_marker WEAVE_TRAY_PENDING_QUIT_REFUSAL_CLEARED
+wait_marker WEAVE_CATALOG_CLOSE_REFUSAL_OK
+wait_marker WEAVE_CATALOG_PENDING_CLOSE_DEFERRED
+for _ in $(seq 1 100); do if ! kill -0 "$app" 2>/dev/null; then break; fi; sleep .1; done
+if kill -0 "$app" 2>/dev/null; then cat "$work/ui.log"; exit 1; fi
+wait "$app";app=''
+catalog="$XDG_CONFIG_HOME/weave-linux-prototype/catalog-data/catalog"
+cmp <(printf 'WEAVE_LOCAL_CATALOG_V1\n1001\n1000\t关闭前保存\n') "$catalog"
+cmp <(printf 'WEAVE_LOCAL_CATALOG_V1\n1000\n') "$catalog.previous"
+cat "$work/ui.log"
+echo WEAVE_TRAY_POLICY_NATIVE_PENDING_QUIT actual-held-lock-refusal-cleared-successful-durable-exit
+stop_panel
+# Remembered opt-in without any host still starts visibly. Explicit off
+# persists separately, and the next actual restart with host stays unregistered.
+ /fixture/weave-linux-desktop >"$work/normal-policy-no-host.log" 2>&1 &
+app=$!
+window="$(wait_visible)"
+test "$(owner)" = '(false,)'
+xdotool windowfocus "$window";xdotool key --clearmodifiers alt+shift+t
+for _ in $(seq 1 100); do
+  if cmp -s <(printf 'WEAVE_TRAY_CLOSE_V1\nexit\n') "$policy"; then break; fi
+  sleep .1
+done
+cmp <(printf 'WEAVE_TRAY_CLOSE_V1\nexit\n') "$policy"
+close_app
+start_panel
+/fixture/weave-linux-desktop >"$work/normal-policy-off.log" 2>&1 &
+app=$!
+window="$(wait_visible)"
+sleep 1
+test -z "$(item_name 2>/dev/null || true)"
+test "$(wait_visible)" = "$window"
+xdotool windowfocus "$window";xdotool key --clearmodifiers alt+F4
+for _ in $(seq 1 100); do if ! kill -0 "$app" 2>/dev/null; then break; fi; sleep .1; done
+if kill -0 "$app" 2>/dev/null; then exit 1; fi
+wait "$app";app=''
+echo WEAVE_TRAY_POLICY_NATIVE_OFF actual-persisted-off-visible-no-item-normal-exit
 stop_panel

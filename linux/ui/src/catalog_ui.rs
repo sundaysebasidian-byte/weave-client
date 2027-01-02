@@ -23,13 +23,14 @@ struct State {
     file_busy: bool,
     commit_pending: bool,
     close_after_commit: bool,
+    close_refused:Option<Rc<dyn Fn()>>,
     window: glib::WeakRef<gtk::ApplicationWindow>,
     dialog: Option<gtk::FileChooserNative>,
     file_folder: Option<PathBuf>,
 }
 impl State {
     fn new(path: Option<PathBuf>) -> Self {
-        Self { path, store: None, snapshot: None, error: None, pending: None, remove_confirm: None, search: String::new(), visible_ids: Vec::new(), updating_list: false, previous_pending: None, review_epoch: 0, file_busy: false, commit_pending: false, close_after_commit: false, window: glib::WeakRef::new(), dialog: None, file_folder: None }
+        Self { path, store: None, snapshot: None, error: None, pending: None, remove_confirm: None, search: String::new(), visible_ids: Vec::new(), updating_list: false, previous_pending: None, review_epoch: 0, file_busy: false, commit_pending: false, close_after_commit: false, close_refused:None, window: glib::WeakRef::new(), dialog: None, file_folder: None }
     }
 }
 #[derive(Clone)]
@@ -300,12 +301,12 @@ fn persist(s: &Rc<RefCell<State>>, w: &Widgets, store: LocalStore, expected: Sna
         let result=gio::spawn_blocking(move||store.commit(&expected,&candidate)).await
             .unwrap_or(Err(LocalError::Io));
         let committed=result.is_ok();
-        let (close_requested, window)={
+        let (close_requested, window,refused)={
             let mut st=s.borrow_mut();
             st.file_busy=false;
             st.commit_pending=false;
             let close_requested=std::mem::take(&mut st.close_after_commit);
-            (close_requested,st.window.upgrade())
+            (close_requested,st.window.upgrade(),st.close_refused.clone())
         };
         finish_persist(&s,&w,result,success);
         match completion {
@@ -314,8 +315,9 @@ fn persist(s: &Rc<RefCell<State>>, w: &Widgets, store: LocalStore, expected: Sna
             MutationFinish::Import=>w.import_feedback.set_text(w.status.text().as_str()),
             _=>{},
         }
-        if close_requested && committed {
-            if let Some(window)=window {window.close();}
+        if close_requested {
+            if committed{if let Some(window)=window {window.close();}}
+            else if let Some(refused)=refused{refused();}
         }
         // On refusal retain the visible draft and error; do not close the
         // window on a failed commit merely because the user requested close.
@@ -971,8 +973,10 @@ pub fn build(path: Option<PathBuf>) -> (gtk::Box, Harness) {
 }
 
 impl Harness {
-    pub fn attach_close_guard(&self, window: &gtk::ApplicationWindow) {
+    pub fn has_deferred_close(&self)->bool{self.state.borrow().close_after_commit}
+    pub fn attach_close_guard(&self, window: &gtk::ApplicationWindow,refused:impl Fn()+'static) {
         self.state.borrow().window.set(Some(window));
+        self.state.borrow_mut().close_refused=Some(Rc::new(refused));
         let state=self.state.clone();
         let widgets=self.widgets.clone();
         window.connect_close_request(move |_| {
@@ -984,6 +988,10 @@ impl Harness {
     }
 
     pub fn verify_pending_close(&self, window: &gtk::ApplicationWindow) {
+        self.verify_pending_close_with(window,||window.close(),||{});
+    }
+    pub fn verify_pending_close_with(&self, window:&gtk::ApplicationWindow,request_close:impl Fn(),after_refused:impl FnOnce()){
+        self.await_file_worker();
         let w=&self.widgets;
         assert!(self.names().is_empty());
         // An independently held cooperative writer lock must refuse the save,
@@ -996,20 +1004,21 @@ impl Harness {
         w.name.set_text("关闭时保留草稿");
         w.add.emit_clicked();
         assert!(self.state.borrow().commit_pending);
-        window.close();
+        request_close();
         assert!(self.state.borrow().close_after_commit && window.is_visible());
         self.await_file_worker();
         assert!(window.is_visible() && !self.state.borrow().close_after_commit);
         assert_eq!(w.name.text().as_str(),"关闭时保留草稿");
         assert!(self.names().is_empty() && !dir.join("catalog").exists() && !dir.join("catalog.previous").exists());
         drop(lock);
+        after_refused();
         eprintln!("WEAVE_CATALOG_CLOSE_REFUSAL_OK retained-window-draft-no-files");
         w.name.set_text("关闭前保存");
         w.add.emit_clicked();
         // Same main-context turn: the worker cannot have delivered its reply.
         assert!(self.state.borrow().commit_pending && self.state.borrow().file_busy);
         assert!(!w.add.is_sensitive() && !w.rename.is_sensitive() && !w.apply.is_sensitive());
-        window.close();
+        request_close();
         assert!(self.state.borrow().close_after_commit && window.is_visible());
         eprintln!("WEAVE_CATALOG_PENDING_CLOSE_DEFERRED actual-gtk-close-during-durable-worker");
         // The real worker result, not this harness, performs the final close.

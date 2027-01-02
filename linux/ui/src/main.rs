@@ -892,8 +892,10 @@ fn build(app: &gtk::Application) {
         return;
     }
 
-    catalog_harness.attach_close_guard(&window);
-    diagnostics.attach_template_close_guard(&window);
+    let catalog_tray=tray.clone();
+    catalog_harness.attach_close_guard(&window,move ||catalog_tray.cancel_pending_quit());
+    let template_tray=tray.clone();
+    diagnostics.attach_template_close_guard(&window,move ||template_tray.cancel_pending_quit());
     // Keep the destructive review shortcut local to diagnostics. Capture it
     // before focused GTK controls can consume Alt+D after a preview action.
     let delete_key=gtk::EventControllerKey::new();
@@ -915,8 +917,27 @@ fn build(app: &gtk::Application) {
     let weak=window.downgrade();
     close.connect_activate(move |_,_|{if let Some(window)=weak.upgrade(){window.close();}});
     app.add_action(&close);
-    app.set_accels_for_action("app.close-window", &["<Primary>q"]);
-    tray.attach(&window,app);
+    app.set_accels_for_action("app.close-window", &["<Alt>F4"]);
+    let catalog_close=catalog_harness.clone();let template_close=diagnostics.clone();
+    tray.attach(&window,app,move ||catalog_close.has_deferred_close()||template_close.has_deferred_template_close());
+    if smoke.as_deref()==Some("tray-policy-pending-quit"){
+        let application=app.clone();
+        glib::MainContext::default().spawn_local(async move{
+            let start=std::time::Instant::now();
+            while !tray.policy_host_ready(){
+                assert!(start.elapsed()<std::time::Duration::from_secs(10));
+                glib::timeout_future(std::time::Duration::from_millis(50)).await;
+            }
+            assert!(window.is_visible());
+            nav_catalog.emit_clicked();
+            let quit=application.lookup_action("prototype-quit").expect("explicit quit action");
+            catalog_harness.verify_pending_close_with(&window,||quit.activate(None),||{
+                assert!(!tray.quit_pending());
+                eprintln!("WEAVE_TRAY_PENDING_QUIT_REFUSAL_CLEARED");
+            });
+        });
+        return;
+    }
     if matches!(smoke.as_deref(),Some("tray-host"|"tray-no-host")) {
         nav_settings.emit_clicked();
         tray.smoke(smoke.as_deref()==Some("tray-host"));
@@ -989,6 +1010,13 @@ fn build(app: &gtk::Application) {
                 nav_home.emit_clicked();
                 assert_eq!(stack.visible_child_name().as_deref(),Some("home"));
                 eprintln!("WEAVE_UI_SMOKE_OK page=home width={} height={}",window.width(),window.height());
+                return;
+            }
+            if target=="template-close-refusal"{
+                nav_configuration.emit_clicked();
+                let application=window.application().expect("ordinary application");
+                let quit=application.lookup_action("prototype-quit").expect("explicit quit action");
+                diagnostics.verify_deferred_remember_close(&window,||quit.activate(None),||tray.quit_pending());
                 return;
             }
             if target == "config-preview" {

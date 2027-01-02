@@ -256,7 +256,9 @@ impl Diagnostics {
     pub fn activate_template_backup_export(&self){self.templates.activate_backup_export();}
     pub fn activate_template_recovery(&self){self.templates.activate_recovery_review();}
     pub fn leave_configuration(&self){self.templates.leave_configuration();}
-    pub fn attach_template_close_guard(&self,window:&gtk::ApplicationWindow){self.templates.attach_close_guard(window);}
+    pub fn verify_deferred_remember_close(&self,window:&gtk::ApplicationWindow,quit:impl Fn(),quit_pending:impl Fn()->bool){self.templates.verify_deferred_remember_close(window,quit,quit_pending);}
+    pub fn has_deferred_template_close(&self)->bool{self.templates.has_deferred_close()}
+    pub fn attach_template_close_guard(&self,window:&gtk::ApplicationWindow,refused:impl Fn()+'static){self.templates.attach_close_guard(window,refused);}
     fn finish_file_preview(&self, result: config_preview_file::State) {
         use config_preview_file::State;
         self.templates.set_preview(if let State::Verified(value)=result {Some(value)}else{None});

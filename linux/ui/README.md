@@ -90,3 +90,7 @@ After an actual local list change, the previous valid version is retained privat
 
 ### Restore a previous valid version after an accidental edit/delete
 When the current saved list is valid, the same Alt+Shift+R review action examines the previous valid version, showing exactly which ports would be added and removed. Confirm only if that is the desired full local list; the current version becomes the new previous version, making another deliberate reversal possible even after restarting. A changed review, unreadable or equal previous version does not commit. Like damage recovery, this forgets the remembered selection and never auto-applies or runs the core. This is a candidate until ordinary native CI accepts the exact source.
+
+
+### Close behavior
+The default remains exit. An explicit **关闭窗口时收起到托盘（记住选择）** option in Settings (Alt+Shift+T) stores only a private local close preference. Next launch is visible and attempts registration with the existing local tray host; only an observed available host/item can hide on normal close. Alt+F4 is a normal window close; Ctrl+Q explicitly exits, including after a successful deferred durable write. If a pending write is refused, the visible error is retained and the old Quit intent is cancelled. No-host close falls back to exit, and host loss while hidden restores the original window. Invalid/unsafe preference defaults to exit, is not silently overwritten. The existing one-session manual show/hide remains available; no networking or background core is enabled. Candidate until exact native acceptance.
