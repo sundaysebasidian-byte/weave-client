@@ -89,7 +89,7 @@ pub(super) fn run(program: &str, dir: &Path, seconds: u64, wide: bool) {
     let input = child.0.stdin.as_mut().unwrap();
     let persistent = if wide { 507 } else { 120 };
     let mut peers: Vec<_> = (0..persistent).map(|_| tunnel(addr, dest)).collect();
-    let mut datagrams: Vec<_> = (0..4).map(|_| Datagram::open(addr, udp)).collect();
+    let mut datagrams: Vec<_> = (0..4).map(|i| Datagram::open(addr, udp, i)).collect();
     let mut data = [0x5a; 8192];
     let mut reply = [0; 8192];
     let start = Instant::now();

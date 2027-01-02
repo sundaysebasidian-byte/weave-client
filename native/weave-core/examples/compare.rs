@@ -245,7 +245,7 @@ struct Datagram {
 }
 
 impl Datagram {
-    fn open(proxy: SocketAddr, dest: SocketAddr) -> Self {
+    fn open(proxy: SocketAddr, dest: SocketAddr, slot: u16) -> Self {
         let mut control = TcpStream::connect_timeout(&proxy, LIMIT).unwrap();
         control.set_nodelay(true).unwrap();
         control.set_read_timeout(Some(LIMIT)).unwrap();
@@ -258,7 +258,14 @@ impl Datagram {
         control.read_exact(&mut reply).unwrap();
         assert_eq!(&reply[..4], &[5, 0, 0, 1]);
         assert!(reply[4..8] == [0, 0, 0, 0] || reply[4..8] == [127, 0, 0, 1]);
-        let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        // macOS can give a client the same port as a wildcard UDP outbound.
+        // Keep test clients in a separate range to avoid ambiguous local flows.
+        let port = if cfg!(target_os = "macos") {
+            28400 + slot
+        } else {
+            0
+        };
+        let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, port)).unwrap();
         socket.set_read_timeout(Some(LIMIT)).unwrap();
         socket
             .connect((
@@ -287,7 +294,7 @@ impl Datagram {
 }
 
 fn udp_measure(proxy: SocketAddr, dest: SocketAddr, pid: u32, round: usize, label: &str) {
-    let mut peers: Vec<_> = (0..16).map(|_| Datagram::open(proxy, dest)).collect();
+    let mut peers: Vec<_> = (0..16).map(|i| Datagram::open(proxy, dest, i)).collect();
     for peer in &mut peers {
         peer.round_trip(0);
     }
@@ -323,7 +330,7 @@ fn interop(rust: &str, reference: &str, dir: &Path, dest: SocketAddr, udp: Socke
             drop(tunnel(front, dest));
             println!("INTEROP weave -> mihomo {kind} OK");
             if kind == "SOCKS5" {
-                Datagram::open(front, udp).round_trip(1);
+                Datagram::open(front, udp, 0).round_trip(1);
                 println!("INTEROP weave -> mihomo UDP OK");
             }
         }
@@ -343,7 +350,7 @@ fn interop(rust: &str, reference: &str, dir: &Path, dest: SocketAddr, udp: Socke
             drop(tunnel(front, dest));
             println!("INTEROP mihomo -> weave {kind} OK");
             if kind == "SOCKS5" {
-                Datagram::open(front, udp).round_trip(2);
+                Datagram::open(front, udp, 0).round_trip(2);
                 println!("INTEROP mihomo -> weave UDP OK");
             }
         }
