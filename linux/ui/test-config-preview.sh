@@ -251,16 +251,17 @@ close_app() {
   pid=''
 }
 restart_app() {
-  local phase="$1"
+  local phase="$1" mode="${2:-config-preview}" page=configuration
+  [[ "$mode" != template-remembered ]] || page=home
   mv "$work/preview.log" "$work/$phase-prior.log"
-  env -u GSK_RENDERER WEAVE_UI_SMOKE=config-preview "$binary" >"$work/preview.log" 2>&1 &
+  env -u GSK_RENDERER WEAVE_UI_SMOKE="$mode" "$binary" >"$work/preview.log" 2>&1 &
   pid=$!
   for _ in $(seq 1 100); do
-    if grep -Fq 'WEAVE_UI_SMOKE_OK page=configuration' "$work/preview.log"; then break; fi
-    kill -0 "$pid"
+    if grep -Fq "WEAVE_UI_SMOKE_OK page=$page" "$work/preview.log"; then break; fi
+    if ! kill -0 "$pid" 2>/dev/null; then cat "$work/preview.log"; return 1; fi
     sleep .1
   done
-  grep -Fq 'WEAVE_UI_SMOKE_OK page=configuration' "$work/preview.log"
+  grep -Fq "WEAVE_UI_SMOKE_OK page=$page" "$work/preview.log"
   mapfile -t windows < <(xdotool search --onlyvisible --name '^Weave Linux$')
   test "${#windows[@]}" = 1
   window="${windows[0]}"
@@ -440,19 +441,76 @@ wait_marker 'WEAVE_TEMPLATE_LIST_READY count=1'
 sleep .3
 xdotool key --clearmodifiers alt+u
 wait_marker 'WEAVE_TEMPLATE_APPLY_OK port=42427'
+remembered="$template_dir/remembered-selection"
+test ! -e "$remembered"
+navigate alt+1 home
+xdotool key --clearmodifiers alt+y
+wait_marker 'WEAVE_HOME_REMEMBER_COMMITTED port=42427 preview-only'
+test "$(stat -c %a "$remembered")" = 600
+cmp <(printf 'WEAVE_LOCAL_REMEMBERED_SELECTION_V1\n42427\nWEAVE_LOCAL_TEMPLATES_V1\n42427\n') "$remembered"
+cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n42427\n') "$template_file"
+close_app
+restart_app remembered-first template-remembered
+wait_marker 'WEAVE_HOME_REMEMBER_RESTORED port=42427 preview-only'
+xdotool key --clearmodifiers alt+j
+wait_marker 'WEAVE_HOME_TEMPLATE_READY port=42427 core=Missing read-only-no-execution'
+xdotool key --clearmodifiers alt+g
+wait_marker WEAVE_HOME_REMEMBER_FORGOTTEN
+cmp <(printf 'WEAVE_LOCAL_REMEMBERED_SELECTION_V1\n') "$remembered"
+cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n42427\n') "$template_file"
+# Forget affects restart preference, not current preview. Actual check remains available.
+previous="$(grep -Fxc 'WEAVE_HOME_TEMPLATE_READY port=42427 core=Missing read-only-no-execution' "$work/preview.log")"
+xdotool key --clearmodifiers alt+j
+for _ in $(seq 1 100); do
+  current="$(grep -Fxc 'WEAVE_HOME_TEMPLATE_READY port=42427 core=Missing read-only-no-execution' "$work/preview.log")"
+  [[ "$current" -gt "$previous" ]] && break
+  sleep .1
+done
+test "$current" = "$((previous+1))"
+close_app
+restart_app remembered-forgotten template-remembered
+wait_marker WEAVE_HOME_REMEMBER_ABSENT
+xdotool key --clearmodifiers alt+j
+sleep .2
+if grep -q '^WEAVE_HOME_TEMPLATE_READY ' "$work/preview.log"; then exit 1; fi
+navigate alt+6 configuration
+xdotool key --clearmodifiers alt+m
+wait_marker 'WEAVE_TEMPLATE_LIST_READY count=1'
+sleep .3
+xdotool key --clearmodifiers alt+u
+wait_marker 'WEAVE_TEMPLATE_APPLY_OK port=42427'
+navigate alt+1 home
+xdotool key --clearmodifiers alt+y
+wait_marker 'WEAVE_HOME_REMEMBER_COMMITTED port=42427 preview-only'
+record_before="$(sha256sum "$remembered")"
+navigate alt+6 configuration
 xdotool key --clearmodifiers alt+d
 wait_marker WEAVE_TEMPLATE_DELETE_REVIEW_OK
 xdotool key --clearmodifiers space
 wait_marker 'WEAVE_TEMPLATE_DELETE_OK count=0'
+wait_marker WEAVE_HOME_TEMPLATE_CLEARED
+cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n') "$template_file"
+test "$(sha256sum "$remembered")" = "$record_before"
+close_app
+restart_app remembered-stale template-remembered
+wait_marker 'WEAVE_HOME_REMEMBER_STALE no-restore'
+xdotool key --clearmodifiers alt+j
+sleep .2
+if grep -q '^WEAVE_HOME_TEMPLATE_READY ' "$work/preview.log"; then exit 1; fi
+test "$(sha256sum "$remembered")" = "$record_before"
+xdotool key --clearmodifiers alt+g
+wait_marker WEAVE_HOME_REMEMBER_FORGOTTEN
+cmp <(printf 'WEAVE_LOCAL_REMEMBERED_SELECTION_V1\n') "$remembered"
 close_app
 cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n') "$template_file"
 test "$(sha256sum "$exported")" = "$export_sha"
+echo WEAVE_HOME_REMEMBER_NATIVE_GREEN explicit-opt-in restart-preview-only forget-current-preserved restart-absent delete-stale-refused explicit-forget no-execution
 echo 'WEAVE_TEMPLATE_EXPORT_ROUNDTRIP_NATIVE_GREEN explicit-local-save cancel no-overwrite exact-canonical-private-file reimport-save-restart-apply-delete'
 echo 'WEAVE_TEMPLATE_MANUAL_NATIVE_GREEN actual-entry invalid-duplicate explicit-review-create-restart-apply replace-restart-apply-delete unchanged-v1'
 test "$(label_state)" = "$label_before"
 test "$(sha256sum "$valid" "$reordered" "$bad" "$large")" = "$input_before"
-for log in "$work/preview.log" "$work/saved-prior.log" "$work/deleted-prior.log" "$work/manual-created-prior.log" "$work/manual-replaced-prior.log" "$work/exported-reimported-prior.log"; do
-  grep '^WEAVE_TEMPLATE_' "$log"
+for log in "$work/preview.log" "$work/saved-prior.log" "$work/deleted-prior.log" "$work/manual-created-prior.log" "$work/manual-replaced-prior.log" "$work/exported-reimported-prior.log" "$work/remembered-first-prior.log" "$work/remembered-forgotten-prior.log" "$work/remembered-stale-prior.log"; do
+  grep -E '^WEAVE_(TEMPLATE_|HOME_REMEMBER_|HOME_TEMPLATE_)' "$log"
 done
 echo 'WEAVE_TEMPLATE_NATIVE_GREEN verified-file explicit-save ordinary-close restart-list delete-review confirm-delete restart-empty unchanged-v1-and-input'
 echo 'WEAVE_TEMPLATE_APPLY_NATIVE_GREEN saved-selection exact-typed-preview unchanged-private-state clear-on-delete no-connection'

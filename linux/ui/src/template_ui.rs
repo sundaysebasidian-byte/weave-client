@@ -3,7 +3,7 @@
 use gtk::{gio,glib,prelude::*};
 use std::{cell::{Cell,RefCell},path::PathBuf,rc::Rc};
 use weave_linux_foundation::{fixture_config::FixtureConfig,
-    local_workspace::{LocalError,TemplateMutation,TemplateSnapshot,TemplateStore,TemplateExportError}};
+    local_workspace::{LocalError,TemplateMutation,TemplateSnapshot,TemplateStore,TemplateExportError,RememberedTemplate}};
 
 #[derive(Clone, Copy)]
 pub enum SavedPreview { Loading, Applied(FixtureConfig), Rejected, Cleared }
@@ -18,6 +18,10 @@ pub struct Templates {
     home_generation:Rc<Cell<u64>>,
     home_status:gtk::Label,
     home_check:gtk::Button,
+    remembered:Rc<RefCell<Option<RememberedTemplate>>>,
+    remember_status:gtk::Label,
+    home_remember:gtk::Button,
+    home_forget:gtk::Button,
     on_preview:Rc<dyn Fn(SavedPreview)>,
     busy:Rc<Cell<bool>>,
     writing:Rc<Cell<bool>>,
@@ -57,6 +61,12 @@ impl Templates {
         let home_row=gtk::Box::new(gtk::Orientation::Horizontal,10);
         home_status.set_hexpand(true);
         home_row.append(&home_status);home_row.append(&home_check);home.append(&home_row);
+        let remember_status=super::label("正在读取上次明确记住的选用…","muted");
+        let home_remember=gtk::Button::with_label("记住选用 (Alt+Y)");
+        let home_forget=gtk::Button::with_label("忘记选用 (Alt+G)");
+        let remember_actions=gtk::Box::new(gtk::Orientation::Horizontal,8);
+        remember_actions.set_homogeneous(true);remember_actions.append(&home_remember);remember_actions.append(&home_forget);
+        home.append(&remember_actions);home.append(&remember_status);
         home.append(&super::label("仅检查本地保存的格式和固定本机核心，不运行核心或连接网络。","muted"));
         let body=gtk::Box::new(gtk::Orientation::Vertical,8);
         body.append(&super::label("仅可明确保存已核验的本地直连模板端口。不会保存源文件、路径或启用连接。","muted"));
@@ -102,11 +112,17 @@ impl Templates {
         let status=super::label("尚未保存；查看列表不会创建资料。","muted");
         body.append(&status);
         let h=Self{store,preview:Rc::new(Cell::new(None)),external_preview_busy:Rc::new(Cell::new(false)),
-            applied_port:Rc::new(Cell::new(None)),applied_review:Rc::new(RefCell::new(None)),home_generation:Rc::new(Cell::new(0)),home_status,home_check,on_preview:Rc::new(on_preview),busy:Rc::new(Cell::new(false)),
+            applied_port:Rc::new(Cell::new(None)),applied_review:Rc::new(RefCell::new(None)),home_generation:Rc::new(Cell::new(0)),home_status,home_check,remembered:Rc::new(RefCell::new(None)),remember_status,home_remember,home_forget,on_preview:Rc::new(on_preview),busy:Rc::new(Cell::new(false)),
             writing:Rc::new(Cell::new(false)),close_after:Rc::new(Cell::new(false)),window:Rc::new(glib::WeakRef::new()),
             snapshot:Rc::new(RefCell::new(None)),delete_review:Rc::new(Cell::new(None)),save,manage,panel,list,delete,apply,export,export_status,export_dialog:Rc::new(RefCell::new(None)),preflight,preflight_status,manual_panel,manual_input,manual_create,manual_replace,manual_confirm,manual_status,manual_review:Rc::new(RefCell::new(None)),preflight_generation:Rc::new(Cell::new(0)),status};
         {
             let this=h.clone();h.home_check.connect_clicked(move |_|this.check_home());
+        }
+        {
+            let this=h.clone();h.home_remember.connect_clicked(move |_|this.remember_opt_in(false));
+        }
+        {
+            let this=h.clone();h.home_forget.connect_clicked(move |_|this.remember_opt_in(true));
         }
         {
             let this=h.clone();h.save.connect_clicked(move |_|this.save());
@@ -152,9 +168,10 @@ impl Templates {
             });
         }
         h.controls();
+        h.restore_remembered();
         (body,home,h)
     }
-    fn smoke()->bool { std::env::var("WEAVE_UI_SMOKE").ok().as_deref()==Some("config-preview") }
+    fn smoke()->bool { matches!(std::env::var("WEAVE_UI_SMOKE").ok().as_deref(),Some("config-preview"|"template-remembered")) }
     fn focus_in_subtree(widget:&impl IsA<gtk::Widget>)->bool{
         let widget:&gtk::Widget=widget.as_ref();
         widget.is_mapped()&&widget.root().and_then(|root|root.focus())
@@ -167,6 +184,9 @@ impl Templates {
     fn controls(&self) {
         let ready=!self.busy.get() && self.store.is_some();
         self.home_check.set_sensitive(ready&&!self.external_preview_busy.get()&&self.applied_review.borrow().is_some());
+        let can_remember=ready&&!self.external_preview_busy.get();
+        self.home_remember.set_sensitive(can_remember&&self.applied_review.borrow().is_some()&&self.remembered.borrow().is_some());
+        self.home_forget.set_sensitive(can_remember&&self.remembered.borrow().as_ref().and_then(RememberedTemplate::port).is_some());
         self.save.set_sensitive(ready&&self.preview.get().is_some());
         self.manage.set_sensitive(ready);
         self.delete.set_sensitive(ready&&self.panel.is_visible()&&self.selected().is_some());
@@ -202,6 +222,8 @@ impl Templates {
     pub fn activate_apply(&self){ self.apply.emit_clicked(); }
     pub fn activate_export(&self){ self.export.emit_clicked(); }
     pub fn activate_home_check(&self){self.home_check.emit_clicked();}
+    pub fn activate_home_remember(&self){self.home_remember.emit_clicked();}
+    pub fn activate_home_forget(&self){self.home_forget.emit_clicked();}
     pub fn focus_manual(&self){
         if !self.manual_panel.is_sensitive(){return;}
         self.manual_panel.set_expanded(true);
@@ -243,6 +265,9 @@ impl Templates {
         let ports=snapshot.ports().to_vec();
         let changed=self.applied_review.borrow().as_ref().is_some_and(|(expected,_)|expected!=&snapshot);
         if changed||self.applied_port.get().is_some_and(|port|!ports.contains(&port)){self.clear_applied();}
+        if self.remembered.borrow().as_ref().is_some_and(|record|record.port().is_some()&&!record.matches_saved(&snapshot)){
+            self.remember_status.set_text("记住的选用与当前保存列表不再一致；重启不会恢复旧选用。可以明确忘记或重新记住。");
+        }
         *self.snapshot.borrow_mut()=Some(snapshot);
         self.list.remove_all();
         for port in &ports {
@@ -250,10 +275,11 @@ impl Templates {
         }
         self.delete_review.set(None);
         self.delete.set_label("删除选中模板 (Alt+D)");
-        if !ports.is_empty() {self.list.set_active(Some(0));}
+        let selected=self.applied_port.get().filter(|port|ports.contains(port)).or_else(||ports.first().copied());
+        if let Some(port)=selected{self.list.set_active_id(Some(&port.to_string()));}
         self.controls();
         if Self::smoke() {
-            assert_eq!(self.list.active_id().as_deref().and_then(|id|id.parse::<u16>().ok()),ports.first().copied());
+            assert_eq!(self.list.active_id().as_deref().and_then(|id|id.parse::<u16>().ok()),selected);
             eprintln!("WEAVE_TEMPLATE_LIST_READY count={}",ports.len());
         }
     }
@@ -369,6 +395,91 @@ impl Templates {
             }
         });
     }
+    fn restore_remembered(&self){
+        let Some(store)=self.store.clone()else{self.remember_status.set_text("本地选用资料不可使用。");return;};
+        self.busy.set(true);self.controls();
+        let generation=self.home_generation.get();let h=self.clone();
+        glib::MainContext::default().spawn_local(async move{
+            let result=gio::spawn_blocking(move ||{
+                let record=store.load_remembered()?;
+                let restored=store.restore_remembered(&record);
+                Ok::<_,LocalError>((record,restored))
+            }).await.unwrap_or(Err(LocalError::Io));
+            h.busy.set(false);
+            match result{
+                Ok((record,restored))=>{
+                    *h.remembered.borrow_mut()=Some(record.clone());
+                    match restored{
+                        Ok(Some((expected,config))) if h.home_generation.get()==generation=>{
+                            h.applied_port.set(Some(config.port()));
+                            *h.applied_review.borrow_mut()=Some((expected,config.port()));
+                            h.invalidate_home_readiness();
+                            (h.on_preview)(SavedPreview::Applied(config));
+                            h.remember_status.set_text(&format!("已恢复明确记住的直连端口 {}；仅恢复预览，没有运行核心。",config.port()));
+                            if Self::smoke(){eprintln!("WEAVE_HOME_REMEMBER_RESTORED port={} preview-only",config.port());}
+                        }
+                        Ok(Some(_))=>{
+                            h.remember_status.set_text("已有记住项；本次操作已改变选用，未恢复旧预览。");
+                        }
+                        Ok(None)=>{
+                            h.remember_status.set_text("未记住选用；重启不会自动恢复。");
+                            if Self::smoke(){eprintln!("WEAVE_HOME_REMEMBER_ABSENT");}
+                        }
+                        Err(_)=>{
+                            h.remember_status.set_text("记住项与当前保存资料不再一致或无法读取；未恢复。请重新选用或明确忘记。");
+                            if Self::smoke(){eprintln!("WEAVE_HOME_REMEMBER_STALE no-restore");}
+                        }
+                    }
+                }
+                Err(_)=>h.remember_status.set_text("记住资料不可读取；不会覆盖。"),
+            }
+            h.controls();
+        });
+    }
+    fn remember_opt_in(&self,forget:bool){
+        if self.busy.get()||!(if forget{self.home_forget.is_sensitive()}else{self.home_remember.is_sensitive()}){return;}
+        let Some(store)=self.store.clone()else{return;};
+        let Some(previous)=self.remembered.borrow().clone()else{return;};
+        let current=self.applied_review.borrow().clone();
+        if !forget&&current.is_none(){return;}
+        self.begin_write();self.remember_status.set_text(if forget{"正在忘记上次选用…"}else{"正在记住已选用的准确保存模板…"});
+        let h=self.clone();
+        glib::MainContext::default().spawn_local(async move{
+            let result=gio::spawn_blocking(move ||{
+                let operation=if forget{store.forget_remembered(&previous)}else{
+                    let Some((expected,port))=current else{return (Err(LocalError::MissingEntry),Err(LocalError::Io));};
+                    store.remember_template(&previous,&expected,port)
+                };
+                let observed=store.load_remembered();
+                (operation,observed)
+            }).await.unwrap_or((Err(LocalError::Io),Err(LocalError::Io)));
+            h.busy.set(false);h.writing.set(false);
+            let close=h.close_after.replace(false);
+            let (operation,observed)=result;
+            match operation{
+                Ok(record) if observed.as_ref()==Ok(&record)=>{
+                    *h.remembered.borrow_mut()=Some(record.clone());
+                    if forget{
+                        h.remember_status.set_text("已忘记；当前仅预览，下次启动不会恢复该选用。");
+                        if Self::smoke(){eprintln!("WEAVE_HOME_REMEMBER_FORGOTTEN");}
+                    }else{
+                        if let Some(port)=record.port(){
+                            h.remember_status.set_text(&format!("已记住直连端口 {port}；重启仅恢复准确保存的预览，不会运行核心。"));
+                            if Self::smoke(){eprintln!("WEAVE_HOME_REMEMBER_COMMITTED port={port} preview-only");}
+                        }else{h.remember_status.set_text("记住选用的修改未确认。");}
+                    }
+                }
+                _=>{
+                    *h.remembered.borrow_mut()=observed.ok();
+                    if !forget{h.invalidate_list();h.clear_applied();}
+                    h.remember_status.set_text("记住选用的修改未确认；不会自动恢复或运行核心。");
+                    if Self::smoke(){eprintln!("WEAVE_HOME_REMEMBER_WRITE_UNCONFIRMED");}
+                }
+            }
+            h.controls();
+            if close{if let Some(window)=h.window.upgrade(){window.close();}}
+        });
+    }
     fn clear_home(&self){
         let existed=self.applied_review.borrow_mut().take().is_some();
         self.invalidate_home_readiness();
@@ -409,6 +520,7 @@ impl Templates {
                 Err(_)=>{
                     h.invalidate_list();h.clear_applied();
                     h.home_status.set_text("选用的保存模板已变化或不可读；请到本地配置重新选用。");
+                    if h.remembered.borrow().as_ref().and_then(RememberedTemplate::port).is_some(){h.remember_status.set_text("记住项可能已变化；重启仍须准确核验资料，不会直接恢复。");}
                     if Self::smoke(){eprintln!("WEAVE_HOME_TEMPLATE_STALE_REFUSED");}
                 }
             }

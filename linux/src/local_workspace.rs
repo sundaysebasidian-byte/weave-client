@@ -677,6 +677,8 @@ impl LocalStore {
 // catalog is never opened, migrated or modified by this store.
 const TEMPLATE_MAGIC: &str = "WEAVE_LOCAL_TEMPLATES_V1";
 const TEMPLATE_BYTES: usize = 1024;
+const REMEMBERED_MAGIC:&str="WEAVE_LOCAL_REMEMBERED_SELECTION_V1";
+const REMEMBERED_BYTES:usize=TEMPLATE_BYTES+64;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TemplateSnapshot {
@@ -704,6 +706,36 @@ impl TemplateSnapshot {
         }
         Ok(Self{bytes,ports})
     }
+}
+#[derive(Clone,Debug,PartialEq,Eq)]
+pub struct RememberedTemplate{
+    bytes:Option<Vec<u8>>,
+    binding:Option<(u16,TemplateSnapshot)>,
+}
+impl RememberedTemplate{
+    pub fn port(&self)->Option<u16>{self.binding.as_ref().map(|(port,_)|*port)}
+    pub fn matches_saved(&self,snapshot:&TemplateSnapshot)->bool{self.binding.as_ref().is_some_and(|(_,expected)|expected==snapshot)}
+    fn from_bytes(bytes:Option<Vec<u8>>)->Result<Self>{
+        let Some(raw)=bytes.as_ref() else{return Ok(Self{bytes,binding:None});};
+        if raw.len()>REMEMBERED_BYTES{return Err(LocalError::TooLarge);}
+        let text=std::str::from_utf8(raw).map_err(|_|LocalError::Format)?;
+        let prefix=format!("{REMEMBERED_MAGIC}\n");
+        let rest=text.strip_prefix(&prefix).ok_or(LocalError::Format)?;
+        if rest.is_empty(){return Ok(Self{bytes,binding:None});}
+        let (port,source)=rest.split_once('\n').ok_or(LocalError::Format)?;
+        let number=port.parse::<u16>().map_err(|_|LocalError::Format)?;
+        if number==0||number.to_string()!=port{return Err(LocalError::Format);}
+        let snapshot=TemplateSnapshot::from_bytes(Some(source.as_bytes().to_vec()))?;
+        if !snapshot.ports.contains(&number){return Err(LocalError::Format);}
+        Ok(Self{bytes,binding:Some((number,snapshot))})
+    }
+    fn bound(snapshot:&TemplateSnapshot,port:u16)->Result<Self>{
+        if !snapshot.ports.contains(&port){return Err(LocalError::MissingEntry);}
+        let mut raw=format!("{REMEMBERED_MAGIC}\n{port}\n").into_bytes();
+        raw.extend_from_slice(snapshot.bytes.as_deref().ok_or(LocalError::Format)?);
+        Self::from_bytes(Some(raw))
+    }
+    fn forgotten()->Result<Self>{Self::from_bytes(Some(format!("{REMEMBERED_MAGIC}\n").into_bytes()))}
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TemplateMutation {
@@ -741,28 +773,34 @@ impl TemplateStore {
         }
     }
     fn read_snapshot(store:&LocalStore)->Result<TemplateSnapshot> {
+        TemplateSnapshot::from_bytes(Self::read_exact_private(store,"templates",TEMPLATE_BYTES)?)
+    }
+    fn read_remembered(store:&LocalStore)->Result<RememberedTemplate>{
+        RememberedTemplate::from_bytes(Self::read_exact_private(store,"remembered-selection",REMEMBERED_BYTES)?)
+    }
+    fn read_exact_private(store:&LocalStore,name:&str,limit:usize)->Result<Option<Vec<u8>>>{
         store.check_directory()?;
-        let path=store.directory.join("templates");
+        let path=store.directory.join(name);
         let before=match fs::symlink_metadata(&path) {
-            Err(e) if missing(&e)=>return TemplateSnapshot::from_bytes(None),
+            Err(e) if missing(&e)=>return Ok(None),
             Err(_)=>return Err(LocalError::Io),
             Ok(m)=>m,
         };
         if !valid_private_metadata(&before,store.uid) {return Err(LocalError::UnsafePath);}
-        if before.len()>TEMPLATE_BYTES as u64 {return Err(LocalError::TooLarge);}
+        if before.len()>limit as u64 {return Err(LocalError::TooLarge);}
         let file=OpenOptions::new().read(true).custom_flags(TEMPLATE_OPEN_FLAGS).open(&path)
             .map_err(|_|LocalError::Io)?;
         let opened=file.metadata().map_err(|_|LocalError::Io)?;
         if !same_private_metadata(&before,&opened) {return Err(LocalError::Conflict);}
         let mut raw=Vec::new();
-        (&file).take((TEMPLATE_BYTES+1) as u64).read_to_end(&mut raw).map_err(|_|LocalError::Io)?;
-        if raw.len()>TEMPLATE_BYTES {return Err(LocalError::TooLarge);}
+        (&file).take((limit+1) as u64).read_to_end(&mut raw).map_err(|_|LocalError::Io)?;
+        if raw.len()>limit {return Err(LocalError::TooLarge);}
         let after_fd=file.metadata().map_err(|_|LocalError::Io)?;
         let after_path=fs::symlink_metadata(&path).map_err(|_|LocalError::Conflict)?;
         if !same_private_metadata(&opened,&after_fd) || !same_private_metadata(&after_fd,&after_path)
             || raw.len() as u64!=after_fd.len() {return Err(LocalError::Conflict);}
         store.check_directory()?;
-        TemplateSnapshot::from_bytes(Some(raw))
+        Ok(Some(raw))
     }
     fn acquire(store:&LocalStore)->Result<File> {
         store.check_directory()?;
@@ -792,6 +830,48 @@ impl TemplateStore {
             Some(store)=>Self::read_snapshot(&store),
             None=>TemplateSnapshot::from_bytes(None),
         }
+    }
+    /// Read-only opt-in selection record. No directory or lock is created.
+    pub fn load_remembered(&self)->Result<RememberedTemplate>{
+        match self.existing()?{Some(store)=>Self::read_remembered(&store),None=>RememberedTemplate::from_bytes(None)}
+    }
+    /// Restore only the exact remembered record AND bound saved snapshot.
+    /// An unrelated changed port list is stale rather than silently accepted.
+    pub fn restore_remembered(&self,expected:&RememberedTemplate)->Result<Option<(TemplateSnapshot,crate::fixture_config::FixtureConfig)>>{
+        if self.load_remembered()?!=*expected{return Err(LocalError::Conflict);}
+        let Some((port,snapshot))=&expected.binding else{return Ok(None);};
+        let config=self.reviewed_template(snapshot,*port)?;
+        if self.load_remembered()?!=*expected||self.reviewed_template(snapshot,*port)?!=config{return Err(LocalError::Conflict);}
+        Ok(Some((snapshot.clone(),config)))
+    }
+    pub fn remember_template(&self,previous:&RememberedTemplate,expected:&TemplateSnapshot,port:u16)->Result<RememberedTemplate>{
+        let store=self.existing()?.ok_or(LocalError::MissingEntry)?;
+        let _lock=Self::acquire(&store)?;
+        let current=Self::read_remembered(&store)?;
+        if &current!=previous||Self::read_snapshot(&store)?!=*expected{return Err(LocalError::Conflict);}
+        let candidate=RememberedTemplate::bound(expected,port)?;
+        if current==candidate{return Ok(current);}
+        store.write_atomic("remembered-selection",candidate.bytes.as_deref().ok_or(LocalError::Format)?)?;
+        let saved=Self::read_remembered(&store)?;
+        if saved!=candidate||Self::read_snapshot(&store)?!=*expected{return Err(LocalError::Conflict);}
+        Ok(saved)
+    }
+    /// Explicit forget retains no port/snapshot in the new record, without
+    /// mutating the typed list or touching a changed/unreadable record.
+    pub fn forget_remembered(&self,previous:&RememberedTemplate)->Result<RememberedTemplate>{
+        let Some(store)=self.existing()? else{
+            let absent=RememberedTemplate::from_bytes(None)?;
+            return if &absent==previous{Ok(absent)}else{Err(LocalError::Conflict)};
+        };
+        let _lock=Self::acquire(&store)?;
+        let current=Self::read_remembered(&store)?;
+        if &current!=previous{return Err(LocalError::Conflict);}
+        if current.binding.is_none(){return Ok(current);}
+        let forgotten=RememberedTemplate::forgotten()?;
+        store.write_atomic("remembered-selection",forgotten.bytes.as_deref().ok_or(LocalError::Format)?)?;
+        let saved=Self::read_remembered(&store)?;
+        if saved!=forgotten{return Err(LocalError::Conflict);}
+        Ok(saved)
     }
     /// Read-only application of the exact reviewed saved record. A changed
     /// list or missing port cannot silently substitute a different preview.
@@ -956,6 +1036,50 @@ mod tests {
         assert!(empty.ports().is_empty());
         assert_eq!(fs::read(dir.join("templates")).unwrap(),b"WEAVE_LOCAL_TEMPLATES_V1\n");
         assert_eq!(fs::read(labels.directory.join("catalog")).unwrap(),unchanged);
+    }
+    #[test]
+    fn remembered_template_opt_in_exact_restart_stale_forget(){
+        use crate::fixture_config::FixtureConfig;
+        let root=TestDir::new();let dir=root.0.join("remembered");
+        let store=TemplateStore::new(dir.clone()).unwrap();
+        let empty=store.load().unwrap();let absent=store.load_remembered().unwrap();
+        assert_eq!(absent.port(),None);assert_eq!(store.restore_remembered(&absent).unwrap(),None);
+        assert_eq!(store.forget_remembered(&absent).unwrap(),absent);
+        assert!(!dir.exists());
+        let typed=FixtureConfig::from_port(42424).unwrap();
+        let saved=store.mutate(&empty,TemplateMutation::Save(typed)).unwrap();
+        let path=dir.join("remembered-selection");
+        assert!(!path.exists());
+        assert_eq!(store.remember_template(&absent,&empty,42424),Err(LocalError::Conflict));
+        assert_eq!(store.remember_template(&absent,&saved,42),Err(LocalError::MissingEntry));
+        let remembered=store.remember_template(&absent,&saved,42424).unwrap();
+        let exact=fs::read(&path).unwrap();
+        assert_eq!(exact,b"WEAVE_LOCAL_REMEMBERED_SELECTION_V1\n42424\nWEAVE_LOCAL_TEMPLATES_V1\n42424\n");
+        assert_eq!(fs::metadata(&path).unwrap().mode()&0o777,0o600);
+        assert_eq!(store.restore_remembered(&absent),Err(LocalError::Conflict));
+        let restarted=TemplateStore::new(dir.clone()).unwrap();
+        assert_eq!(restarted.load_remembered().unwrap(),remembered);
+        assert_eq!(restarted.restore_remembered(&remembered).unwrap(),Some((saved.clone(),typed)));
+        assert_eq!(restarted.load().unwrap(),saved);
+        let newer=restarted.mutate(&saved,TemplateMutation::Save(FixtureConfig::from_port(42425).unwrap())).unwrap();
+        assert_eq!(restarted.restore_remembered(&remembered),Err(LocalError::Conflict));
+        assert_eq!(fs::read(&path).unwrap(),exact);
+        assert_eq!(restarted.remember_template(&absent,&newer,42425),Err(LocalError::Conflict));
+        let replacement=restarted.remember_template(&remembered,&newer,42425).unwrap();
+        assert_eq!(replacement.port(),Some(42425));
+        assert_eq!(restarted.forget_remembered(&remembered),Err(LocalError::Conflict));
+        let lock=TemplateStore::acquire(&LocalStore::open(dir.clone()).unwrap()).unwrap();
+        assert_eq!(restarted.forget_remembered(&replacement),Err(LocalError::Busy));drop(lock);
+        let forgotten=restarted.forget_remembered(&replacement).unwrap();
+        assert_eq!(forgotten.port(),None);
+        assert_eq!(fs::read(&path).unwrap(),b"WEAVE_LOCAL_REMEMBERED_SELECTION_V1\n");
+        assert_eq!(restarted.restore_remembered(&forgotten).unwrap(),None);
+        assert_eq!(restarted.load().unwrap(),newer);
+        fs::remove_file(&path).unwrap();
+        let outside=root.0.join("outside");fs::write(&outside,b"do not touch").unwrap();symlink(&outside,&path).unwrap();
+        assert_eq!(restarted.load_remembered(),Err(LocalError::UnsafePath));
+        assert_eq!(restarted.forget_remembered(&forgotten),Err(LocalError::UnsafePath));
+        assert_eq!(fs::read(&outside).unwrap(),b"do not touch");
     }
     #[test]
     fn typed_port_export_exact_private_no_overwrite_and_roundtrip(){

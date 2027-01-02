@@ -580,6 +580,16 @@ fn build(app: &gtk::Application) {
         });
     }
     app.add_action(&home_check);app.set_accels_for_action("app.home-template-check",&["<Alt>j"]);
+    for (name,shortcut,forget) in [("home-remember","<Alt>y",false),("home-forget","<Alt>g",true)]{
+        let command=gio::SimpleAction::new(name,None);
+        let stack=stack.clone();let diagnostics=diagnostics.clone();
+        command.connect_activate(move |_,_|{
+            if stack.visible_child_name().as_deref()==Some("home"){
+                if forget{diagnostics.activate_home_forget();}else{diagnostics.activate_home_remember();}
+            }
+        });
+        app.add_action(&command);app.set_accels_for_action(&format!("app.{name}"),&[shortcut]);
+    }
     let spacer = gtk::Box::new(gtk::Orientation::Vertical, 0);
     spacer.set_vexpand(true);
     sidebar.append(&spacer);
@@ -972,6 +982,12 @@ fn build(app: &gtk::Application) {
             assert!(window.is_visible());
             let actual_renderer = window.renderer().map(|r| r.type_().name().to_owned()).unwrap_or_default();
             eprintln!("WEAVE_GSK_RENDERER {actual_renderer}");
+            if target=="template-remembered"{
+                nav_home.emit_clicked();
+                assert_eq!(stack.visible_child_name().as_deref(),Some("home"));
+                eprintln!("WEAVE_UI_SMOKE_OK page=home width={} height={}",window.width(),window.height());
+                return;
+            }
             if target == "config-preview" {
                 nav_configuration.emit_clicked();
                 assert_eq!(stack.visible_child_name().as_deref(), Some("configuration"));

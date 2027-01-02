@@ -277,6 +277,8 @@ def main(window,work):
     name = wait_for(lambda: match("选择演示项目", pyatspi.ROLE_COMBO_BOX), "named combo box")
     assert "不是实际订阅" in name.description
     expect_sensitive("核验选用模板 (Alt+J)",False)
+    expect_sensitive("记住选用 (Alt+Y)",False)
+    expect_sensitive("忘记选用 (Alt+G)",False)
     expect_sensitive("模拟启动", False)
     expect_sensitive("模拟停止", False)
     expect_sensitive("模拟核验通过", False)
