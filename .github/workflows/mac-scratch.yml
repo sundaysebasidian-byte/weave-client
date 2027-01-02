@@ -29,13 +29,22 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-      - run: swift build --package-path macos --build-tests 2>&1 | grep -E "error|warning: (var|unused|main)|Compiling|Build" | tail -60; test "${PIPESTATUS[0]}" = 0
+      - run: |
+          swift build --package-path macos --build-tests > /tmp/build.log 2>&1; code=$?
+          grep -E "error:|warning:" -A4 /tmp/build.log | head -150; tail -3 /tmp/build.log; exit $code
+        shell: bash {0}
       - if: '!cancelled()'
-        run: bash macos/test.sh --filter 'QRCodeImporterTests|WindowPresenceTests|LANTransferClientTests|PreferencesTests|RoutingTests|BackupD' 2>&1 | tail -150; test "${PIPESTATUS[0]}" = 0
+        run: |
+          bash macos/test.sh --filter 'QRCodeImporterTests|WindowPresenceTests|LANTransferClientTests|PreferencesTests|RoutingTests' > /tmp/t.log 2>&1; code=$?
+          grep -vE "started" /tmp/t.log | tail -150; exit $code
+        shell: bash {0}
       - if: '!cancelled()'
         env:
-          GITHUB_EVENT_NAME: pull_request
-        run: WEAVE_UI_SNAPSHOT_DIR="$RUNNER_TEMP/ui" GITHUB_EVENT_NAME=pull_request bash macos/test.sh --filter 'HomeScreenTests/snapshots' 2>&1 | grep -E "FIXTURE-(power|connected-(light|dark))|✘|error|✔" ; true
+          WEAVE_UI_SNAPSHOT_DIR: /tmp/ui
+        run: |
+          GITHUB_EVENT_NAME=pull_request bash macos/test.sh --filter 'HomeScreenTests/snapshots' > /tmp/s.log 2>&1
+          grep -E "FIXTURE-(power|connected-(light|dark))|✘|error|✔" /tmp/s.log; true
+        shell: bash {0}
   build:
     runs-on: macos-15
     timeout-minutes: 15
