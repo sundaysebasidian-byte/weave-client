@@ -1,6 +1,6 @@
 use std::io;
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicU8, Ordering},
     Arc,
 };
 use std::time::Duration;
@@ -8,6 +8,36 @@ use weave_core::Tun;
 
 // Input, worker completion, TCP timers and the control pipe all wake the owner.
 const IDLE_WAIT: Duration = Duration::from_secs(60);
+
+struct Control(AtomicU8);
+
+const RUN: u8 = 0;
+const SAMPLE: u8 = 1;
+const STOP: u8 = 2;
+
+impl Control {
+    fn running(&self, tun: &Tun) -> bool {
+        if self.0.load(Ordering::Acquire) == RUN {
+            return true;
+        }
+        if self
+            .0
+            .compare_exchange(SAMPLE, RUN, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return false;
+        }
+        let s = tun.stats();
+        println!(
+            "DEVICE_CAPACITY tcp={} udp={} bytes={} retransmits={}",
+            s.active_tcp,
+            s.active_udp,
+            tun.tcp_buffer_bytes(),
+            s.tcp_retransmits
+        );
+        true
+    }
+}
 
 #[cfg(target_os = "macos")]
 #[path = "utun.rs"]
@@ -21,7 +51,7 @@ mod windows;
 fn run(
     tun: &mut Tun,
     descriptor: &str,
-    stop: &AtomicBool,
+    control: &Control,
     batch: Option<(usize, usize)>,
 ) -> io::Result<()> {
     use std::io::{Read, Write};
@@ -43,7 +73,7 @@ fn run(
             tun.prepare_utun(device.as_fd())?;
         }
         if let Some((mtu, count)) = batch {
-            return utun::run(tun, &device, stop, mtu, count);
+            return utun::run(tun, &device, control, mtu, count);
         }
         4
     };
@@ -69,7 +99,7 @@ fn run(
         assert_eq!(n, packet.len() + offset);
     };
     println!("DEVICE_READY");
-    while !stop.load(Ordering::Acquire) {
+    while control.running(tun) {
         let mut drained = false;
         for _ in 0..128 {
             match (&device).read(&mut buffer) {
@@ -89,21 +119,29 @@ fn run(
 }
 
 pub fn drive(tun: &mut Tun, descriptor: &str, batch: Option<(usize, usize)>) -> io::Result<()> {
-    let stop = Arc::new(AtomicBool::new(false));
+    let control = Arc::new(Control(AtomicU8::new(RUN)));
     let wake = tun.waker();
-    let done = stop.clone();
-    std::thread::spawn(move || {
+    let commands = control.clone();
+    std::thread::spawn(move || loop {
         let mut line = String::new();
         io::stdin().read_line(&mut line).unwrap();
-        done.store(true, Ordering::Release);
+        let command = if line.trim() == "sample" {
+            SAMPLE
+        } else {
+            STOP
+        };
+        commands.0.store(command, Ordering::Release);
         wake.wake().unwrap();
+        if command == STOP {
+            return;
+        }
     });
     #[cfg(unix)]
-    run(tun, descriptor, &stop, batch)?;
+    run(tun, descriptor, &control, batch)?;
     #[cfg(windows)]
     {
         let _ = (descriptor, batch);
-        windows::run(tun, &stop)?;
+        windows::run(tun, &control)?;
     }
     Ok(())
 }

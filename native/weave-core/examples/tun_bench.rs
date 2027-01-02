@@ -236,8 +236,9 @@ fn hold_sample() {
 
 fn parallel(channels: &mut [TcpStream]) -> f64 {
     let start = Instant::now();
+    let width = channels.len() / 8;
     thread::scope(|pool| {
-        for (lane, group) in channels.chunks_mut(16).enumerate() {
+        for (lane, group) in channels.chunks_mut(width).enumerate() {
             pool.spawn(move || {
                 let mut payload = vec![lane as u8; 16384];
                 let mut reply = vec![0; payload.len()];
@@ -256,7 +257,7 @@ fn parallel(channels: &mut [TcpStream]) -> f64 {
             });
         }
     });
-    16.0 / start.elapsed().as_secs_f64()
+    (channels.len() as f64 / 8.0) / start.elapsed().as_secs_f64()
 }
 
 fn open_udp(addr: SocketAddr) -> UdpSocket {
@@ -276,14 +277,16 @@ fn open_udp(addr: SocketAddr) -> UdpSocket {
 
 // Rotate one outstanding datagram across many live IPv4 and IPv6 paths.
 // This separates readiness cost from the eight-lane throughput measurement.
-fn udp_scale() {
-    let mut sockets = Vec::with_capacity(128);
+fn udp_scale(count: usize) {
+    let mut sockets = Vec::with_capacity(count);
     let mut reply = [0; 128];
-    let mut setup = Vec::with_capacity(128);
-    for i in 0..128 {
+    let mut setup = Vec::with_capacity(count);
+    for i in 0..count {
         let now = Instant::now();
         let socket = open_udp(destination(if i % 2 == 0 { "4" } else { "6" }));
-        if !check_udp(&socket, &[i as u8; 64], &mut reply, "scale-open", i) {
+        let mut opening = [i as u8; 64];
+        opening[..4].copy_from_slice(&(i as u32).to_be_bytes());
+        if !check_udp(&socket, &opening, &mut reply, "scale-open", i) {
             println!("TUN_UDP_ABORT ip=dual stage=open lane={i}");
             return hold_sample();
         }
@@ -320,20 +323,24 @@ fn udp_scale() {
     let p99 = samples[samples.len() * 99 / 100];
     let max = samples[trials - 1];
     let p999 = samples[trials * 999 / 1000];
-    println!("TUN_UDP_SCALE ip=dual open=128 samples={trials} setup_p50_us={s50} setup_p95_us={s95} p50_us={p50} p95_us={p95} p99_us={p99} p999_us={p999} max_us={max} verified={}", 128 + samples.len());
+    println!("TUN_UDP_SCALE ip=dual open={count} samples={trials} setup_p50_us={s50} setup_p95_us={s95} p50_us={p50} p95_us={p95} p99_us={p99} p999_us={p999} max_us={max} verified={}", count + samples.len());
     hold_sample();
 }
 
-fn measure(version: &str, scale: bool) {
+fn measure(version: &str, mode: &str) {
     #[cfg(target_os = "android")]
     android::bind_client();
     if version == "dual" {
-        return udp_scale();
+        return udp_scale(if mode == "full" { 512 } else { 128 });
     }
     let addr = destination(version);
     let mut setup = Vec::new();
     let mut channels = Vec::new();
-    let count = if scale { 128 } else { 32 };
+    let count = match mode {
+        "scale" => 128,
+        "full" => 512,
+        _ => 32,
+    };
     for i in 0..count {
         let now = Instant::now();
         let mut stream = TcpStream::connect_timeout(&addr, LIMIT).unwrap();
@@ -341,12 +348,14 @@ fn measure(version: &str, scale: bool) {
         stream.set_write_timeout(Some(LIMIT)).unwrap();
         stream.set_nodelay(true).unwrap();
         // A completed kernel connect alone does not imply upstream readiness.
-        check_tcp(&mut stream, &[i as u8; 64], &mut [0; 64]);
+        let mut opening = [i as u8; 64];
+        opening[..4].copy_from_slice(&(i as u32).to_be_bytes());
+        check_tcp(&mut stream, &opening, &mut [0; 64]);
         setup.push(now.elapsed().as_micros());
         channels.push(stream);
     }
     let (s50, s95) = percentiles(&mut setup);
-    let trials = 512usize;
+    let trials = if count == 512 { 2048usize } else { 512 };
     let mut samples = Vec::with_capacity(trials);
     for n in 0..trials {
         let mut msg = [0x6b; 64];
@@ -356,12 +365,22 @@ fn measure(version: &str, scale: bool) {
         samples.push(now.elapsed().as_micros());
     }
     let (p50, p95) = percentiles(&mut samples);
-    if scale {
+    if count > 32 {
         let rate = parallel(&mut channels);
-        println!("TUN_SCALE ip={version} open={count} samples={trials} setup_p50_us={s50} setup_p95_us={s95} p50_us={p50} p95_us={p95} bulk_mib_s={rate:.3} verified_mib=16");
+        let p99 = samples[trials * 99 / 100];
+        let mib = count / 8;
+        println!("TUN_SCALE ip={version} open={count} samples={trials} setup_p50_us={s50} setup_p95_us={s95} p50_us={p50} p95_us={p95} p99_us={p99} bulk_mib_s={rate:.3} verified_mib={mib}");
         #[cfg(target_os = "macos")]
         darwin::counters(&channels, version);
         hold_sample();
+        if count == 512 {
+            // Prove the idle sample still represents live, usable sessions.
+            for (i, peer) in channels.iter_mut().enumerate() {
+                let msg = (i as u32).to_be_bytes();
+                check_tcp(peer, &msg, &mut [0; 4]);
+            }
+            println!("TUN_RESUME ip={version} verified={count}");
+        }
         return;
     }
     let start = Instant::now();
@@ -461,11 +480,11 @@ fn main() {
             android::run(lib, files, network, mtu)
         }
         [mode] if mode == "echo" => fixture(),
-        [mode, version] if mode == "measure" || mode == "scale" => {
-            measure(version, mode == "scale")
+        [mode, version] if matches!(mode.as_str(), "measure" | "scale" | "full") => {
+            measure(version, mode)
         }
         _ => {
-            panic!("tun_bench echo | measure 4|6|dual | scale 4|6, only with the isolated fixture")
+            panic!("tun_bench echo | measure 4|6|dual | scale 4|6 | full 4|6|dual, only with the isolated fixture")
         }
     }
 }

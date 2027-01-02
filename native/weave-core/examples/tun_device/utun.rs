@@ -1,10 +1,10 @@
 //! macOS experiment only. The multi-message operations are in XNU's
 //! socket_private.h. The portable Tun API does not depend on these symbols.
+use super::Control;
 use std::ffi::c_void;
 use std::io::{self, ErrorKind, Read, Write};
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
 use std::ptr::null_mut;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use weave_core::Tun;
 
@@ -225,7 +225,7 @@ fn fragment(frame: &[u8], counts: &mut [u64; 2]) {
 pub fn run(
     tun: &mut Tun,
     device: &std::fs::File,
-    stop: &AtomicBool,
+    control: &Control,
     mtu: usize,
     count: usize,
 ) -> io::Result<()> {
@@ -238,7 +238,7 @@ pub fn run(
     #[cfg(feature = "device-test")]
     let (mut incoming, mut outgoing) = ([0; 2], [0; 2]);
     println!("DEVICE_READY");
-    while !stop.load(Ordering::Acquire) {
+    while control.running(tun) {
         input.receive(device, shallow)?;
         let mut result = Ok(());
         let mut send = |packet: &[u8]| {

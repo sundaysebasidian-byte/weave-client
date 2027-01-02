@@ -13,6 +13,7 @@ defaults:
     working-directory: native/weave-core
     shell: bash
 env:
+  WEAVE_TUN_SCALE: ${{ contains(github.event.head_commit.message, '[tun512]') && '512' || '128' }}
   WEAVE_TLS_CYCLES: ${{ contains(github.event.head_commit.message, '[tls-load]') && '900' || '0' }}
 jobs:
   soak:
@@ -255,7 +256,7 @@ jobs:
             WEAVE_TEST_MIHOMO="target/tun-reference/mihomo.exe" python validation/tun_compare.py
           else
             python3 validation/tun_compare.py --prepare
-            args=(env GITHUB_ACTIONS=true WEAVE_TEST_MIHOMO="$PWD/target/tun-reference/mihomo" "$(command -v python3)" validation/tun_compare.py)
+            args=(env GITHUB_ACTIONS=true WEAVE_TUN_SCALE="$WEAVE_TUN_SCALE" WEAVE_TEST_MIHOMO="$PWD/target/tun-reference/mihomo" "$(command -v python3)" validation/tun_compare.py)
             if [[ "$RUNNER_OS" == macOS ]]; then
               sudo -n "${args[@]}"
             else

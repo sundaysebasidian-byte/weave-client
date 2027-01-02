@@ -2,6 +2,7 @@
 //! Only the stock signed DLL creates/removes the adapter. Do not inspect
 //! opaque handles. Use the published ring registration on this adapter only.
 //! https://github.com/WireGuard/wintun/blob/0.14.1/api/session.c
+use super::Control;
 use super::{checked, drive, memory, Adapter, Handle, Input, WintunCreateAdapter};
 use std::ffi::{c_void, OsString};
 use std::fs::OpenOptions;
@@ -9,7 +10,6 @@ use std::io;
 use std::os::windows::ffi::OsStringExt;
 use std::os::windows::io::{AsHandle, AsRawHandle, FromRawHandle, OwnedHandle};
 use std::ptr::{null, null_mut};
-use std::sync::atomic::AtomicBool;
 use weave_core::Tun;
 
 #[repr(C)]
@@ -107,7 +107,7 @@ fn event() -> io::Result<OwnedHandle> {
     Ok(unsafe { OwnedHandle::from_raw_handle(h) })
 }
 
-pub(super) fn run(tun: &mut Tun, stop: &AtomicBool, name: &[u16]) -> io::Result<()> {
+pub(super) fn run(tun: &mut Tun, control: &Control, name: &[u16]) -> io::Result<()> {
     let mut id = Guid(0, 0, 0, [0; 8]);
     // SAFETY: one writable GUID. Its value identifies only this temporary adapter.
     if unsafe { CoCreateGuid(&mut id) } != 0 {
@@ -160,7 +160,7 @@ pub(super) fn run(tun: &mut Tun, stop: &AtomicBool, name: &[u16]) -> io::Result<
     );
     drive(
         tun,
-        stop,
+        control,
         read.as_handle(),
         Input::Owned(&mut input),
         |packet| {

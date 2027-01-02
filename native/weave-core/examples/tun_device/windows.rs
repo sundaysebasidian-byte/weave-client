@@ -184,11 +184,11 @@ fn category(frame: &[u8]) -> (u8, u8, u16, &'static str) {
     (v, protocol, service, destination)
 }
 
-pub(super) fn run(tun: &mut Tun, stop: &AtomicBool) -> io::Result<()> {
+pub(super) fn run(tun: &mut Tun, control: &Control) -> io::Result<()> {
     let name: Vec<u16> = "WeaveBench\0".encode_utf16().collect();
     #[cfg(feature = "device-test")]
     if std::env::var("WEAVE_WINTUN_QUEUE").as_deref() == Ok("1") {
-        return duplex::run(tun, stop, &name);
+        return duplex::run(tun, control, &name);
     }
     // SAFETY: the two nul-terminated name pointers are valid during creation.
     let adapter = Adapter(checked(unsafe {
@@ -201,14 +201,14 @@ pub(super) fn run(tun: &mut Tun, stop: &AtomicBool) -> io::Result<()> {
     let handle = checked(unsafe { WintunGetReadWaitEvent(ring.0) })?;
     // SAFETY: Wintun owns the event for the lifetime of this ring.
     let event = unsafe { BorrowedHandle::borrow_raw(handle) };
-    drive(tun, stop, event, Input::Native(&ring), |packet| {
+    drive(tun, control, event, Input::Native(&ring), |packet| {
         ring.send(packet)
     })
 }
 
 fn drive(
     tun: &mut Tun,
-    stop: &AtomicBool,
+    control: &Control,
     event: BorrowedHandle<'_>,
     mut input: Input<'_>,
     mut submit: impl FnMut(&[u8]) -> io::Result<()>,
@@ -218,7 +218,7 @@ fn drive(
     let mut other = std::collections::BTreeMap::new();
     println!("DEVICE_READY");
     let result = (|| -> io::Result<()> {
-        while !stop.load(Ordering::Acquire) {
+        while control.running(tun) {
             let mut drained = false;
             for _ in 0..128 {
                 let received = input.receive(|frame| {

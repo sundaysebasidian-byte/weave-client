@@ -1,6 +1,6 @@
 //! App-private benchmark supervisor for the disposable VpnService fixture.
 use std::fs::{self, File};
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::thread;
@@ -26,9 +26,18 @@ fn memory(engine: &Child) -> u64 {
     rss.split_whitespace().next().unwrap().parse().unwrap()
 }
 
-fn measure(bin: &Path, network: &str, engine: &Child, tag: &str, version: &str, scale: bool) {
+fn measure(bin: &Path, network: &str, engine: &mut Child, tag: &str, version: &str, scale: bool) {
+    let full = option_env!("WEAVE_TUN_SCALE") == Some("512");
+    let count = if full { 512 } else { 128 };
+    let mode = if full {
+        "full"
+    } else if scale {
+        "scale"
+    } else {
+        "measure"
+    };
     let mut client = Command::new(bin)
-        .args([if scale { "scale" } else { "measure" }, version])
+        .args([mode, version])
         .env("TEST_VPN_NETWORK", network)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -49,7 +58,9 @@ fn measure(bin: &Path, network: &str, engine: &Child, tag: &str, version: &str, 
         println!("{key} {tag} {rest}");
         let expected = match key {
             "TUN_UDP" => "verified=2568",
+            "TUN_UDP_SCALE" if full => "verified=1536",
             "TUN_UDP_SCALE" => "verified=1152",
+            "TUN_SCALE" if full => "verified_mib=64",
             "TUN_SCALE" => "verified_mib=16",
             _ => "verified_mib=8",
         };
@@ -61,14 +72,28 @@ fn measure(bin: &Path, network: &str, engine: &Child, tag: &str, version: &str, 
     assert_eq!(lines.next().unwrap().unwrap(), "TUN_SAMPLE");
     if version == "dual" {
         println!(
-            "TUN_UDP_SCALE_MEMORY {tag} ip=dual open_udp=128 rss_kib={}",
+            "TUN_UDP_SCALE_MEMORY {tag} ip=dual open_udp={count} rss_kib={}",
             memory(engine)
         );
     } else if scale {
+        let report = full && tag.ends_with("engine=weave");
+        if report {
+            writeln!(engine.stdin.as_mut().unwrap(), "sample").unwrap();
+        }
         println!(
-            "TUN_SCALE_MEMORY {tag} ip={version} open_tcp=128 rss_kib={}",
+            "TUN_SCALE_MEMORY {tag} ip={version} open_tcp={count} rss_kib={}",
             memory(engine)
         );
+        if full {
+            thread::sleep(Duration::from_secs(3));
+            if report {
+                writeln!(engine.stdin.as_mut().unwrap(), "sample").unwrap();
+            }
+            println!(
+                "TUN_IDLE_MEMORY {tag} ip={version} open_tcp=512 rss_kib={}",
+                memory(engine)
+            );
+        }
     } else {
         println!(
             "TUN_MEMORY {tag} ip={version} open_tcp=32 open_udp=8 rss_kib={}",
@@ -76,6 +101,11 @@ fn measure(bin: &Path, network: &str, engine: &Child, tag: &str, version: &str, 
         );
     }
     drop(client.stdin.take());
+    if full && scale {
+        let line = lines.next().unwrap().unwrap();
+        assert_eq!(line, format!("TUN_RESUME ip={version} verified=512"));
+        println!("TUN_RESUME {tag} ip={version} verified=512");
+    }
     assert!(client.wait().unwrap().success());
 }
 
@@ -154,12 +184,19 @@ pub fn run(lib: &str, files: &str, network: &str, mtu: &str) {
             }
             thread::sleep(Duration::from_millis(750));
             println!("TUN_BEGIN {tag} mtu={mtu} idle_kib={}", memory(&engine));
+            let full = option_env!("WEAVE_TUN_SCALE") == Some("512");
             for scale in [false, true] {
+                if full && !scale {
+                    continue;
+                }
                 for version in ["4", "6"] {
-                    measure(&bin, network, &engine, &tag, version, scale);
+                    measure(&bin, network, &mut engine, &tag, version, scale);
+                    if full {
+                        thread::sleep(Duration::from_millis(500));
+                    }
                 }
             }
-            measure(&bin, network, &engine, &tag, "dual", false);
+            measure(&bin, network, &mut engine, &tag, "dual", false);
             assert!(engine.try_wait().unwrap().is_none());
             if weave {
                 drop(engine.stdin.take());
@@ -167,7 +204,11 @@ pub fn run(lib: &str, files: &str, network: &str, mtu: &str) {
                 engine.kill().unwrap();
             }
             let result = engine.wait().unwrap();
-            for row in fs::read_to_string(&log).unwrap().lines() {
+            let output = fs::read_to_string(&log).unwrap();
+            if full && weave {
+                assert_eq!(output.matches("DEVICE_CAPACITY tcp=512 udp=0 ").count(), 4);
+            }
+            for row in output.lines() {
                 if !row.contains("level=info") || row.contains("Tun adapter listening") {
                     println!("{row}");
                 }

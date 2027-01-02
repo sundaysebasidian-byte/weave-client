@@ -1,4 +1,5 @@
 """Compare standalone engines using a disposable layer-3 adapter and one echo-only SOCKS fixture."""
+import json
 import os
 import platform
 import shutil
@@ -15,6 +16,7 @@ import tunnel
 
 
 SYSTEM = platform.system()
+FULL = os.environ.get("WEAVE_TUN_SCALE") == "512"
 SUFFIX = ".exe" if SYSTEM == "Windows" else ""
 BIN = Path("target/release/examples").resolve()
 V4, V6 = "192.0.2.7", "2001:db8:4::7"
@@ -106,32 +108,47 @@ def memory(pid):
 
 def measure(engine, tag, version, scale=False):
     verified = False
-    args = [BIN / ("tun_bench" + SUFFIX), "scale" if scale else "measure", str(version)]
+    count = 512 if FULL else 128
+    mode = "full" if FULL else "scale" if scale else "measure"
+    args = [BIN / ("tun_bench" + SUFFIX), mode, str(version)]
     with subprocess.Popen(args, text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE, **CHILD) as client:
         try:
             for line in client.stdout:
                 if line.strip() == "TUN_SAMPLE":
+                    report = FULL and scale and "engine=weave" in tag.split()
+                    if report:
+                        engine.stdin.write("sample\n")
+                        engine.stdin.flush()
                     usage = memory(engine.pid)
                     if version == "dual":
-                        print(f"TUN_UDP_SCALE_MEMORY {tag} ip=dual open_udp=128 rss_kib={usage}", flush=True)
+                        print(f"TUN_UDP_SCALE_MEMORY {tag} ip=dual open_udp={count} rss_kib={usage}", flush=True)
                     elif scale:
-                        print(f"TUN_SCALE_MEMORY {tag} ip={version} open_tcp=128 rss_kib={usage}", flush=True)
+                        print(f"TUN_SCALE_MEMORY {tag} ip={version} open_tcp={count} rss_kib={usage}", flush=True)
+                        if FULL:
+                            time.sleep(3)
+                            if report:
+                                engine.stdin.write("sample\n")
+                                engine.stdin.flush()
+                            print(f"TUN_IDLE_MEMORY {tag} ip={version} open_tcp={count} rss_kib={memory(engine.pid)}", flush=True)
                     else:
                         print(f"TUN_MEMORY {tag} ip={version} open_tcp=32 open_udp=8 rss_kib={usage}", flush=True)
                     break
                 key, row = line.strip().split(" ", 1)
                 if key == "TUN_SCALE":
-                    verified = "verified_mib=16" in row.split()
+                    verified = f"verified_mib={count // 8}" in row.split()
                 if key == "TUN_UDP_SCALE":
                     trials = int(os.environ.get("WEAVE_UDP_SCALE_TRIALS", "1024"))
-                    verified = f"verified={128+trials}" in row.split()
+                    verified = f"verified={count+trials}" in row.split()
                 if key == "TUN_UDP":
                     trials = int(os.environ.get("WEAVE_TUN_UDP_TRIALS", "512"))
                     verified = f"verified={8+trials+2048}" in row.split()
                 print(f"{key} {tag} {row}", flush=True)
             else:
                 raise RuntimeError(f"client exited early: {client.wait()}")
-            client.communicate("\n", timeout=10)
+            output, _ = client.communicate("\n", timeout=30)
+            if FULL and scale:
+                assert output.strip() == f"TUN_RESUME ip={version} verified=512", output
+                print(f"TUN_RESUME {tag} ip={version} verified=512", flush=True)
             assert client.returncode == 0 and engine.poll() is None
             return verified
         finally:
@@ -188,17 +205,26 @@ def run_engine(directory, reference, weave, port, mode, index, queue=None, batch
                         print(f"UTUN_ACTIVE {tag} rxbuf={rxbuf} pending={pending}", flush=True)
                 time.sleep(0.75)
                 print("TUN_BEGIN", tag, "idle_kib=" + str(memory(engine.pid)), flush=True)
-                losses = [] if scale_only else [f"{tag} ip={v}" for v in (4, 6) if not measure(engine, tag, v)]
+                losses = [] if scale_only or FULL else [f"{tag} ip={v}" for v in (4, 6) if not measure(engine, tag, v)]
                 if SYSTEM == "Windows" or reference is not None or scale_only or shallow is not None:
                     for version in (4, 6):
                         assert measure(engine, tag, version, scale=True)
+                        if FULL:
+                            time.sleep(0.5)
                 if (SYSTEM == "Windows" or reference is not None) and not measure(engine, tag, "dual"):
                     losses.append(f"{tag} ip=dual")
+                if SYSTEM == "Linux" and FULL:
+                    link, = json.loads(subprocess.check_output(["ip", "-s", "-j", "link", "show", "dev", "weave-lab"]))
+                    stats = link["stats64"]
+                    print(f"TUN_QUEUE {tag} frames={link['txqlen']} tx_dropped={stats['tx']['dropped']} "
+                          f"rx_dropped={stats['rx']['dropped']}", flush=True)
                 if os.environ.get("WEAVE_UDP_COUNTERS") == "1":
                     subprocess.run(["pktmon", "counters", "--type", "drop", "--drop-reason"], check=True)
                 if mode == "weave":
                     engine.communicate("stop\n", timeout=10)
                     assert engine.returncode == 0
+                    if FULL:
+                        assert log.read_text().count("DEVICE_CAPACITY tcp=512 udp=0 ") == 4
                     if SYSTEM == "Windows" and os.environ.get("WEAVE_WINTUN_QUEUE") == "1":
                         assert b"DEVICE_WINTUN signed=0.14.1 notify=" in log.read_bytes()
                 print("TUN_FINISHED", tag, flush=True)
@@ -237,8 +263,9 @@ def main(directory):
         import resource
         soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
         # Each active SOCKS UDP path holds both a control and a data socket.
-        if soft < 512:
-            resource.setrlimit(resource.RLIMIT_NOFILE, (512, hard))
+        needed = 4096 if FULL else 512
+        if soft < needed:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (needed, hard))
     tune = sys.argv[1:] in (["--utun-queues"], ["--utun-batch"], ["--utun-adaptive"], ["--utun-scale"])
     if tune and SYSTEM != "Darwin":
         raise RuntimeError("utun queue comparison requires macOS")
