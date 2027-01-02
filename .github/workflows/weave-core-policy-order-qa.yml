@@ -24,6 +24,7 @@ on:
       - 'native/weave-core/validation/transport_tls_owner_fixture.py'
       - 'native/weave-core/validation/TransportTlsClosureFixture.cs'
       - 'native/weave-core/validation/transport_tls_closure_fixture.py'
+      - 'native/weave-core/validation/transport_tls_bio_oracle.py'
       - 'native/weave-core/validation/profile_windows.py'
       - 'native/weave-core/tests/udp.rs'
       - 'native/weave-core/tests/transport.rs'
@@ -48,11 +49,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Owned TLS1.3 closure observation
+      - name: Owned no-socket TLS closure oracle
         working-directory: native/weave-core
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
           $PSVersionTable.PSVersion
           [System.Environment]::Version
-          python validation/transport_tls_closure_fixture.py
+          python validation/transport_tls_bio_oracle.py
