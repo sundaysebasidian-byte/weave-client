@@ -12,7 +12,7 @@ jobs:
       github.repository_owner_id == '292981763' &&
       github.actor_id == '292981763' &&
       github.ref == 'refs/heads/qa/linux-portable-fedora-arch-20270103' &&
-      github.event.before == '34305bf251892d1b11c4859a4633fba8f8e684c2' &&
+      github.event.before == '6b550900a67cbbfc7623206750303ee7f07c9acc' &&
       github.event.created == false && github.event.deleted == false &&
       github.event.forced == false && github.run_attempt == '1'
     runs-on: ubuntu-22.04
@@ -102,31 +102,53 @@ jobs:
           cat >"$out/preflight-runtime.sh" <<'PREFLIGHT'
           #!/usr/bin/env bash
           set -euo pipefail
+          phase=identity
+          trap 'rc=$?; if [[ "$rc" != 0 ]]; then echo "WEAVE_FIXTURE_PREFLIGHT_FAILED $1 $phase exit=$rc" >&2; fi' EXIT
           test "$(id -u)" = 10001
           test "$(uname -m)" = x86_64
           test "$(ls /sys/class/net)" = lo
+          echo "WEAVE_FIXTURE_PREFLIGHT_STAGE $1 identity OK"
+          phase=commands
           for command in bash python3 cp install mkdir mktemp rm ls stat cmp sha256sum grep cut sed dirname realpath readlink cat seq sleep ln mv timeout ldd tee desktop-file-validate gio dbus-run-session xvfb-run Xvfb xauth xdotool import identify; do
             command -v "$command" >/dev/null || { printf 'WEAVE_FIXTURE_COMMAND_MISSING %s\n' "$command" >&2; exit 127; }
           done
+          echo "WEAVE_FIXTURE_PREFLIGHT_STAGE $1 commands OK"
+          phase=locale
           LC_ALL=C.UTF-8 python3 - <<'PY'
           import locale, sys
-          assert locale.setlocale(locale.LC_ALL, "C.UTF-8")
+          print("WEAVE_FIXTURE_LOCALE", locale.setlocale(locale.LC_ALL, "C.UTF-8"), sys.getfilesystemencoding())
           assert sys.getfilesystemencoding().lower() == "utf-8"
           PY
+          echo "WEAVE_FIXTURE_PREFLIGHT_STAGE $1 locale OK"
+          phase=display
           export XDG_RUNTIME_DIR=/tmp/weave-runtime
           mkdir -m 700 "$XDG_RUNTIME_DIR"
-          dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash -euc '
-            test "$(xdotool getdisplaygeometry)" = "1280 900"
-            python3 -c "import pyatspi, gi"
-            p="$(mktemp --suffix=.jpg /tmp/weave-preflight.XXXXXXXX)"
-            trap '"'"'rm -f -- "$p"'"'"' EXIT
-            import -window root -resize 16x16 "$p"
-            test -n "$(identify -format "%wx%h" "$p")"
-          '
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash /fixture/preflight-display.sh "$1"
           echo "WEAVE_DISTRO_RUNTIME_TOOLS_OK $1 rootless network-none"
           PREFLIGHT
-          bash -n "$out/preflight-runtime.sh"
-          chmod 755 "$out/preflight-runtime.sh"
+          cat >"$out/preflight-display.sh" <<'DISPLAY'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          phase=geometry
+          p=''
+          trap 'rc=$?; if [[ -n "$p" ]]; then rm -f -- "$p"; fi; if [[ "$rc" != 0 ]]; then echo "WEAVE_FIXTURE_DISPLAY_FAILED $1 $phase exit=$rc" >&2; fi' EXIT
+          geometry="$(xdotool getdisplaygeometry)"
+          printf 'WEAVE_FIXTURE_DISPLAY_GEOMETRY %s %s\n' "$1" "$geometry"
+          test "$geometry" = "1280 900"
+          echo "WEAVE_FIXTURE_PREFLIGHT_STAGE $1 geometry OK"
+          phase=atspi
+          python3 -c "import pyatspi, gi"
+          echo "WEAVE_FIXTURE_PREFLIGHT_STAGE $1 atspi OK"
+          phase=capture
+          p="$(mktemp --suffix=.jpg /tmp/weave-preflight.XXXXXXXX)"
+          import -window root -resize 16x16 "$p"
+          geometry="$(identify -format "%wx%h" "$p")"
+          printf 'WEAVE_FIXTURE_CAPTURE_GEOMETRY %s %s\n' "$1" "$geometry"
+          test -n "$geometry"
+          echo "WEAVE_FIXTURE_PREFLIGHT_STAGE $1 capture OK"
+          DISPLAY
+          bash -n "$out/preflight-runtime.sh" "$out/preflight-display.sh"
+          chmod 755 "$out/preflight-runtime.sh" "$out/preflight-display.sh"
       - name: Prepare and preflight pinned fedora runtime before compilation
         id: preflight_fedora
         run: |
@@ -158,7 +180,7 @@ jobs:
             weave-arch-r49-fixture bash /fixture/preflight-runtime.sh arch
       - name: Build one shared stripped AMD64 binary and private portable archive
         id: product
-        if: success() && steps.preflight_fedora.outcome == 'success' && steps.preflight_arch.outcome == 'success'
+        if: (success() || failure()) && (steps.preflight_fedora.outcome == 'success' || steps.preflight_arch.outcome == 'success')
         run: |
           set -euo pipefail
           sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 update
@@ -176,6 +198,8 @@ jobs:
           chmod -R a+rX "$out"
           echo "WEAVE_SHARED_LINUX_PORTABLE $(cat "$out/archive.sha256") $(cat "$out/elf.sha256")"
       - name: Fedora 45 official runtime, same verified x64 bundle
+        id: native_fedora
+        if: (success() || failure()) && steps.product.outcome == 'success' && steps.preflight_fedora.outcome == 'success'
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/linux-distro-fixture"
@@ -183,7 +207,8 @@ jobs:
             --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=768m --mount "type=bind,source=$out,target=/fixture,readonly" \
             weave-fedora-r49-fixture bash /fixture/run-cross-distro.sh fedora | tee "$RUNNER_TEMP/weave-fedora-native.log"
       - name: Arch official weekly runtime, same verified x64 bundle
-        if: (success() || failure()) && steps.product.outcome == 'success'
+        id: native_arch
+        if: (success() || failure()) && steps.product.outcome == 'success' && steps.preflight_arch.outcome == 'success'
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/linux-distro-fixture"
@@ -192,6 +217,7 @@ jobs:
             --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=768m --mount "type=bind,source=$out,target=/fixture,readonly" \
             weave-arch-r49-fixture bash /fixture/run-cross-distro.sh arch | tee "$RUNNER_TEMP/weave-arch-native.log"
       - name: Exact cross-distro native closure
+        if: success() && steps.native_fedora.outcome == 'success' && steps.native_arch.outcome == 'success'
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/linux-distro-fixture"
