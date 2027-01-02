@@ -128,7 +128,17 @@ fn main() {
     );
     println!(
         "MATERIALIZED_PROFILE {} {} {} {} {} {} {} {} {} {} {} {}",
-        args[0], n, bytes, compile_ns, compile_ticks, before_rss, compile_rss, retained_rss,
-        lookup_ns, lookup_rss, QUERIES, matched
+        args[0],
+        n,
+        bytes,
+        compile_ns,
+        compile_ticks,
+        before_rss,
+        compile_rss,
+        retained_rss,
+        lookup_ns,
+        lookup_rss,
+        QUERIES,
+        matched
     );
 }

@@ -240,12 +240,8 @@ fn borrowed_materialized_preparation_preserves_validation_and_ownership() {
         entries: MaterializedEntries::Domain(&bad_domain),
     }];
     assert_eq!(
-        Policy::compile_materialized_with_classical(
-            "MATCH,REJECT",
-            &invalid_domains,
-            &unused,
-        )
-        .err(),
+        Policy::compile_materialized_with_classical("MATCH,REJECT", &invalid_domains, &unused,)
+            .err(),
         Some(MaterializedError::InvalidEntry { set: 1, entry: 2 })
     );
     let bad_name = [MaterializedClassicalRuleSet {
