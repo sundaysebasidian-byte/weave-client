@@ -26,6 +26,7 @@ def poll(check,deadline,detail):
         if result:
             return result
         time.sleep(.03)
+    dump_accessible()
     raise RuntimeError(detail)
 
 def window(pid):
@@ -54,16 +55,63 @@ def showing(node):
     s=node.getState()
     return s.contains(pyatspi.STATE_SHOWING) and s.contains(pyatspi.STATE_VISIBLE)
 
-def names():
-    # The only actual visible frame has already been matched to the owned PID.
+def root_window():
+    # Use the already native-validated GTK accessibility frame lookup.
+    # Top-level frame STATE_SHOWING is not a descendant visibility witness.
     for app in pyatspi.Registry.getDesktop(0):
         for node in walk(app):
             try:
-                if node.name=="Weave Linux" and node.getRole() in (pyatspi.ROLE_FRAME,pyatspi.ROLE_WINDOW) and showing(node):
-                    return {n.name for n in walk(node) if showing(n)}
+                if node.name=="Weave Linux" and node.getRole() in (pyatspi.ROLE_FRAME,pyatspi.ROLE_WINDOW):
+                    return node
             except Exception:
                 continue
-    return set()
+    return None
+
+def nodes():
+    root=root_window()
+    return list(walk(root)) if root is not None else []
+
+def match(name,role=None):
+    for node in nodes():
+        try:
+            if node.name==name and showing(node) and (role is None or node.getRole()==role):
+                return node
+        except Exception:
+            continue
+    return None
+
+def status_match():
+    for group in nodes():
+        try:
+            if group.getRole()!=pyatspi.ROLE_STATUS_BAR or not showing(group):
+                continue
+            for node in walk(group):
+                try:
+                    if node.getRole()==pyatspi.ROLE_LABEL and node.name=="未连接" and showing(node):
+                        return True
+                except Exception:
+                    continue
+        except Exception:
+            continue
+    return False
+
+def nav_current(name):
+    btn=match(name,pyatspi.ROLE_PUSH_BUTTON)
+    return btn is not None and btn.description=="当前页面"
+
+def home_visible():
+    return nav_current("连接") and status_match()
+
+def catalog_visible():
+    return nav_current("本地资料") and match("本地展示名称") is not None and match("资料001") is not None
+
+def dump_accessible():
+    for node in nodes():
+        try:
+            if showing(node):
+                print("WEAVE_LAZY_ATSPI",node.getRoleName(),repr(node.name),repr(node.description),flush=True)
+        except Exception:
+            continue
 
 def mem(pid):
     data=Path(f"/proc/{pid}/smaps_rollup").read_text()
@@ -117,19 +165,19 @@ def trial(label,binary,index):
             visible=(time.monotonic_ns()-start)/1e6
             # Wait until real accessibility exposes the initial connection page,
             # exactly the same readiness criterion for both binaries.
-            poll(lambda:"未连接" in names(),time.monotonic()+10,"normal Home not accessible")
+            poll(home_visible,time.monotonic()+10,"normal Home not accessible")
             time.sleep(.3)
             pss,rss,cpu=idle(process.pid)
             first=time.monotonic_ns()
             navigate(wid,"alt+4")
-            poll(lambda:{"本地展示名称","资料001"}<=names(),time.monotonic()+10,"first catalog widgets/seeded row not visible")
+            poll(catalog_visible,time.monotonic()+10,"first catalog widgets/seeded row not visible")
             first_ms=(time.monotonic_ns()-first)/1e6
             navigate(wid,"alt+1")
-            poll(lambda:"未连接" in names(),time.monotonic()+10,"Home not visible after catalog visit")
+            poll(home_visible,time.monotonic()+10,"Home not visible after catalog visit")
             time.sleep(.3)
             hidden_pss,hidden_rss,hidden_cpu=idle(process.pid)
             navigate(wid,"alt+4")
-            poll(lambda:{"本地展示名称","资料001"}<=names(),time.monotonic()+10,"retained catalog inaccessible after revisit")
+            poll(catalog_visible,time.monotonic()+10,"retained catalog inaccessible after revisit")
             navigate(wid,"ctrl+q")
             process.wait(timeout=8)
             if process.returncode!=0:raise RuntimeError(f"owned app close status {process.returncode}")
