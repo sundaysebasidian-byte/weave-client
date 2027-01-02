@@ -2,14 +2,14 @@
 mod batch;
 mod http;
 use super::packet::{self, Reply};
-use super::remaining;
 use super::stream::{self, invalid, read_frame, Pair};
+use super::{remaining, IDLE};
 use batch::Admission;
 use http::http_answer;
 use std::io::{self, BufRead, BufReader, Read};
 use std::net::SocketAddr;
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 /// Connect to the numeric endpoint, verify the chain and the supplied DNS name or IP,
 /// then write the request. The reader must enforce the same absolute deadline.
@@ -32,7 +32,6 @@ pub trait TlsStream: Read + Send {
 
 const MAX_ACTIVE: usize = 4;
 const MAX_IDLE: usize = MAX_ACTIVE;
-const IDLE: Duration = Duration::from_secs(15);
 struct Session {
     reader: BufReader<Box<dyn TlsStream>>,
     since: Instant,
@@ -130,17 +129,24 @@ impl Secure {
         stats.tls_waits += p.waits;
     }
 
-    fn take(&self) -> Option<Session> {
+    fn fresh(&self, now: Instant) -> Option<std::sync::MutexGuard<'_, Pool>> {
         loop {
-            let stale = {
-                let mut pool = self.pool.lock().unwrap();
-                if pool.idle.first()?.since.elapsed() < IDLE {
-                    return pool.idle.pop();
-                }
-                pool.idle.remove(0)
-            };
+            let mut pool = self.pool.lock().unwrap();
+            if pool.idle.first()?.since + IDLE > now {
+                return Some(pool);
+            }
+            let stale = pool.idle.remove(0);
+            drop(pool);
             drop(stale);
         }
+    }
+
+    pub fn expire(&self, now: Instant) -> Option<Instant> {
+        Some(self.fresh(now)?.idle[0].since + IDLE)
+    }
+
+    fn take(&self) -> Option<Session> {
+        self.fresh(Instant::now())?.idle.pop()
     }
 
     fn reuse(&self, request: &[u8], deadline: Instant) -> io::Result<Option<Session>> {

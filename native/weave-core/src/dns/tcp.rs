@@ -3,7 +3,7 @@ use super::{remaining, stream, Query, Reply};
 use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::TcpStream;
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 struct Connection {
     socket: TcpStream,
@@ -57,12 +57,24 @@ impl Idle {
         self.0.lock().unwrap().take();
     }
 
+    pub fn expire(&self, now: Instant) -> Option<Instant> {
+        let mut slot = self.0.lock().unwrap();
+        let next = slot.as_ref()?.0 + super::IDLE;
+        if next > now {
+            return Some(next);
+        }
+        let stale = slot.take();
+        drop(slot);
+        drop(stale);
+        None
+    }
+
     fn take(&self) -> Option<Reader> {
         self.0
             .lock()
             .unwrap()
             .take()
-            .filter(|(at, _)| at.elapsed() < Duration::from_secs(15))
+            .filter(|(at, _)| at.elapsed() < super::IDLE)
             .map(|(_, reader)| reader)
     }
 }

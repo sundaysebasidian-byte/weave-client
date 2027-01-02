@@ -9,9 +9,10 @@ use crate::{
     wire::{self, Target},
     Network, Policy, Shared,
 };
+use std::collections::VecDeque;
 use std::io::{self, ErrorKind};
 use std::net::{Ipv4Addr, TcpStream, UdpSocket};
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{mpsc, Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Instant;
 
@@ -35,32 +36,63 @@ pub(super) enum Connected {
     Datagram(udp::Path, Target, Vec<u8>),
 }
 
+#[derive(Default)]
+struct Queue {
+    jobs: VecDeque<Job>,
+    live: usize,
+    closed: bool,
+}
+
+#[derive(Default)]
 struct Requests {
-    rx: mpsc::Receiver<Job>,
-    deferred: Option<Job>,
+    queue: Mutex<Queue>,
+    ready: Condvar,
 }
 
 impl Requests {
-    fn next(&mut self) -> Option<(Job, Vec<Job>)> {
-        let first = self.deferred.take().or_else(|| self.rx.recv().ok())?;
-        let mut more = Vec::new();
-        if let Work::Resolve(q) = &first.work {
-            let resolver = first.policy.resolver().unwrap();
-            if let Some(group) = resolver.group(&q.name) {
-                while more.len() + 1 < group.1 {
-                    let Ok(job) = self.rx.try_recv() else { break };
-                    if Arc::ptr_eq(&first.policy, &job.policy)
-                        && resolver.group(job.name()) == Some(group)
-                    {
-                        more.push(job);
-                    } else {
-                        self.deferred = Some(job);
-                        break;
+    fn next(&self, shared: &Shared, check: &mut Option<Instant>) -> Option<(Job, Vec<Job>)> {
+        let retire = Instant::now() + crate::dns::IDLE;
+        let mut queue = self.queue.lock().unwrap();
+        while !queue.closed {
+            let now = Instant::now();
+            if check.is_some_and(|at| now >= at) {
+                // Closing a TLS stream can call back into the host.
+                drop(queue);
+                *check = shared.expire_dns(now);
+                queue = self.queue.lock().unwrap();
+                continue;
+            }
+            let jobs = &mut queue.jobs;
+            if let Some(first) = jobs.pop_front() {
+                let mut more = Vec::new();
+                if let Work::Resolve(q) = &first.work {
+                    let resolver = first.policy.resolver().unwrap();
+                    if let Some(group) = resolver.group(&q.name) {
+                        while more.len() + 1 < group.1
+                            && jobs.front().is_some_and(|job| {
+                                Arc::ptr_eq(&first.policy, &job.policy)
+                                    && resolver.group(job.name()) == Some(group)
+                            })
+                        {
+                            more.push(jobs.pop_front().unwrap());
+                        }
                     }
                 }
+                return Some((first, more));
             }
+            if now >= retire {
+                // Serialize retirement with enqueue so the final worker can
+                // never exit between checking the queue and publishing a job.
+                queue.live -= 1;
+                if queue.live == 0 {
+                    queue.jobs = VecDeque::new();
+                }
+                break;
+            }
+            let wake = check.map_or(retire, |at| at.min(retire));
+            queue = self.ready.wait_timeout(queue, wake - now).unwrap().0;
         }
-        Some((first, more))
+        None
     }
 }
 
@@ -200,19 +232,15 @@ pub(super) struct Completion {
 // Keep hostname lookups responsive even if every proxy handshake stalls.
 // A job counts toward its queue limit until the owner consumes its result.
 struct Workers {
-    submit: Option<mpsc::Sender<Job>>,
-    requests: Arc<Mutex<Requests>>,
+    requests: Arc<Requests>,
     threads: Vec<JoinHandle<()>>,
     in_flight: usize,
 }
 
 impl Workers {
     fn new() -> Self {
-        let (submit, rx) = mpsc::channel();
-        let requests = Requests { rx, deferred: None };
         Self {
-            submit: Some(submit),
-            requests: Arc::new(Mutex::new(requests)),
+            requests: Arc::default(),
             threads: Vec::new(),
             in_flight: 0,
         }
@@ -226,17 +254,29 @@ impl Workers {
         done: mpsc::Sender<Completion>,
     ) -> io::Result<()> {
         let requests = self.requests.clone();
+        while let Some(i) = self.threads.iter().position(JoinHandle::is_finished) {
+            self.threads.swap_remove(i).join().unwrap();
+        }
         self.threads.push(
             thread::Builder::new()
                 .name(name.into())
                 .stack_size(256 * 1024)
-                .spawn(move || loop {
-                    let next = requests.lock().unwrap().next();
-                    let Some((job, more)) = next else { break };
-                    if shared.state.lock().unwrap().stopping
-                        || !job.process(more, &shared, &done, &notify)
-                    {
-                        break;
+                .spawn(move || {
+                    let mut check = None;
+                    while let Some((job, more)) = requests.next(&shared, &mut check) {
+                        let streams = check.is_none()
+                            && job
+                                .policy
+                                .resolver()
+                                .is_some_and(crate::Resolver::has_streams);
+                        if shared.state.lock().unwrap().stopping
+                            || !job.process(more, &shared, &done, &notify)
+                        {
+                            break;
+                        }
+                        if streams {
+                            check = Some(Instant::now() + crate::dns::IDLE);
+                        }
                     }
                 })?,
         );
@@ -246,7 +286,8 @@ impl Workers {
 
 impl Drop for Workers {
     fn drop(&mut self) {
-        self.submit.take();
+        self.requests.queue.lock().unwrap().closed = true;
+        self.requests.ready.notify_all();
         for t in self.threads.drain(..) {
             t.join().unwrap();
         }
@@ -294,9 +335,10 @@ impl Dialers {
         if queue.in_flight == self.limit {
             return Err(job.work);
         }
-        if queue.threads.len() <= queue.in_flight
-            && queue.threads.len() < 4
-            && queue
+        let requests = queue.requests.clone();
+        let mut state = requests.queue.lock().unwrap();
+        if state.live <= queue.in_flight && state.live < 4 {
+            if queue
                 .grow(
                     name,
                     self.shared.clone(),
@@ -304,15 +346,14 @@ impl Dialers {
                     self.done.clone(),
                 )
                 .is_err()
-        {
-            return Err(job.work);
+            {
+                return Err(job.work);
+            }
+            state.live += 1;
         }
-        queue
-            .submit
-            .as_ref()
-            .unwrap()
-            .send(job)
-            .map_err(|e| e.0.work)?;
+        state.jobs.push_back(job);
+        drop(state);
+        requests.ready.notify_one();
         queue.in_flight += 1;
         Ok(())
     }
@@ -327,7 +368,10 @@ impl Dialers {
 
     #[cfg(test)]
     pub fn counts(&self) -> (usize, usize) {
-        (self.dial.threads.len(), self.dns.threads.len())
+        (
+            self.dial.requests.queue.lock().unwrap().live,
+            self.dns.requests.queue.lock().unwrap().live,
+        )
     }
 
     pub fn drain_signal(&self) -> io::Result<()> {

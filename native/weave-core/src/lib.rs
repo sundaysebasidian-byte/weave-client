@@ -28,7 +28,7 @@ use std::io::{self, ErrorKind, Write};
 use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const WINDOWS_POLL: Duration = Duration::from_secs(1);
 
@@ -66,6 +66,11 @@ impl Shared {
         if let Some(resolver) = current.resolver() {
             resolver.trim_memory();
         }
+    }
+
+    fn expire_dns(&self, now: Instant) -> Option<Instant> {
+        let current = self.policy.read().unwrap().clone();
+        current.resolver()?.expire_idle(now)
     }
 
     fn replace_policy(&self, mut policy: Policy) {

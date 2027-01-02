@@ -2,6 +2,7 @@ use super::{weave_lab_apply_tls_v2, weave_lab_stop, INSTANCE};
 use std::ffi::{c_char, c_void, CString};
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 use weave_core::{DnsTls, TlsStream};
 
@@ -635,6 +636,57 @@ fn pair_latency(tls: Callbacks, port: u16, proto: &str, path: &str) {
     assert_eq!(s.tls_reused + s.doh_pipelined + s.dot_pipelined, 131);
 }
 
+// Measure only the isolated TUN load, without logging any query or endpoint.
+#[derive(Default)]
+struct Timings {
+    connect: AtomicU64,
+    read: AtomicU64,
+    write: AtomicU64,
+    reads: AtomicU64,
+}
+
+struct Timed<T>(T, std::sync::Arc<Timings>);
+
+impl DnsTls for Timed<Callbacks> {
+    fn request(
+        &self,
+        server: SocketAddr,
+        name: &str,
+        data: &[u8],
+        deadline: Instant,
+    ) -> io::Result<Box<dyn TlsStream>> {
+        let start = Instant::now();
+        let stream = self.0.request(server, name, data, deadline)?;
+        self.1
+            .connect
+            .fetch_max(start.elapsed().as_micros() as u64, Relaxed);
+        Ok(Box::new(Timed(stream, self.1.clone())))
+    }
+}
+
+impl TlsStream for Timed<Box<dyn TlsStream>> {
+    fn send_next(&mut self, data: &[u8], deadline: Instant) -> io::Result<()> {
+        let start = Instant::now();
+        self.0.send_next(data, deadline)?;
+        self.1
+            .write
+            .fetch_max(start.elapsed().as_micros() as u64, Relaxed);
+        Ok(())
+    }
+}
+
+impl Read for Timed<Box<dyn TlsStream>> {
+    fn read(&mut self, data: &mut [u8]) -> io::Result<usize> {
+        let start = Instant::now();
+        let n = self.0.read(data)?;
+        self.1
+            .read
+            .fetch_max(start.elapsed().as_micros() as u64, Relaxed);
+        self.1.reads.fetch_add(1, Relaxed);
+        Ok(n)
+    }
+}
+
 // Unlike shared_query, every packet here requires its own cache miss.
 // Check question, address family and payload even if answers arrive out of order.
 fn tun_burst(tls: Callbacks, port: u16, proto: &str, path: &str) {
@@ -642,6 +694,8 @@ fn tun_burst(tls: Callbacks, port: u16, proto: &str, path: &str) {
         "DNS,{}:{port},DUAL,{proto},resolver.test{path}\nDNS-MODE,redir-host\nMATCH,REJECT",
         fixture_ip()
     );
+    let metrics = std::sync::Arc::new(Timings::default());
+    let tls = Timed(tls, metrics.clone());
     let policy =
         weave_core::Policy::compile_with_tls(&cfg, Some(std::sync::Arc::new(tls))).unwrap();
     let mut tun = weave_core::Tun::new(policy, 1500, 64).unwrap();
@@ -694,6 +748,7 @@ fn tun_burst(tls: Callbacks, port: u16, proto: &str, path: &str) {
         assert!(s.tls_opened <= 4 && s.tls_reconnected == 0 && s.tls_idle == s.tls_opened as usize);
         let mut times = times.map(Option::unwrap);
         times.sort_unstable();
+        println!("TLS_TUN_IO {proto} phase={phase} open_max_us={} write_max_us={} read_max_us={} reads={} first_us={}",metrics.connect.swap(0,Relaxed),metrics.write.swap(0,Relaxed),metrics.read.swap(0,Relaxed),metrics.reads.swap(0,Relaxed),times[0]);
         println!("TLS_TUN_BURST {proto} phase={phase} names=64 queries=128 opened={opened} reused={reused} pipelined={pipelined} idle={} p50_us={} p95_us={} max_us={}",s.tls_idle,times[31],times[60],times[63]);
     }
 }

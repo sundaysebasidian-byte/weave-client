@@ -238,7 +238,7 @@ pub fn run(
     #[cfg(feature = "device-test")]
     let (mut incoming, mut outgoing) = ([0; 2], [0; 2]);
     println!("DEVICE_READY");
-    while !stop.load(Ordering::Relaxed) {
+    while !stop.load(Ordering::Acquire) {
         input.receive(device, shallow)?;
         let mut result = Ok(());
         let mut send = |packet: &[u8]| {
@@ -257,7 +257,7 @@ pub fn run(
         }
         // Never hold a partial batch across a blocking poll.
         let wait = if input.used == 0 {
-            Duration::from_secs(1)
+            super::IDLE_WAIT
         } else {
             Duration::ZERO
         };

@@ -16,6 +16,7 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 const CAPACITY: usize = 512;
+pub(crate) const IDLE: Duration = Duration::from_secs(15);
 pub(crate) const TIMEOUT: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Copy, Default, Debug)]
@@ -172,6 +173,25 @@ impl Resolver {
                 }
             }
         }
+    }
+
+    pub(crate) fn has_streams(&self) -> bool {
+        self.upstreams
+            .iter()
+            .any(|u| !matches!(u.protocol, Protocol::Udp))
+    }
+
+    /// Only discard unused connections. A stream leased to a query is
+    /// outside these pools, even while its TLS handshake is in progress.
+    pub(crate) fn expire_idle(&self, now: Instant) -> Option<Instant> {
+        self.upstreams
+            .iter()
+            .filter_map(|endpoint| match &endpoint.protocol {
+                Protocol::Encrypted(secure) => secure.expire(now),
+                Protocol::Tcp(idle) => idle.expire(now),
+                Protocol::Udp => None,
+            })
+            .min()
     }
 
     /// Release cached answers and idle streams on a host memory warning.

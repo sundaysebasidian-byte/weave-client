@@ -218,7 +218,7 @@ fn drive(
     let mut other = std::collections::BTreeMap::new();
     println!("DEVICE_READY");
     let result = (|| -> io::Result<()> {
-        while !stop.load(Ordering::Relaxed) {
+        while !stop.load(Ordering::Acquire) {
             let mut drained = false;
             for _ in 0..128 {
                 let received = input.receive(|frame| {
@@ -253,7 +253,7 @@ fn drive(
             tun.poll_event(
                 event,
                 if drained {
-                    Duration::from_millis(250)
+                    super::IDLE_WAIT
                 } else {
                     Duration::ZERO
                 },

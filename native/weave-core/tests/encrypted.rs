@@ -975,6 +975,23 @@ fn queued_work_uses_dot_ids_or_ordered_doh_and_never_mixes_answers() {
     }
 }
 
+fn tun_question(id: u8) -> Vec<u8> {
+    let mut bytes = vec![
+        0x45, 0, 0, 52, 0, 0, 64, 0, 64, 17, 0, 0, 10, 0, 0, 1, 198, 18, 0, 2,
+    ];
+    let sum = bytes
+        .chunks_exact(2)
+        .map(|p| u32::from(u16::from_be_bytes([p[0], p[1]])))
+        .sum::<u32>();
+    bytes[10..12].copy_from_slice(&(!(((sum & 65535) + (sum >> 16)) as u16)).to_be_bytes());
+    bytes.extend([0x44, id, 0, 53, 0, 32, 0, 0]);
+    let kind = if id == b'y' { 28 } else { 1 };
+    bytes.extend([
+        0, id, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, id, 4, b't', b'e', b's', b't', 0, 0, kind, 0, 1,
+    ]);
+    bytes
+}
+
 #[test]
 fn tun_workers_pack_distinct_misses_without_crossing_a_split_route() {
     use std::sync::{mpsc, Condvar, Mutex};
@@ -1005,23 +1022,6 @@ fn tun_workers_pack_distinct_misses_without_crossing_a_split_route() {
         }
     }
 
-    fn packet(id: u8) -> Vec<u8> {
-        let mut bytes = vec![
-            0x45, 0, 0, 52, 0, 0, 64, 0, 64, 17, 0, 0, 10, 0, 0, 1, 198, 18, 0, 2,
-        ];
-        let sum = bytes
-            .chunks_exact(2)
-            .map(|p| u32::from(u16::from_be_bytes([p[0], p[1]])))
-            .sum::<u32>();
-        bytes[10..12].copy_from_slice(&(!(((sum & 65535) + (sum >> 16)) as u16)).to_be_bytes());
-        bytes.extend([0x44, id, 0, 53, 0, 32, 0, 0]);
-        let kind = if id == b'y' { 28 } else { 1 };
-        bytes.extend([
-            0, id, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, id, 4, b't', b'e', b's', b't', 0, 0, kind, 0, 1,
-        ]);
-        bytes
-    }
-
     for (protocol, other) in [(DOT, DOH), (DOH, DOT)] {
         for mode in ["combined", "combined-duplicate"] {
             let (opened, started) = mpsc::channel();
@@ -1035,11 +1035,11 @@ fn tun_workers_pack_distinct_misses_without_crossing_a_split_route() {
             let policy = Policy::compile_with_tls(&cfg, Some(provider.clone())).unwrap();
             let mut tun = weave_core::Tun::new(policy, 1500, 16).unwrap();
             for &id in b"abcd" {
-                tun.input(&packet(id), |_| panic!()).unwrap();
+                tun.input(&tun_question(id), |_| panic!()).unwrap();
                 started.recv_timeout(Duration::from_secs(1)).unwrap();
             }
             for &id in b"xyzw" {
-                tun.input(&packet(id), |_| panic!()).unwrap();
+                tun.input(&tun_question(id), |_| panic!()).unwrap();
             }
             *provider.released.lock().unwrap() = true;
             provider.ready.notify_all();
@@ -1082,4 +1082,37 @@ fn tun_workers_pack_distinct_misses_without_crossing_a_split_route() {
             }
         }
     }
+}
+
+#[test]
+fn silent_tun_releases_both_idle_tls_transports_without_flushing_answers() {
+    use std::time::Duration;
+    let cfg = format!("DNS,127.0.0.1:9443,A,{DOT}\nDNS-MODE,redir-host\nDNS-POLICY,b.test,127.0.0.1:9443,A,{DOH}\nMATCH,REJECT");
+    let p = Policy::compile_with_tls(&cfg, Some(Arc::new(Fixture("")))).unwrap();
+    let mut tun = weave_core::Tun::new(p, 1500, 4).unwrap();
+    let mut count = 0;
+    let mut ask = |tun: &mut weave_core::Tun, id| {
+        let mut answered = false;
+        tun.input(&tun_question(id), |_| panic!()).unwrap();
+        let end = Instant::now() + Duration::from_secs(2);
+        while !answered {
+            assert!(Instant::now() < end);
+            tun.poll(Duration::from_millis(20), |frame| {
+                assert_eq!((frame[29], frame[35]), (id, 1));
+                answered = true;
+                count += 1;
+            })
+            .unwrap();
+        }
+    };
+    ask(&mut tun, b'a');
+    ask(&mut tun, b'b');
+    let initial = tun.dns_stats().unwrap();
+    assert_eq!((initial.tls_idle, initial.entries), (2, 2));
+    std::thread::sleep(Duration::from_secs(16));
+    let after = tun.dns_stats().unwrap();
+    assert_eq!((after.tls_idle, after.entries), (0, 2));
+    ask(&mut tun, b'c');
+    assert_eq!(count, 3);
+    assert_eq!(tun.dns_stats().unwrap().tls_opened, 3);
 }

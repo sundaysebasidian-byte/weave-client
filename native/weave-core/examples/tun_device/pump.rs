@@ -6,6 +6,9 @@ use std::sync::{
 use std::time::Duration;
 use weave_core::Tun;
 
+// Input, worker completion, TCP timers and the control pipe all wake the owner.
+const IDLE_WAIT: Duration = Duration::from_secs(60);
+
 #[cfg(target_os = "macos")]
 #[path = "utun.rs"]
 mod utun;
@@ -66,7 +69,7 @@ fn run(
         assert_eq!(n, packet.len() + offset);
     };
     println!("DEVICE_READY");
-    while !stop.load(Ordering::Relaxed) {
+    while !stop.load(Ordering::Acquire) {
         let mut drained = false;
         for _ in 0..128 {
             match (&device).read(&mut buffer) {
@@ -79,11 +82,7 @@ fn run(
                 Err(e) => return Err(e),
             }
         }
-        let timeout = if drained {
-            Duration::from_secs(1)
-        } else {
-            Duration::ZERO
-        };
+        let timeout = if drained { IDLE_WAIT } else { Duration::ZERO };
         tun.poll_fd(device.as_fd(), timeout, &mut send)?;
     }
     Ok(())
@@ -96,7 +95,7 @@ pub fn drive(tun: &mut Tun, descriptor: &str, batch: Option<(usize, usize)>) -> 
     std::thread::spawn(move || {
         let mut line = String::new();
         io::stdin().read_line(&mut line).unwrap();
-        done.store(true, Ordering::Relaxed);
+        done.store(true, Ordering::Release);
         wake.wake().unwrap();
     });
     #[cfg(unix)]
