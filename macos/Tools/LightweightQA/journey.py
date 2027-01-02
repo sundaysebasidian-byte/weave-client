@@ -57,7 +57,9 @@ def privacy_preflight():
 
 
 def exists_process(name):
-    return command(["pgrep", "-x", name], allow_error=True).returncode == 0
+    exit_code = command(["pgrep", "-x", name], allow_error=True).returncode
+    check(exit_code in (0, 1), "process census unavailable")
+    return exit_code == 0
 
 
 def prefs():
@@ -76,6 +78,85 @@ def idle_product():
           "pre-existing Weave or service process")
 
 
+# Only newly observed, fixed categorical statuses and bounded booleans/integers
+# are emitted to ordinary job logs. Never replay an artifact, native stdout/stderr,
+# subprocess arguments, fixture paths, user preferences, or arbitrary exception text.
+SAFE_PHASES = frozenset(['actual-status-menu-mini', 'actual-status-menu-open', 'all-native-journeys', 'different-executable-first-ordinary', 'empty-vault-exit', 'empty-vault-ordinary-library-ready', 'empty-vault-seed', 'failure-retirement', 'initial', 'launch-services-reopen-main', 'locked-fixture-ordinary-window', 'locked-fixture-retirement', 'locked-keychain', 'malformed-override-exit', 'malformed-override-ordinary-fallback', 'malformed-override-ordinary-library-ready', 'malformed-override-remove', 'malformed-override-seed', 'ordinary-ui-opt-in', 'package-identity', 'preview-cold-before-any-menu', 'preview-cold-idle', 'preview-first-exit', 'preview-ordinary', 'preview-ordinary-idle', 'preview-ordinary-library-ready', 'preview-restored-main-mini-exit', 'real-preview-qualification', 'requalified-by-real-ordinary-launch', 'restored-main-same-pid', 'restored-mini-same-pid', 'restored-readable-fixture-cold', 'restored-readable-fixture-exit', 'restored-vault', 'retire-files', 'retire-keychain', 'retire-owned', 'retire-preferences', 'retire-proxy', 'settings-rail', 'setup-fresh-baseline', 'setup-keychain-create', 'setup-keychain-fixture', 'setup-observer-build', 'setup-observer-capability', 'setup-package-identity', 'setup-prefs', 'setup-seed', 'setup-support', 'synthetic-fixture', 'trial-cold-idle', 'trial-cold-with-prior-window-restoration', 'trial-first-exit', 'trial-ordinary-idle', 'trial-reopen-exit', 'trial-reopen-request', 'valid-empty-vault-ordinary-fallback', 'verify-vault'])
+SAFE_NATIVE_REASONS = frozenset(['AX or CG observation unavailable', 'CG census unavailable', 'cold app not found', 'force requires exact PID', 'lightweight setting not unique/visible', 'lost exact owned app or CG census', 'main readiness not observable', 'no status scope', 'no unique main window', 'not a fresh observable cold launch', 'preexisting open menu', 'settings rail not unique/visible', 'settings scroll not unique', 'settings scroll refused', 'status item not unique', 'status open refused', 'unique exact owned app missing', 'unknown action', 'unowned scroll', 'unowned status scope', 'visible exact menu action not unique', 'no native JSON', 'invalid native response'])
+SAFE_NATIVE_ACTIONS = frozenset(("capabilities", "pid", "state", "cg-state", "ready-main",
+                                 "settings", "enable", "menu-open-main", "menu-open-mini",
+                                 "watch-cold", "quit", "force-quit"))
+SAFE_NUMBERS = ("nativeExit", "axStatus", "visibleMain", "visibleMini", "readyMain",
+                "settingsRailMatches", "samples", "knownAX", "peakMain", "peakMini",
+                "peakAX", "finalAXStatus", "finalAXWindows", "axResult", "menuOpen",
+                "actionResult", "visibleMatches")
+SAFE_BOOLEANS = ("ok", "axTrusted", "cgAllowed", "axObserved", "singlePress")
+CLEANUP_FIELDS = ("ownedProcessRetired", "preferencesRestored", "keychainRestored",
+                  "fixtureFilesRetired", "proxyBaselineUnchanged")
+
+
+def native_pass(row):
+    return (isinstance(row, dict) and row.get("ok") is True and
+            type(row.get("nativeExit")) is int and row["nativeExit"] == 0)
+
+
+def safe_native(action, row):
+    result = {"action": action if action in SAFE_NATIVE_ACTIONS else "unknown"}
+    for k in SAFE_NUMBERS:
+        value = row.get(k)
+        if type(value) is int and -2**31 <= value < 2**31:
+            result[k] = value
+    for k in SAFE_BOOLEANS:
+        value = row.get(k)
+        if type(value) is bool:
+            result[k] = value
+    reason = row.get("reason")
+    if isinstance(reason, str):
+        result["reason"] = reason if reason in SAFE_NATIVE_REASONS else "unclassified native failure"
+    return result
+
+
+def safe_error_code(error):
+    if isinstance(error, subprocess.TimeoutExpired):
+        return "command-timeout"
+    if isinstance(error, RuntimeError):
+        value = str(error)
+        fixed = {
+            "native observer permissions unavailable": "observer-permission",
+            "invalid native observer capability result": "observer-result-invalid",
+            "process census unavailable": "process-census",
+            "owned launch retirement cannot establish PID": "retirement-pid-unresolved",
+            "owned process retirement observation invalid": "retirement-observation-invalid",
+            "fixture baseline not observed": "baseline-unobserved",
+            "keychain baseline not restored": "keychain-restore",
+            "keychain configuration changed independently": "keychain-baseline-drift",
+            "preference baseline not restored": "preferences-restore",
+            "fixture state not retired": "fixture-files-restore",
+            "unknown keychain configuration": "keychain-config-unknown",
+            "cleanup not established": "cleanup-not-established",
+            "cold native window census failed": "cold-census",
+            "cold observer was not armed": "cold-observer-not-armed",
+            "cold observer rejected preflight": "cold-observer-refused",
+            "owned process never appeared": "owned-process-missing",
+            "ordinary exit did not retire normally": "normal-quit-failed",
+            "real ordinary UI did not produce exact executable qualification": "qualification-missing",
+            "fixture vault changed unexpectedly": "fixture-vault-drift",
+            "settings interaction rejected": "settings-interaction",
+            "lightweight opt-in interaction rejected": "opt-in-interaction",
+            "main menu interaction rejected": "main-menu-interaction",
+            "mini menu interaction rejected": "mini-menu-interaction",
+        }
+        if value in fixed:
+            return fixed[value]
+        if value.startswith("native observation not reached: "):
+            return "native-observation-timeout"
+        m = re.fullmatch(r"(defaults|security|scutil|swiftc|codesign|git|open|probe|ps|pgrep|sw_vers): exit (-?[0-9]{1,4})", value)
+        if m:
+            return "command-" + m.group(1) + "-exit-" + m.group(2)
+        return "unclassified-runtime-error"
+    return "invalid-result" if isinstance(error, (ValueError, TypeError, KeyError)) else "unclassified-error"
+
+
 class Journey:
     def __init__(self, preview, trial, out, work):
         self.preview, self.trial, self.out, self.work = preview, trial, out, work
@@ -90,9 +171,23 @@ class Journey:
         self.pid = None
         self.rows = []
         self.memory = []
+        self.phase, self.last_native = "initial", None
         self.cleanup = {"ownedProcessRetired": False, "preferencesRestored": False,
                         "keychainRestored": False, "fixtureFilesRetired": False,
                         "proxyBaselineUnchanged": False}
+
+    def begin(self, stage):
+        self.phase = stage
+        self.last_native = None
+
+    def report_failure(self, kind, error):
+        # kind/phase and native fields come from the fixed allowlist above.
+        record = {"event": kind if kind in ("journey-hold", "cleanup-hold") else "hold",
+                  "phase": self.phase if self.phase in SAFE_PHASES else "unknown",
+                  "errorCode": safe_error_code(error),
+                  "native": self.last_native,
+                  "cleanup": {name: self.cleanup.get(name) is True for name in CLEANUP_FIELDS}}
+        print("WeaveLightweightQA " + json.dumps(record, sort_keys=True), file=sys.stderr, flush=True)
 
     def save(self):
         (self.out / "journey.json").write_text(json.dumps({
@@ -113,19 +208,25 @@ class Journey:
         r = command([self.probe, action, app, str(pid)], timeout=timeout, allow_error=True)
         try:
             row = json.loads(r.stdout.decode())
-        except Exception:
+        except (ValueError, UnicodeError):
             row = {"ok": False, "reason": "no native JSON"}
-        check(isinstance(row, dict), "invalid native response")
+        if not isinstance(row, dict):
+            row = {"ok": False, "reason": "invalid native response"}
         row["nativeExit"] = r.returncode
+        self.last_native = safe_native(action, row)
         if not allowed_failure:
-            check(r.returncode == 0 and row.get("ok") is True, f"{action}: native gate failed ({r.returncode})")
+            check(native_pass(row), f"{action}: native gate failed ({r.returncode})")
         return row
 
     def observe(self, stage, action="state", target="visibleMain", *, wait=18):
+        self.begin(stage)
         deadline = time.monotonic() + wait
+        row = {"ok": False, "nativeExit": 124}
         while time.monotonic() < deadline:
             row = self.native(action, self.current, self.pid, allowed_failure=True, timeout=6)
-            if row.get("ok") and row.get(target, 0) >= 1:
+            value = row.get(target)
+            if (native_pass(row) and row.get("pid") == self.pid and
+                    type(value) is int and value >= 1):
                 self.event(stage, **row)
                 return row
             time.sleep(.25)
@@ -133,6 +234,7 @@ class Journey:
         raise RuntimeError("native observation not reached: " + stage)
 
     def launch(self, app, stage, *, cold=False, cg_only=False):
+        self.begin(stage)
         idle_product()
         self.current, self.pid = app, None
         if cold:
@@ -147,9 +249,12 @@ class Journey:
                     command(["open", "-n", app])
                     raw, _ = watch.communicate(timeout=38)
                     row = json.loads(raw)
+                    check(isinstance(row, dict), "invalid native response")
+                    row["nativeExit"] = watch.returncode
+                    self.last_native = safe_native("watch-cold", row)
                     self.pid = row.get("pid")
-                    self.event(stage, **row, nativeExit=watch.returncode)
-                    check(watch.returncode == 0 and row.get("ok") is True, "cold native window census failed")
+                    self.event(stage, **row)
+                    check(native_pass(row), "cold native window census failed")
                 finally:
                     if watch.poll() is None:
                         watch.terminate()
@@ -159,30 +264,40 @@ class Journey:
             limit = time.monotonic() + 12
             while time.monotonic() < limit:
                 row = self.native("pid", app, allowed_failure=True, timeout=4)
-                if row.get("ok"):
+                if native_pass(row) and type(row.get("pid")) is int and row["pid"] > 1:
                     self.pid = row["pid"]
                     break
                 time.sleep(.15)
             check(self.pid is not None, "owned process never appeared")
             self.observe(stage, "cg-state" if cg_only else "state")
-        check(isinstance(self.pid, int) and self.pid > 1, "invalid owned pid")
+        check(type(self.pid) is int and self.pid > 1, "invalid owned pid")
 
     def quit(self, stage, *, cleanup=False):
+        self.begin(stage)
         if self.current is None:
             return
         app = self.current
         if self.pid is None:
             row = self.native("pid", app, allowed_failure=True)
-            self.pid = row.get("pid")
+            self.pid = row.get("pid") if native_pass(row) else None
         pid = self.pid
-        if pid is None:
+        if type(pid) is not int or pid <= 1:
             # An open request may have reached LaunchServices before our first
             # observer failed. Do not remove its fixture while launch ownership
             # could be unresolved. Wait for the actual owned native process, else
             # fail closed and preserve the fixture for disposable host retirement.
             raise RuntimeError("owned launch retirement cannot establish PID")
         def gone():
-            return not self.native("pid", app, pid, allowed_failure=True, timeout=4).get("ok", False)
+            row = self.native("pid", app, pid, allowed_failure=True, timeout=4)
+            if native_pass(row) and row.get("pid") == pid:
+                return False
+            # A failed/invalid probe is not proof of retirement. Only the
+            # native exact-ownership absence result followed by idle_product()
+            # can admit cleanup. All other observations fail closed.
+            check(row.get("ok") is False and row.get("nativeExit") == 1 and
+                  row.get("reason") == "unique exact owned app missing",
+                  "owned process retirement observation invalid")
+            return True
         if gone():
             idle_product()
             self.current, self.pid = None, None
@@ -202,13 +317,14 @@ class Journey:
             while not gone() and time.monotonic() < until:
                 time.sleep(.25)
         idle_product()
-        self.event(stage, pid=pid, normalRequested=normal.get("ok") is True,
-                   forced=forced, retired=True)
+        normal_ok = native_pass(normal) and normal.get("pid") == pid
+        self.event(stage, pid=pid, normalRequested=normal_ok, forced=forced, retired=True)
         self.current, self.pid = None, None
         if not cleanup:
-            check(normal.get("ok") is True and not forced, "ordinary exit did not retire normally")
+            check(normal_ok and not forced, "ordinary exit did not retire normally")
 
     def qualify(self, identity, stage):
+        self.begin(stage)
         deadline = time.monotonic() + 12
         actual = None
         while time.monotonic() < deadline:
@@ -222,6 +338,7 @@ class Journey:
         raise RuntimeError("real ordinary UI did not produce exact executable qualification")
 
     def sample(self, stage):
+        self.begin(stage)
         # Same physical fixture, idle only. Never attribute unrelated helpers.
         for i in range(4):
             idle = not any(exists_process(n) for n in ("mihomo", "WeaveCoreServiceHost"))
@@ -249,6 +366,7 @@ class Journey:
         command([self.probe, "seed", self.work / "fixture.key", self.vault, mode])
 
     def setup(self):
+        self.begin("setup-fresh-baseline")
         idle_product()
         check(not self.saved_state.exists() and not self.saved_state.is_symlink(), "non-fresh saved state; refuse fixture")
         if self.support.exists():
@@ -261,6 +379,7 @@ class Journey:
               "preexisting lightweight preference; refuse fixture")
         self.prior_default, self.prior_search = self.key_state()
         self.proxy = hashlib.sha256(command(["scutil", "--proxy"]).stdout).hexdigest()
+        self.begin("setup-package-identity")
         self.preview_sha = sha(self.preview / "Contents/MacOS/WeaveMac")
         self.trial_sha = sha(self.trial / "Contents/MacOS/WeaveMac")
         check(self.preview_sha != self.trial_sha, "actual separately packaged executables are identical")
@@ -279,10 +398,23 @@ class Journey:
             command(["codesign", "--verify", "--deep", "--strict", app])
         self.event("package-identity", sourceCommit=source_sha, previewExecutableSHA256=self.preview_sha,
                    trialExecutableSHA256=self.trial_sha, differentExecutable=True)
+        self.begin("setup-observer-build")
         command(["swiftc", Path(__file__).with_name("probe.swift"), "-o", self.probe], timeout=60)
+        # The very same compiled native observer must already have both
+        # permissions. Query only, before synthetic state or keychain mutation.
+        self.begin("setup-observer-capability")
+        capability = self.native("capabilities", self.preview, allowed_failure=True)
+        check(type(capability.get("axTrusted")) is bool and type(capability.get("cgAllowed")) is bool,
+              "invalid native observer capability result")
+        self.event("native-observer-capability", axTrusted=capability["axTrusted"],
+                   cgAllowed=capability["cgAllowed"], nativeExit=capability["nativeExit"])
+        check(native_pass(capability) and capability["axTrusted"] and capability["cgAllowed"],
+              "native observer permissions unavailable")
+        self.begin("setup-support")
         if not self.preexisting_empty_support:
             self.support.mkdir(mode=0o700, parents=True)
         self.created_support = True
+        self.begin("setup-seed")
         key = secrets.token_bytes(32)
         key_file = self.work / "fixture.key"
         key_file.write_bytes(key); key_file.chmod(0o600)
@@ -290,8 +422,10 @@ class Journey:
         self.good_vault = self.vault.read_bytes()
         self.good_sha = sha(self.vault)
         self.password = secrets.token_hex(16)
+        self.begin("setup-keychain-create")
         command(["security", "create-keychain", "-p", self.password, self.keychain])
         self.created_keychain = True
+        self.begin("setup-keychain-fixture")
         command(["security", "unlock-keychain", "-p", self.password, self.keychain])
         # Create only the synthetic item, with the two actual test executables
         # as trusted applications. No changes to an existing item, production
@@ -302,6 +436,7 @@ class Journey:
         command(["security", "default-keychain", "-d", "user", "-s", self.keychain])
         command(["security", "list-keychains", "-d", "user", "-s", self.keychain])
         self.fixture_key_state = self.key_state()
+        self.begin("setup-prefs")
         self.fixture_prefs = True
         for name, kind, value in [
             ("permission-guide", "-bool", "true"), ("menu-bar", "-bool", "true"),
@@ -316,30 +451,35 @@ class Journey:
         self.event("synthetic-fixture", originalNoQualification=True, syntheticVaultSHA256=self.good_sha)
 
     def verify_vault(self, expected):
+        self.begin("verify-vault")
         check(sha(self.vault) == expected, "fixture vault changed unexpectedly")
 
     def run(self):
         self.launch(self.preview, "preview-ordinary")
         self.observe("preview-ordinary-library-ready", "ready-main", "readyMain")
         self.sample("preview-ordinary-idle")
+        self.begin("settings-rail")
         row = self.native("settings", self.current, self.pid, allowed_failure=True)
         self.event("settings-rail", **row)
-        check(row.get("ok") and row["nativeExit"] == 0, "settings interaction rejected")
+        check(native_pass(row), "settings interaction rejected")
+        self.begin("ordinary-ui-opt-in")
         row = self.native("enable", self.current, self.pid, allowed_failure=True)
         self.event("ordinary-ui-opt-in", **row)
-        check(row.get("ok") and row["nativeExit"] == 0, "lightweight opt-in interaction rejected")
+        check(native_pass(row), "lightweight opt-in interaction rejected")
         self.qualify(self.preview_sha, "real-preview-qualification")
         self.quit("preview-first-exit")
         self.verify_vault(self.good_sha)
         self.launch(self.preview, "preview-cold-before-any-menu", cold=True)
         self.sample("preview-cold-idle")
+        self.begin("actual-status-menu-open")
         row = self.native("menu-open-main", self.current, self.pid, allowed_failure=True)
         self.event("actual-status-menu-open", **row)
-        check(row.get("ok") and row["nativeExit"] == 0, "main menu interaction rejected")
+        check(native_pass(row), "main menu interaction rejected")
         self.observe("restored-main-same-pid")
+        self.begin("actual-status-menu-mini")
         row = self.native("menu-open-mini", self.current, self.pid, allowed_failure=True)
         self.event("actual-status-menu-mini", **row)
-        check(row.get("ok") and row["nativeExit"] == 0, "mini menu interaction rejected")
+        check(native_pass(row), "mini menu interaction rejected")
         self.observe("restored-mini-same-pid", target="visibleMini")
         self.quit("preview-restored-main-mini-exit")
         self.verify_vault(self.good_sha)
@@ -352,6 +492,7 @@ class Journey:
         self.launch(self.trial, "trial-cold-with-prior-window-restoration", cold=True)
         self.sample("trial-cold-idle")
         old_pid = self.pid
+        self.begin("trial-reopen-request")
         command(["open", self.trial])  # real LaunchServices reopen, not a new process
         self.observe("launch-services-reopen-main")
         check(self.pid == old_pid, "reopen replaced process")
@@ -360,19 +501,23 @@ class Journey:
         check((prefs() or {}).get(QUAL) == self.trial_sha, "actual qualification drifted")
 
         # Real malformed UTF-8 item, in this new throwaway keychain only.
+        self.begin("malformed-override-seed")
         command(["security", "add-generic-password", "-s", DOMAIN + ".override", "-a", "config",
                  "-X", "fffe", "-T", self.trial / "Contents/MacOS/WeaveMac", self.keychain])
         self.launch(self.trial, "malformed-override-ordinary-fallback")
         self.observe("malformed-override-ordinary-library-ready", "ready-main", "readyMain")
         self.verify_vault(self.good_sha)
         self.quit("malformed-override-exit")
+        self.begin("malformed-override-remove")
         command(["security", "delete-generic-password", "-s", DOMAIN + ".override", "-a", "config", self.keychain])
 
+        self.begin("empty-vault-seed")
         self.seed("empty"); empty_sha = sha(self.vault)
         self.launch(self.trial, "valid-empty-vault-ordinary-fallback")
         self.observe("empty-vault-ordinary-library-ready", "ready-main", "readyMain")
         self.verify_vault(empty_sha)
         self.quit("empty-vault-exit")
+        self.begin("restored-vault")
         self.vault.write_bytes(self.good_vault)
         self.verify_vault(self.good_sha)
 
@@ -384,6 +529,7 @@ class Journey:
         # route. Observe the actual ordinary window without interacting with
         # SecurityAgent, then retire our own fixture (forced cleanup is distinct).
         check((prefs() or {}).get(QUAL) == self.trial_sha, "protected fixture not qualified")
+        self.begin("locked-keychain")
         command(["security", "lock-keychain", self.keychain])
         self.launch(self.trial, "locked-fixture-ordinary-window", cg_only=True)
         self.verify_vault(self.good_sha)
@@ -394,10 +540,14 @@ class Journey:
     def retire(self):
         # Restore only after all exact owned native processes are retired. Do
         # not delete a keychain or state while a protected prompt may be live.
+        self.begin("retire-owned")
         if self.current is not None:
             self.quit("failure-retirement", cleanup=True)
         idle_product()
         self.cleanup["ownedProcessRetired"] = True
+        self.begin("retire-keychain")
+        check(hasattr(self, "prior_default") and hasattr(self, "prior_search"),
+              "fixture baseline not observed")
         if self.created_keychain:
             current = self.key_state()
             # Known partially initialized setup configurations only.
@@ -417,7 +567,17 @@ class Journey:
             check(self.key_state() == original, "keychain baseline not restored")
             command(["security", "delete-keychain", self.keychain])
             check(self.key_state() == original, "keychain baseline drift after retirement")
+        else:
+            # Even a capability/refusal with no fixture creation must verify
+            # the actually read baseline, not assert cleanup from flags alone.
+            check(self.key_state() == (self.prior_default, self.prior_search),
+                  "keychain baseline not restored")
+            check(not self.keychain.exists() and not self.keychain.is_symlink() and
+                  not Path(str(self.keychain) + "-db").exists() and
+                  not Path(str(self.keychain) + "-db").is_symlink(), "unknown keychain configuration")
         self.cleanup["keychainRestored"] = True
+        self.begin("retire-preferences")
+        check(hasattr(self, "prior_prefs"), "fixture baseline not observed")
         if self.fixture_prefs:
             if self.prior_prefs is None:
                 command(["defaults", "delete", DOMAIN])
@@ -425,8 +585,9 @@ class Journey:
                 prior_file = self.work / "prior.plist"
                 prior_file.write_bytes(plistlib.dumps(self.prior_prefs))
                 command(["defaults", "import", DOMAIN, prior_file])
-            check(prefs() == self.prior_prefs, "preference baseline not restored")
+        check(prefs() == self.prior_prefs, "preference baseline not restored")
         self.cleanup["preferencesRestored"] = True
+        self.begin("retire-files")
         if self.created_support:
             check(self.support.is_dir() and not self.support.is_symlink(), "fixture support changed unexpectedly")
             if self.preexisting_empty_support:
@@ -438,9 +599,11 @@ class Journey:
             if self.saved_state.exists():
                 check(self.saved_state.is_dir() and not self.saved_state.is_symlink(), "unexpected saved-state path")
                 shutil.rmtree(self.saved_state)
-            support_restored = (self.support.is_dir() and not any(self.support.iterdir())) if self.preexisting_empty_support else not self.support.exists()
-            check(support_restored and not self.saved_state.exists(), "fixture state not retired")
+        support_restored = (self.support.is_dir() and not any(self.support.iterdir())) if self.preexisting_empty_support else not self.support.exists()
+        check(support_restored and not self.support.is_symlink() and
+              not self.saved_state.exists() and not self.saved_state.is_symlink(), "fixture state not retired")
         self.cleanup["fixtureFilesRetired"] = True
+        self.begin("retire-proxy")
         if hasattr(self, "proxy"):
             self.cleanup["proxyBaselineUnchanged"] = hashlib.sha256(command(["scutil", "--proxy"]).stdout).hexdigest() == self.proxy
         check(all(self.cleanup.values()), "cleanup not established")
@@ -471,11 +634,13 @@ def main():
         if not isinstance(e, RuntimeError):
             error = type(e).__name__
         j.event("native-hold", reason=error)
+        j.report_failure("journey-hold", e)
     finally:
         try:
             j.retire()
         except Exception as e:
             j.event("cleanup-hold", reason=str(e) if isinstance(e, RuntimeError) else type(e).__name__)
+            j.report_failure("cleanup-hold", e)
             error = error or "fixture cleanup not established"
         j.save()
         if all(j.cleanup.values()):

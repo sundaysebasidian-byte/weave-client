@@ -15,6 +15,8 @@ if [[ "${GITHUB_WORKFLOW:-}" == "macOS integrity" ]]; then
   macos_root="$(cd "$(dirname "$0")" && pwd)"
   previews=("$macos_root"/build/package.*/Weave.app)
   [[ "${#previews[@]}" == 1 && -d "${previews[0]}" ]] || { echo 'Expected one prior preview'; exit 1; }
+  # Deterministic harness regressions run without any native interactions.
+  python3 -B "$macos_root/Tools/LightweightQA/test_journey_diagnostics.py"
   python3 "$macos_root/Tools/LightweightQA/journey.py" "${previews[0]}" "$app" "$evidence/lightweight" || lightweight_status=$?
   if [[ "$lightweight_status" != 0 ]]; then
     # Preserve the two original smoke rounds only if the real isolated

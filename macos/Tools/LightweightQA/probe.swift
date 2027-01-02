@@ -64,6 +64,14 @@ func axWindows(_ root: AXUIElement) -> (AXError, [AXUIElement]) {
     let status = AXUIElementCopyAttributeValue(root, kAXWindowsAttribute as CFString, &raw)
     return (status, raw as? [AXUIElement] ?? [])
 }
+if action == "capabilities" {
+    guard wanted == 0 else { fail("invalid capability scope") }
+    // Query existing permission only. Never request TCC authorization,
+    // change settings, access screen pixels or interact with another process.
+    let ax = AXIsProcessTrusted(), cg = CGPreflightScreenCaptureAccess()
+    emit(["ok": ax && cg, "axTrusted": ax, "cgAllowed": cg])
+    exit(ax && cg ? 0 : 1)
+}
 if action == "watch-cold" {
     guard wanted == 0, AXIsProcessTrusted(), CGPreflightScreenCaptureAccess(),
           NSRunningApplication.runningApplications(withBundleIdentifier: "io.weave.client.macos").isEmpty
