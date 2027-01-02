@@ -7,6 +7,7 @@ mod catalog_ui;
 mod diagnostics_ui;
 mod core_custody;
 mod config_preview_file;
+mod template_ui;
 mod tray_ui;
 mod motion_ui;
 use weave_linux_foundation::diagnostics::{DiagnosticEvent, DisplayKind, PreferenceHealth};
@@ -477,7 +478,8 @@ fn build(app: &gtk::Application) {
         Some(Ok(None)) => (Preferences::default(), PreferenceHealth::Unconfigured),
         _ => (Preferences::default(), PreferenceHealth::Invalid),
     };
-    let (diagnostic_page, diagnostics) = diagnostics_ui::Diagnostics::build(pref_health);
+    let template_directory=preferences_path().and_then(|p|p.parent().map(|p|p.join("template-data")));
+    let (diagnostic_page, diagnostics) = diagnostics_ui::Diagnostics::build(pref_health,template_directory);
     let state = Rc::new(RefCell::new(AppState { desktop: DesktopState::new(), preferences: prefs }));
     let root = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     root.add_css_class("weave");
@@ -557,6 +559,16 @@ fn build(app: &gtk::Application) {
     }
     app.add_action(&action);
     app.set_accels_for_action("app.local-config-preview", &["<Alt>o"]);
+    for (name,shortcut,action) in [("template-save","<Alt>s",0),("template-list","<Alt>m",1),("template-delete","<Alt>d",2)] {
+        let command=gio::SimpleAction::new(name,None);
+        let stack=stack.clone();let diagnostics=diagnostics.clone();
+        command.connect_activate(move |_,_| {
+            if stack.visible_child_name().as_deref()==Some("diagnostics") {
+                match action {0=>diagnostics.activate_template_save(),1=>diagnostics.activate_template_list(),_=>diagnostics.activate_template_delete()}
+            }
+        });
+        app.add_action(&command);app.set_accels_for_action(&format!("app.{name}"),&[shortcut]);
+    }
     let spacer = gtk::Box::new(gtk::Orientation::Vertical, 0);
     spacer.set_vexpand(true);
     sidebar.append(&spacer);
@@ -848,6 +860,12 @@ fn build(app: &gtk::Application) {
     }
 
     catalog_harness.attach_close_guard(&window);
+    diagnostics.attach_template_close_guard(&window);
+    let close=gio::SimpleAction::new("close-window",None);
+    let weak=window.downgrade();
+    close.connect_activate(move |_,_|{if let Some(window)=weak.upgrade(){window.close();}});
+    app.add_action(&close);
+    app.set_accels_for_action("app.close-window", &["<Primary>q"]);
     tray.attach(&window,app);
     if matches!(smoke.as_deref(),Some("tray-host"|"tray-no-host")) {
         nav_settings.emit_clicked();

@@ -1,0 +1,205 @@
+//! Explicit non-secret template save/list/delete. The separate typed store
+//! never stores imported file paths, original bytes, endpoints or credentials.
+use gtk::{gio,glib,prelude::*};
+use std::{cell::{Cell,RefCell},path::PathBuf,rc::Rc};
+use weave_linux_foundation::{fixture_config::FixtureConfig,
+    local_workspace::{LocalError,TemplateMutation,TemplateSnapshot,TemplateStore}};
+
+#[derive(Clone)]
+pub struct Templates {
+    store:Option<TemplateStore>,
+    preview:Rc<Cell<Option<FixtureConfig>>>,
+    busy:Rc<Cell<bool>>,
+    writing:Rc<Cell<bool>>,
+    close_after:Rc<Cell<bool>>,
+    window:Rc<glib::WeakRef<gtk::ApplicationWindow>>,
+    snapshot:Rc<RefCell<Option<TemplateSnapshot>>>,
+    delete_review:Rc<Cell<Option<u16>>>,
+    save:gtk::Button,
+    manage:gtk::Button,
+    panel:gtk::Box,
+    list:gtk::ComboBoxText,
+    delete:gtk::Button,
+    status:gtk::Label,
+}
+impl Templates {
+    pub fn build(directory:Option<PathBuf>)->(gtk::Box,Self) {
+        let store=directory.and_then(|p|TemplateStore::new(p).ok());
+        let body=gtk::Box::new(gtk::Orientation::Vertical,8);
+        body.append(&super::label("仅可明确保存已核验的本地直连模板端口。不会保存源文件、路径或启用连接。","muted"));
+        let row=gtk::Box::new(gtk::Orientation::Horizontal,8);
+        row.set_homogeneous(true);
+        let save=gtk::Button::with_label("保存已核验模板 (Alt+S)");
+        let manage=gtk::Button::with_label("查看已保存模板 (Alt+M)");
+        row.append(&save);row.append(&manage);body.append(&row);
+        let panel=gtk::Box::new(gtk::Orientation::Vertical,8);
+        let list=gtk::ComboBoxText::new();
+        list.update_property(&[gtk::accessible::Property::Label("已保存的直连端口模板")]);
+        let delete=gtk::Button::with_label("删除选中模板 (Alt+D)");
+        panel.append(&list);panel.append(&delete);
+        panel.set_visible(false);body.append(&panel);
+        let status=super::label("尚未保存；查看列表不会创建资料。","muted");
+        body.append(&status);
+        let h=Self{store,preview:Rc::new(Cell::new(None)),busy:Rc::new(Cell::new(false)),
+            writing:Rc::new(Cell::new(false)),close_after:Rc::new(Cell::new(false)),window:Rc::new(glib::WeakRef::new()),
+            snapshot:Rc::new(RefCell::new(None)),delete_review:Rc::new(Cell::new(None)),save,manage,panel,list,delete,status};
+        {
+            let this=h.clone();h.save.connect_clicked(move |_|this.save());
+        }
+        {
+            let this=h.clone();h.manage.connect_clicked(move |_|this.list());
+        }
+        {
+            let this=h.clone();h.delete.connect_clicked(move |_|this.delete());
+        }
+        {
+            let this=h.clone();h.list.connect_changed(move |_|{
+                this.delete_review.set(None);
+                this.delete.set_label("删除选中模板 (Alt+D)");
+                this.controls();
+            });
+        }
+        h.controls();
+        (body,h)
+    }
+    fn smoke()->bool { std::env::var("WEAVE_UI_SMOKE").ok().as_deref()==Some("config-preview") }
+    fn selected(&self)->Option<u16> {
+        let port=self.list.active_id()?.parse::<u16>().ok()?;
+        self.snapshot.borrow().as_ref()?.ports().contains(&port).then_some(port)
+    }
+    fn controls(&self) {
+        let ready=!self.busy.get() && self.store.is_some();
+        self.save.set_sensitive(ready&&self.preview.get().is_some());
+        self.manage.set_sensitive(ready);
+        self.delete.set_sensitive(ready&&self.panel.is_visible()&&self.selected().is_some());
+        self.list.set_sensitive(ready);
+    }
+    pub fn set_preview(&self,value:Option<FixtureConfig>) {
+        self.preview.set(value);
+        self.controls();
+    }
+    pub fn activate_save(&self){ self.save.emit_clicked(); }
+    pub fn activate_list(&self){ self.manage.emit_clicked(); }
+    pub fn activate_delete(&self){ self.delete.emit_clicked(); }
+    fn update_list(&self,snapshot:TemplateSnapshot) {
+        let ports=snapshot.ports().to_vec();
+        *self.snapshot.borrow_mut()=Some(snapshot);
+        self.list.remove_all();
+        for port in &ports {
+            self.list.append(Some(&port.to_string()),&format!("直连模板，端口 {port}"));
+        }
+        self.delete_review.set(None);
+        self.delete.set_label("删除选中模板 (Alt+D)");
+        if !ports.is_empty() {self.list.set_active(Some(0));}
+        self.controls();
+        if Self::smoke() {
+            assert_eq!(self.list.active_id().as_deref().and_then(|id|id.parse::<u16>().ok()),ports.first().copied());
+            eprintln!("WEAVE_TEMPLATE_LIST_READY count={}",ports.len());
+        }
+    }
+    fn invalidate_list(&self){
+        self.snapshot.borrow_mut().take();
+        self.list.remove_all();
+        self.delete_review.set(None);
+        self.delete.set_label("删除选中模板 (Alt+D)");
+        self.controls();
+    }
+    fn list(&self) {
+        if self.busy.get() {return;}
+        let Some(store)=self.store.clone() else {return;};
+        self.panel.set_visible(true);
+        self.manage.set_label("刷新已保存模板 (Alt+M)");
+        self.busy.set(true);
+        self.invalidate_list();
+        self.status.set_text("正在读取已保存模板…");
+        let h=self.clone();
+        glib::MainContext::default().spawn_local(async move {
+            let result=gio::spawn_blocking(move ||store.load()).await.unwrap_or(Err(LocalError::Io));
+            h.busy.set(false);
+            match result {
+                Ok(snapshot)=>{
+                    let count=snapshot.ports().len();
+                    h.update_list(snapshot);
+                    h.status.set_text(&format!("已保存 {count} 项直连端口模板。未启用连接。"));
+                    if count!=0 {h.list.grab_focus();}
+                }
+                Err(error)=>{
+                    h.invalidate_list();
+                    h.status.set_text(&format!("读取未确认：{}。未覆盖已有资料。",error.message()));
+                }
+            }
+        });
+    }
+    fn save(&self) {
+        if self.busy.get() || !self.save.is_sensitive() {return;}
+        let Some(store)=self.store.clone() else {return;};
+        let Some(value)=self.preview.get() else {return;};
+        self.begin_write();
+        self.status.set_text("正在保存已核验的端口模板…");
+        let h=self.clone();
+        glib::MainContext::default().spawn_local(async move {
+            let result=gio::spawn_blocking(move ||{
+                let current=store.load()?;
+                store.mutate(&current,TemplateMutation::Save(value))
+            }).await.unwrap_or(Err(LocalError::Io));
+            h.finish_write(result,true);
+        });
+    }
+    fn delete(&self) {
+        if self.busy.get() || !self.delete.is_sensitive() {return;}
+        let Some(port)=self.selected() else {return;};
+        if self.delete_review.get()!=Some(port) {
+            self.delete_review.set(Some(port));
+            self.delete.set_label(&format!("确认删除端口 {port} (Alt+D)"));
+            self.status.set_text("再次确认仅删除选中的本地模板。");
+            if Self::smoke() {eprintln!("WEAVE_TEMPLATE_DELETE_REVIEW_OK");}
+            return;
+        }
+        let Some(store)=self.store.clone() else {return;};
+        let Some(expected)=self.snapshot.borrow().clone() else {return;};
+        self.begin_write();
+        self.status.set_text("正在确认模板删除…");
+        let h=self.clone();
+        glib::MainContext::default().spawn_local(async move {
+            let result=gio::spawn_blocking(move ||store.mutate(&expected,TemplateMutation::Delete(port)))
+                .await.unwrap_or(Err(LocalError::Io));
+            h.finish_write(result,false);
+        });
+    }
+    fn begin_write(&self){
+        self.busy.set(true);self.writing.set(true);
+        self.close_after.set(false);
+        self.controls();
+    }
+    fn finish_write(&self,result:Result<TemplateSnapshot,LocalError>,saving:bool) {
+        self.writing.set(false);self.busy.set(false);
+        let close=self.close_after.replace(false);
+        match result {
+            Ok(snapshot)=>{
+                let count=snapshot.ports().len();
+                self.update_list(snapshot);
+                self.status.set_text(&format!("{}已确认，现有 {count} 项。未运行核心。",if saving {"保存"}else{"删除"}));
+                if Self::smoke() {
+                    eprintln!("WEAVE_TEMPLATE_{}_OK count={count}",if saving {"SAVE"}else{"DELETE"});
+                }
+                if close {if let Some(window)=self.window.upgrade(){window.close();}}
+            }
+            Err(error)=>{
+                self.invalidate_list();
+                self.status.set_text(&format!("{}未确认：{}。请刷新后重试。",if saving {"保存"}else{"删除"},error.message()));
+            }
+        }
+        self.controls();
+    }
+    pub fn attach_close_guard(&self,window:&gtk::ApplicationWindow) {
+        self.window.set(Some(window));
+        let h=self.clone();
+        window.connect_close_request(move |_|{
+            if h.writing.get(){
+                h.close_after.set(true);
+                h.status.set_text("模板修改尚未确认，正在等待本地操作结束…");
+                glib::Propagation::Stop
+            }else{glib::Propagation::Proceed}
+        });
+    }
+}

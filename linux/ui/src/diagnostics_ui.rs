@@ -1,6 +1,6 @@
 //! Native local diagnostic panel. Reports are generated from fixed enums only.
 use gtk::{gdk, gio, glib, prelude::*};
-use crate::{core_custody, config_preview_file};
+use crate::{core_custody, config_preview_file, template_ui};
 use std::{cell::{Cell, RefCell}, rc::Rc};
 use weave_linux_foundation::diagnostics::{DiagnosticEvent, DisplayKind, Journal, PreferenceHealth, RendererKind};
 
@@ -19,6 +19,7 @@ pub struct Diagnostics {
     preview_button: gtk::Button,
     file_button: gtk::Button,
     file_dialog: Rc<RefCell<Option<gtk::FileChooserNative>>>,
+    templates: template_ui::Templates,
 }
 struct Data {
     journal: Journal,
@@ -27,7 +28,7 @@ struct Data {
     prefs: PreferenceHealth,
 }
 impl Diagnostics {
-    pub fn build(prefs: PreferenceHealth) -> (gtk::Box, Self) {
+    pub fn build(prefs: PreferenceHealth, template_directory: Option<std::path::PathBuf>) -> (gtk::Box, Self) {
         let mut journal = Journal::default();
         journal.record(DiagnosticEvent::SessionOpened);
         match prefs {
@@ -58,7 +59,7 @@ impl Diagnostics {
         page.append(&custody);
         let preview=super::card(10);
         preview.append(&super::section_title("离线配置预览"));
-        preview.append(&super::label("仅支持内置示例或同格式本地直连模板（不超过 256 字节）；不支持订阅、节点、凭据或通用 YAML。不会保存或启用配置；系统文件选择器可能保留最近访问记录。", "muted"));
+        preview.append(&super::label("仅支持内置示例或同格式本地直连模板（不超过 256 字节）；不支持订阅、节点、凭据或通用 YAML。预览不会保存或启用配置；系统文件选择器可能保留最近访问记录。", "muted"));
         let preview_status=super::label("尚未预览。", "muted");
         preview_status.set_selectable(true);
         let preview_button=gtk::Button::with_label("预览内置配置 (Alt+P)");
@@ -69,6 +70,8 @@ impl Diagnostics {
         preview_actions.append(&file_button);
         preview.append(&preview_actions);
         preview.append(&preview_status);
+        let (template_controls,templates)=template_ui::Templates::build(template_directory);
+        preview.append(&template_controls);
         page.append(&preview);
         let history = super::card(10);
         history.append(&super::section_title("本次操作记录"));
@@ -90,7 +93,7 @@ impl Diagnostics {
         page.append(&history);
         let handle = Self { data, environment, recent, feedback, copy, clear,
             core_state: Rc::new(Cell::new(None)), core_status, core_check, preview_status, preview_button,
-            file_button,file_dialog:Rc::new(RefCell::new(None)) };
+            file_button,file_dialog:Rc::new(RefCell::new(None)),templates };
         {
             let h=handle.clone();
             handle.core_check.connect_clicked(move |_| h.check_core());
@@ -162,6 +165,7 @@ impl Diagnostics {
         eprintln!("WEAVE_CORE_CUSTODY_NATIVE_UI_OK {:?} read-only-no-execution",expected);
     }
     fn render_fixture_preview(&self, bytes: &[u8]) -> bool {
+        self.templates.set_preview(None);
         use weave_linux_foundation::fixture_config::FixtureConfig;
         match FixtureConfig::parse(bytes) {
             Ok(value) => {
@@ -187,8 +191,13 @@ impl Diagnostics {
     }
     pub fn activate_preview(&self) { self.preview_button.emit_clicked(); }
     pub fn activate_file_preview(&self) { self.file_button.emit_clicked(); }
+    pub fn activate_template_save(&self){self.templates.activate_save();}
+    pub fn activate_template_list(&self){self.templates.activate_list();}
+    pub fn activate_template_delete(&self){self.templates.activate_delete();}
+    pub fn attach_template_close_guard(&self,window:&gtk::ApplicationWindow){self.templates.attach_close_guard(window);}
     fn finish_file_preview(&self, result: config_preview_file::State) {
         use config_preview_file::State;
+        self.templates.set_preview(if let State::Verified(value)=result {Some(value)}else{None});
         let (message, marker)=match result {
             State::Verified(value)=>(format!("本地直连模板格式已核验\n监听：127.0.0.1:{}\n模式：直连；局域网、IPv6、TUN、DNS 均关闭。\n未运行、未保存、未检测网络。",value.port()),"verified"),
             State::UnsupportedFormat=>("不支持此配置格式；仅接受同格式、不含凭据的直连模板。未运行、未保存。".into(),"unsupported"),
@@ -207,6 +216,7 @@ impl Diagnostics {
     }
     fn choose_local_preview(&self) {
         if !self.file_button.is_sensitive() || self.file_dialog.borrow().is_some() {return;}
+        self.templates.set_preview(None);
         let parent=self.file_button.root().and_then(|root| root.downcast::<gtk::Window>().ok());
         let dialog=gtk::FileChooserNative::new(Some("选择本地配置文件"),parent.as_ref(),gtk::FileChooserAction::Open,Some("预览"),Some("取消"));
         dialog.set_modal(true);

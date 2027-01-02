@@ -171,3 +171,101 @@ done
 grep '^WEAVE_CONFIG_FILE_SELECTION ' "$work/preview.log"
 grep '^WEAVE_CONFIG_FILE_PREVIEW_RESULT ' "$work/preview.log"
 echo 'WEAVE_CONFIG_FILE_PREVIEW_NATIVE_GREEN actual-chooser verified-unsupported-oversize-cancel unchanged-input-and-app-state'
+
+# Separate explicit typed template persistence, with V1 label data untouched.
+template_dir="$XDG_CONFIG_HOME/weave-linux-prototype/template-data"
+template_file="$template_dir/templates"
+label_file="$XDG_CONFIG_HOME/weave-linux-prototype/catalog-data/catalog"
+label_state() {
+  if [[ -f "$label_file" ]]; then sha256sum "$label_file"; else printf 'no-v1-label-file\n'; fi
+}
+label_before="$(label_state)"
+# Cancelled/unsupported/built-in previews cannot authorize a save.
+xdotool windowfocus "$window"
+xdotool key --clearmodifiers alt+s
+sleep .2
+test ! -e "$template_dir"
+wait_marker() {
+  local marker="$1"
+  for _ in $(seq 1 100); do
+    if grep -Fxq "$marker" "$work/preview.log"; then return 0; fi
+    kill -0 "$pid"
+    sleep .1
+  done
+  cat "$work/preview.log"
+  echo 'missing expected typed template marker' >&2
+  return 1
+}
+xdotool key --clearmodifiers alt+m
+wait_marker 'WEAVE_TEMPLATE_LIST_READY count=0'
+test ! -e "$template_dir"
+select_file "$valid" verified
+xdotool windowfocus "$window"
+xdotool key --clearmodifiers alt+s
+wait_marker 'WEAVE_TEMPLATE_SAVE_OK count=1'
+cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n42424\n') "$template_file"
+test "$(stat -c %a "$template_dir")" = 700
+test "$(stat -c %a "$template_file")" = 600
+test "$(label_state)" = "$label_before"
+echo 'WEAVE_TEMPLATE_NATIVE_EXPLICIT_SAVE_OK exact-private-port-only'
+
+close_app() {
+  xdotool windowfocus "$window"
+  xdotool key --clearmodifiers ctrl+q
+  for _ in $(seq 1 100); do
+    if ! kill -0 "$pid" 2>/dev/null; then break; fi
+    sleep .1
+  done
+  if kill -0 "$pid" 2>/dev/null; then
+    echo 'ordinary application close did not finish' >&2
+    return 1
+  fi
+  wait "$pid"
+  pid=''
+}
+restart_app() {
+  local phase="$1"
+  mv "$work/preview.log" "$work/$phase-prior.log"
+  env -u GSK_RENDERER WEAVE_UI_SMOKE=config-preview "$binary" >"$work/preview.log" 2>&1 &
+  pid=$!
+  for _ in $(seq 1 100); do
+    if grep -Fq 'WEAVE_UI_SMOKE_OK page=diagnostics' "$work/preview.log"; then break; fi
+    kill -0 "$pid"
+    sleep .1
+  done
+  grep -Fq 'WEAVE_UI_SMOKE_OK page=diagnostics' "$work/preview.log"
+  mapfile -t windows < <(xdotool search --onlyvisible --name '^Weave Linux$')
+  test "${#windows[@]}" = 1
+  window="${windows[0]}"
+  xdotool windowfocus "$window"
+}
+close_app
+restart_app saved
+xdotool key --clearmodifiers alt+m
+wait_marker 'WEAVE_TEMPLATE_LIST_READY count=1'
+cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n42424\n') "$template_file"
+if command -v import >/dev/null && command -v convert >/dev/null; then
+  if timeout 3s import -window "$window" "$work/template-list.png" && timeout 3s convert "$work/template-list.png" -strip -quality 78 "$work/template-list.jpg"; then
+    echo WEAVE_TEMPLATE_LIST_SCREEN_BEGIN
+    base64 -w 120 "$work/template-list.jpg"
+    echo WEAVE_TEMPLATE_LIST_SCREEN_END
+  fi
+fi
+xdotool key --clearmodifiers alt+d
+wait_marker WEAVE_TEMPLATE_DELETE_REVIEW_OK
+cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n42424\n') "$template_file"
+xdotool key --clearmodifiers alt+d
+wait_marker 'WEAVE_TEMPLATE_DELETE_OK count=0'
+cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n') "$template_file"
+close_app
+restart_app deleted
+xdotool key --clearmodifiers alt+m
+wait_marker 'WEAVE_TEMPLATE_LIST_READY count=0'
+close_app
+cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n') "$template_file"
+test "$(label_state)" = "$label_before"
+test "$(sha256sum "$valid" "$bad" "$large")" = "$input_before"
+for log in "$work/preview.log" "$work/saved-prior.log" "$work/deleted-prior.log"; do
+  grep '^WEAVE_TEMPLATE_' "$log"
+done
+echo 'WEAVE_TEMPLATE_NATIVE_GREEN verified-file explicit-save ordinary-close restart-list delete-review confirm-delete restart-empty unchanged-v1-and-input'

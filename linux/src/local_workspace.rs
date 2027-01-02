@@ -665,6 +665,166 @@ impl LocalStore {
     }
 }
 
+// Separate versioned non-secret direct template store. The V1 display label
+// catalog is never opened, migrated or modified by this store.
+const TEMPLATE_MAGIC: &str = "WEAVE_LOCAL_TEMPLATES_V1";
+const TEMPLATE_BYTES: usize = 1024;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TemplateSnapshot {
+    bytes: Option<Vec<u8>>,
+    ports: Vec<u16>,
+}
+impl TemplateSnapshot {
+    pub fn ports(&self)->&[u16] { &self.ports }
+    fn from_bytes(bytes:Option<Vec<u8>>)->Result<Self> {
+        let Some(raw)=bytes.as_ref() else {return Ok(Self{bytes,ports:Vec::new()});};
+        if raw.len()>TEMPLATE_BYTES {return Err(LocalError::TooLarge);}
+        let text=std::str::from_utf8(raw).map_err(|_|LocalError::Format)?;
+        let prefix=format!("{TEMPLATE_MAGIC}\n");
+        let rest=text.strip_prefix(&prefix).ok_or(LocalError::Format)?;
+        let mut ports=Vec::new();
+        if !rest.is_empty() {
+            let data=rest.strip_suffix('\n').ok_or(LocalError::Format)?;
+            for line in data.split('\n') {
+                let value=line.parse::<u16>().map_err(|_|LocalError::Format)?;
+                if value==0 || value.to_string()!=line { return Err(LocalError::Format); }
+                if ports.last().is_some_and(|p| *p>=value) {return Err(LocalError::Format);}
+                ports.push(value);
+                if ports.len()>MAX_ENTRIES {return Err(LocalError::Capacity);}
+            }
+        }
+        Ok(Self{bytes,ports})
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TemplateMutation {
+    Save(crate::fixture_config::FixtureConfig),
+    Delete(u16),
+}
+#[derive(Clone)]
+pub struct TemplateStore { directory:PathBuf }
+fn same_private_metadata(a:&fs::Metadata,b:&fs::Metadata)->bool {
+    a.dev()==b.dev() && a.ino()==b.ino() && a.mode()==b.mode()
+        && a.uid()==b.uid() && a.gid()==b.gid() && a.nlink()==b.nlink()
+        && a.len()==b.len() && a.mtime()==b.mtime() && a.mtime_nsec()==b.mtime_nsec()
+        && a.ctime()==b.ctime() && a.ctime_nsec()==b.ctime_nsec()
+}
+fn valid_private_metadata(m:&fs::Metadata,uid:u32)->bool {
+    m.is_file() && m.uid()==uid && m.mode()&0o077==0 && m.nlink()==1
+}
+const TEMPLATE_OPEN_FLAGS:i32=0o4000|0o400000; // Linux O_NONBLOCK | O_NOFOLLOW
+impl TemplateStore {
+    pub fn new(directory:PathBuf)->Result<Self> {
+        if !directory.is_absolute() {return Err(LocalError::UnsafePath);}
+        Ok(Self{directory})
+    }
+    // Pure listing does not create a directory, lock or metadata file.
+    fn existing(&self)->Result<Option<LocalStore>> {
+        match fs::symlink_metadata(&self.directory) {
+            Err(e) if missing(&e)=>Ok(None),
+            Err(_)=>Err(LocalError::Io),
+            Ok(_)=>{
+                let store=LocalStore{directory:self.directory.clone(),uid:effective_uid()?};
+                store.check_directory()?;
+                Ok(Some(store))
+            }
+        }
+    }
+    fn read_snapshot(store:&LocalStore)->Result<TemplateSnapshot> {
+        store.check_directory()?;
+        let path=store.directory.join("templates");
+        let before=match fs::symlink_metadata(&path) {
+            Err(e) if missing(&e)=>return TemplateSnapshot::from_bytes(None),
+            Err(_)=>return Err(LocalError::Io),
+            Ok(m)=>m,
+        };
+        if !valid_private_metadata(&before,store.uid) {return Err(LocalError::UnsafePath);}
+        if before.len()>TEMPLATE_BYTES as u64 {return Err(LocalError::TooLarge);}
+        let file=OpenOptions::new().read(true).custom_flags(TEMPLATE_OPEN_FLAGS).open(&path)
+            .map_err(|_|LocalError::Io)?;
+        let opened=file.metadata().map_err(|_|LocalError::Io)?;
+        if !same_private_metadata(&before,&opened) {return Err(LocalError::Conflict);}
+        let mut raw=Vec::new();
+        (&file).take((TEMPLATE_BYTES+1) as u64).read_to_end(&mut raw).map_err(|_|LocalError::Io)?;
+        if raw.len()>TEMPLATE_BYTES {return Err(LocalError::TooLarge);}
+        let after_fd=file.metadata().map_err(|_|LocalError::Io)?;
+        let after_path=fs::symlink_metadata(&path).map_err(|_|LocalError::Conflict)?;
+        if !same_private_metadata(&opened,&after_fd) || !same_private_metadata(&after_fd,&after_path)
+            || raw.len() as u64!=after_fd.len() {return Err(LocalError::Conflict);}
+        store.check_directory()?;
+        TemplateSnapshot::from_bytes(Some(raw))
+    }
+    fn acquire(store:&LocalStore)->Result<File> {
+        store.check_directory()?;
+        let path=store.directory.join("write.lock");
+        match OpenOptions::new().read(true).write(true).create_new(true).mode(0o600)
+            .custom_flags(TEMPLATE_OPEN_FLAGS).open(&path) {
+            Ok(_)=>{},
+            Err(e) if e.kind()==std::io::ErrorKind::AlreadyExists=>{},
+            Err(_)=>return Err(LocalError::Io),
+        }
+        let before=fs::symlink_metadata(&path).map_err(|_|LocalError::Io)?;
+        if !valid_private_metadata(&before,store.uid) {return Err(LocalError::UnsafePath);}
+        let lock=OpenOptions::new().read(true).write(true).custom_flags(TEMPLATE_OPEN_FLAGS).open(&path)
+            .map_err(|_|LocalError::Io)?;
+        let opened=lock.metadata().map_err(|_|LocalError::Io)?;
+        if !same_private_metadata(&before,&opened) {return Err(LocalError::Conflict);}
+        lock.try_lock().map_err(|e|match e {
+            fs::TryLockError::WouldBlock=>LocalError::Busy,
+            _=>LocalError::Io,
+        })?;
+        let after=fs::symlink_metadata(&path).map_err(|_|LocalError::Conflict)?;
+        if !same_private_metadata(&opened,&after) {return Err(LocalError::Conflict);}
+        Ok(lock)
+    }
+    pub fn load(&self)->Result<TemplateSnapshot> {
+        match self.existing()? {
+            Some(store)=>Self::read_snapshot(&store),
+            None=>TemplateSnapshot::from_bytes(None),
+        }
+    }
+    pub fn mutate(&self,expected:&TemplateSnapshot,mutation:TemplateMutation)->Result<TemplateSnapshot> {
+        // A missing-store delete or stale review never creates any files.
+        let store=match self.existing()? {
+            Some(store)=>store,
+            None=>{
+                if expected.bytes.is_some() {return Err(LocalError::Conflict);}
+                if !matches!(mutation,TemplateMutation::Save(_)) {return Err(LocalError::MissingEntry);}
+                LocalStore::open(self.directory.clone())?
+            }
+        };
+        let _lock=Self::acquire(&store)?;
+        let current=Self::read_snapshot(&store)?;
+        if &current!=expected {return Err(LocalError::Conflict);}
+        let mut ports=current.ports.clone();
+        match mutation {
+            TemplateMutation::Save(value)=>{
+                match ports.binary_search(&value.port()) {
+                    Ok(_)=>return Ok(current),
+                    Err(index)=>{
+                        if ports.len()>=MAX_ENTRIES {return Err(LocalError::Capacity);}
+                        ports.insert(index,value.port());
+                    }
+                }
+            }
+            TemplateMutation::Delete(port)=>{
+                let index=ports.binary_search(&port).map_err(|_|LocalError::MissingEntry)?;
+                ports.remove(index);
+            }
+        }
+        let mut raw=format!("{TEMPLATE_MAGIC}\n");
+        for port in &ports {raw.push_str(&format!("{port}\n"));}
+        let candidate=TemplateSnapshot::from_bytes(Some(raw.into_bytes()))?;
+        if candidate.ports!=ports {return Err(LocalError::Format);}
+        if Self::read_snapshot(&store)?!=current {return Err(LocalError::Conflict);}
+        store.write_atomic("templates",candidate.bytes.as_deref().ok_or(LocalError::Format)?)?;
+        let saved=Self::read_snapshot(&store)?;
+        if saved!=candidate {return Err(LocalError::Conflict);}
+        Ok(saved)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -683,6 +843,79 @@ mod tests {
     }
     impl Drop for TestDir {
         fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); }
+    }
+
+    #[test]
+    fn separate_template_store_cas_and_rollback_compatibility() {
+        use crate::fixture_config::FixtureConfig;
+        let root=TestDir::new();
+        let labels=root.store();
+        let old=labels.load().unwrap();
+        let mut catalog=old.catalog().clone();
+        catalog.add("既有资料").unwrap();
+        labels.commit(&old,&catalog).unwrap();
+        let unchanged=fs::read(labels.directory.join("catalog")).unwrap();
+        let dir=root.0.join("typed");
+        let store=TemplateStore::new(dir.clone()).unwrap();
+        let initial=store.load().unwrap();
+        assert!(initial.ports().is_empty() && !dir.exists());
+        assert_eq!(store.mutate(&initial,TemplateMutation::Delete(42424)),Err(LocalError::MissingEntry));
+        assert!(!dir.exists());
+        let typed=FixtureConfig::from_port(42424).unwrap();
+        let saved=store.mutate(&initial,TemplateMutation::Save(typed)).unwrap();
+        assert_eq!(saved.ports(),&[42424]);
+        assert_eq!(fs::read(dir.join("templates")).unwrap(),b"WEAVE_LOCAL_TEMPLATES_V1\n42424\n");
+        assert_eq!(fs::metadata(&dir).unwrap().mode()&0o777,0o700);
+        assert_eq!(fs::metadata(dir.join("templates")).unwrap().mode()&0o777,0o600);
+        assert_eq!(store.mutate(&initial,TemplateMutation::Save(typed)),Err(LocalError::Conflict));
+        assert_eq!(store.mutate(&saved,TemplateMutation::Save(typed)).unwrap(),saved);
+        let restarted=TemplateStore::new(dir.clone()).unwrap();
+        assert_eq!(restarted.load().unwrap(),saved);
+        let newer=restarted.mutate(&saved,TemplateMutation::Save(FixtureConfig::from_port(12345).unwrap())).unwrap();
+        assert_eq!(newer.ports(),&[12345,42424]);
+        assert_eq!(store.mutate(&saved,TemplateMutation::Delete(42424)),Err(LocalError::Conflict));
+        let lock=TemplateStore::acquire(&LocalStore::open(dir.clone()).unwrap()).unwrap();
+        assert_eq!(restarted.mutate(&newer,TemplateMutation::Delete(42424)),Err(LocalError::Busy));
+        drop(lock);
+        let final_state=restarted.mutate(&newer,TemplateMutation::Delete(42424)).unwrap();
+        assert_eq!(final_state.ports(),&[12345]);
+        let empty=restarted.mutate(&final_state,TemplateMutation::Delete(12345)).unwrap();
+        assert!(empty.ports().is_empty());
+        assert_eq!(fs::read(dir.join("templates")).unwrap(),b"WEAVE_LOCAL_TEMPLATES_V1\n");
+        assert_eq!(fs::read(labels.directory.join("catalog")).unwrap(),unchanged);
+    }
+    #[test]
+    fn separate_template_store_refuses_unsafe_or_corrupt_files() {
+        use crate::fixture_config::FixtureConfig;
+        let root=TestDir::new();
+        let dir=root.0.join("typed");
+        let store=TemplateStore::new(dir.clone()).unwrap();
+        let initial=store.load().unwrap();
+        let save=TemplateMutation::Save(FixtureConfig::from_port(5).unwrap());
+        let saved=store.mutate(&initial,save).unwrap();
+        let path=dir.join("templates");
+        for data in ["WEAVE_LOCAL_TEMPLATES_V1\n00\n","WEAVE_LOCAL_TEMPLATES_V1\n9\n1\n",
+                     "WEAVE_LOCAL_TEMPLATES_V1\n1\n1\n","WEAVE_LOCAL_TEMPLATES_V1\nsecret\n"] {
+            fs::write(&path,data).unwrap();
+            assert_eq!(store.load(),Err(LocalError::Format));
+            assert_eq!(store.mutate(&saved,save),Err(LocalError::Format));
+            assert_eq!(fs::read_to_string(&path).unwrap(),data);
+        }
+        fs::write(&path,saved.bytes.as_ref().unwrap()).unwrap();
+        let external=root.0.join("external");
+        fs::rename(&path,&external).unwrap();
+        symlink(&external,&path).unwrap();
+        assert_eq!(store.load(),Err(LocalError::UnsafePath));
+        fs::remove_file(&path).unwrap();
+        fs::hard_link(&external,&path).unwrap();
+        assert_eq!(store.load(),Err(LocalError::UnsafePath));
+        fs::remove_file(&path).unwrap();
+        fs::rename(&external,&path).unwrap();
+        let lock=dir.join("write.lock");
+        fs::remove_file(&lock).unwrap();
+        symlink(&path,&lock).unwrap();
+        assert_eq!(store.mutate(&saved,save),Err(LocalError::UnsafePath));
+        assert_eq!(fs::read(&path).unwrap(),saved.bytes.unwrap());
     }
 
     #[test]
