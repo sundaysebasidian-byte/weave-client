@@ -25,7 +25,8 @@ def run(mode, pairs, executable=EXE):
     assert fields[:3] == ["LOGIC_PROFILE", mode, str(pairs)], fields[:3]
     assert len(fields) == 10
     values = dict(zip(KEYS, map(int, fields[3:]), strict=True))
-    assert values["queries"] == 2048 and values["matched"] == 1536
+    assert values["queries"] == 2048
+    assert values["matched"] == (768 if mode.startswith("mixed-") else 1536)
     assert all(values[key] > 0 for key in KEYS)
     resource = re.fullmatch(r"RESOURCE (\d+) (\d+\.\d+) (\d+\.\d+)", result.stderr.strip())
     assert resource is not None, result.stderr
