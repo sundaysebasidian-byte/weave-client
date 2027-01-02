@@ -1,6 +1,7 @@
 //! Bounded boolean conditions in the normalized spelling emitted by
 //! RouteExpression. No general expression language, resolver or callbacks.
 use super::{domain, domain_pattern::FixedPattern, Hit, Host, Network};
+use std::collections::HashMap;
 
 const MAX_NODES: usize = 96;
 const MAX_DEPTH: usize = 32;
@@ -177,6 +178,25 @@ impl Logical {
             steps: parser.steps,
             hit,
         })
+    }
+
+    /// A fully validated, all-positive exact-domain OR tree is equivalent to
+    /// its exact-domain union with the single original line hit. Move the
+    /// names into the existing earliest-hit index; everything else stays AST.
+    pub(super) fn index_exact_union(self, exact: &mut HashMap<String, Hit>) -> Option<Self> {
+        if !self
+            .steps
+            .iter()
+            .all(|step| matches!(step, Step::Exact(_) | Step::Any))
+        {
+            return Some(self);
+        }
+        for step in self.steps {
+            if let Step::Exact(name) = step {
+                exact.entry(name).or_insert(self.hit);
+            }
+        }
+        None
     }
 
     fn matches(&self, host: &Host, port: u16, network: Network) -> bool {

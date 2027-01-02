@@ -16,9 +16,9 @@ KEYS = ("bytes", "compile_ns", "lookup_ns", "compile_rss_kib",
         "lookup_rss_kib", "queries", "matched")
 
 
-def run(mode, pairs):
+def run(mode, pairs, executable=EXE):
     result = subprocess.run(
-        [TIME, "-f", "RESOURCE %M %U %S", EXE, mode, str(pairs)],
+        [TIME, "-f", "RESOURCE %M %U %S", executable, mode, str(pairs)],
         check=True, capture_output=True, text=True, timeout=30,
     )
     fields = result.stdout.strip().split()
@@ -35,22 +35,23 @@ def run(mode, pairs):
     return values
 
 
-for size in SIZES:
-    observations = []
-    for index, order in enumerate(ORDERS):
-        pair = {mode: run(mode, size) for mode in order}
-        observations.append(pair)
-        print("LOGIC_PAIR", json.dumps({"size": size, "pair": index + 1,
-                                        "order": order, **pair}, sort_keys=True))
-    summary = {}
-    for field in ("bytes", "compile_ns", "lookup_ns", "compile_rss_kib",
-                  "lookup_rss_kib", "peak_rss_kib", "cpu_seconds"):
-        summary[field] = {
-            mode: statistics.median(pair[mode][field] for pair in observations)
-            for mode in ("indexed", "logical")
-        }
-        summary[field]["paired_delta"] = statistics.median(
-            pair["logical"][field] - pair["indexed"][field] for pair in observations
-        )
-    print("LOGIC_SUMMARY", json.dumps({"size": size, **summary}, sort_keys=True))
-print("WEAVE_CORE_LOGIC_PROFILE_GREEN paired=12 processes=24 queries=49152 decision-oracle")
+if __name__ == "__main__":
+    for size in SIZES:
+        observations = []
+        for index, order in enumerate(ORDERS):
+            pair = {mode: run(mode, size) for mode in order}
+            observations.append(pair)
+            print("LOGIC_PAIR", json.dumps({"size": size, "pair": index + 1,
+                                            "order": order, **pair}, sort_keys=True))
+        summary = {}
+        for field in ("bytes", "compile_ns", "lookup_ns", "compile_rss_kib",
+                      "lookup_rss_kib", "peak_rss_kib", "cpu_seconds"):
+            summary[field] = {
+                mode: statistics.median(pair[mode][field] for pair in observations)
+                for mode in ("indexed", "logical")
+            }
+            summary[field]["paired_delta"] = statistics.median(
+                pair["logical"][field] - pair["indexed"][field] for pair in observations
+            )
+        print("LOGIC_SUMMARY", json.dumps({"size": size, **summary}, sort_keys=True))
+    print("WEAVE_CORE_LOGIC_PROFILE_GREEN paired=12 processes=24 queries=49152 decision-oracle")

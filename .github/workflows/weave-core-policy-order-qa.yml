@@ -41,6 +41,7 @@ on:
       - 'native/weave-core/examples/weave_lab.rs'
       - 'native/weave-core/examples/logic_profile.rs'
       - 'native/weave-core/validation/profile_logic.py'
+      - 'native/weave-core/validation/profile_logic_optimization.py'
       - 'native/weave-core/bridge/weave_lab.h'
       - 'native/weave-core/validation/check_abi.py'
       - 'native/weave-core/tests/check_cli.rs'
@@ -58,6 +59,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          fetch-depth: 4
       - name: Exact formatting
         working-directory: native/weave-core
         run: |
@@ -77,9 +79,18 @@ jobs:
         run: |
           cargo build --release --offline --locked --example weave_lab
           python3 validation/check_host_projection.py
-      - name: Matched offline logical policy resource profile
+      - name: Matched offline logical policy optimization profile
         if: ${{ !cancelled() }}
         working-directory: native/weave-core
+        shell: bash
         run: |
+          set -euo pipefail
+          baseline=2c765aba95ec7ff47ea3fd21dbdf023adee6c2aa
+          git merge-base --is-ancestor "$baseline" HEAD
+          old="$RUNNER_TEMP/weave-logic-baseline"
+          mkdir "$old"
+          git archive "$baseline" native/weave-core | tar -x -C "$old"
+          CARGO_TARGET_DIR="$old/target" cargo build --manifest-path "$old/native/weave-core/Cargo.toml" --release --offline --locked --example logic_profile
           cargo build --release --offline --locked --example logic_profile
-          python3 validation/profile_logic.py
+          cp "$old/target/release/examples/logic_profile" target/logic-profile-before
+          python3 validation/profile_logic_optimization.py

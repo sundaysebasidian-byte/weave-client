@@ -572,9 +572,10 @@ impl Policy {
                     exit: *labels.get(parts.last().ok_or(bad)?).ok_or(bad)?,
                 };
                 let (condition, _) = line.rsplit_once(',').ok_or(bad)?;
-                policy
-                    .logical
-                    .push(logical::Logical::compile(condition, hit).ok_or(bad)?);
+                let rule = logical::Logical::compile(condition, hit).ok_or(bad)?;
+                if let Some(rule) = rule.index_exact_union(&mut policy.exact) {
+                    policy.logical.push(rule);
+                }
                 continue;
             }
             if parts[0] == "AND" && conjunction::Conjunction::supports(parts.get(1).copied()) {

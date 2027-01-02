@@ -900,3 +900,67 @@ fn generated_boolean_expression_refuses_out_of_scope() {
     }
     assert!(Policy::compile(&format!("{deep},REJECT\nMATCH,DIRECT")).is_err());
 }
+
+#[test]
+fn exact_positive_or_union_preserves_line_order_and_mixed_fallback() {
+    use weave_core::Network;
+    let candidate = Policy::compile(
+        "DOMAIN,prior.test,DIRECT\n\
+         OR,((OR,((DOMAIN,prior.test),(DOMAIN,a.test))),(DOMAIN,b.test)),REJECT\n\
+         OR,((DOMAIN,a.test),(DOMAIN,b.test)),DIRECT\n\
+         OR,((DOMAIN,c.test),(DOMAIN,c.test)),REJECT\n\
+         DOMAIN,b.test,DIRECT\n\
+         OR,((DOMAIN,d.test),(NETWORK,UDP)),REJECT\n\
+         AND,((DOMAIN,e.test),(NOT,((DOMAIN,e.test))))),REJECT\n\
+         MATCH,DIRECT",
+    );
+    // The malformed extra closing parenthesis must not be rescued by indexing.
+    assert!(candidate.is_err());
+    let candidate = Policy::compile(
+        "DOMAIN,prior.test,DIRECT\n\
+         OR,((OR,((DOMAIN,prior.test),(DOMAIN,a.test))),(DOMAIN,b.test)),REJECT\n\
+         OR,((DOMAIN,a.test),(DOMAIN,b.test)),DIRECT\n\
+         OR,((DOMAIN,c.test),(DOMAIN,c.test)),REJECT\n\
+         DOMAIN,b.test,DIRECT\n\
+         OR,((DOMAIN,d.test),(NETWORK,UDP)),REJECT\n\
+         AND,((DOMAIN,e.test),(NOT,((DOMAIN,e.test)))),REJECT\n\
+         MATCH,DIRECT",
+    )
+    .unwrap();
+    let reference = Policy::compile(
+        "DOMAIN,prior.test,DIRECT\n\
+         DOMAIN,prior.test,REJECT\nDOMAIN,a.test,REJECT\nDOMAIN,b.test,REJECT\n\
+         DOMAIN,a.test,DIRECT\nDOMAIN,b.test,DIRECT\n\
+         DOMAIN,c.test,REJECT\nDOMAIN,c.test,REJECT\n\
+         DOMAIN,b.test,DIRECT\nDOMAIN,d.test,REJECT\nNETWORK,UDP,REJECT\n\
+         MATCH,DIRECT",
+    )
+    .unwrap();
+    for network in [Network::Tcp, Network::Udp] {
+        for host in [
+            "prior.test",
+            "a.test",
+            "b.test",
+            "c.test",
+            "d.test",
+            "e.test",
+            "unknown.test",
+            "a.test.other",
+            "192.0.2.1",
+        ] {
+            for port in [1, 443, 65535] {
+                assert_eq!(
+                    candidate.route_network(host, port, network),
+                    reference.route_network(host, port, network)
+                );
+            }
+        }
+    }
+    for bad in [
+        "OR,((DOMAIN,a.test),(DOMAIN,invalid))",
+        "OR,((DOMAIN,a.test),(DOMAIN,b.test)))",
+        "OR,((DOMAIN,a.test),(DOMAIN,b.test),(DOMAIN,c.test))",
+    ] {
+        assert!(Policy::compile(&format!("{bad},REJECT\nMATCH,DIRECT")).is_err());
+    }
+}
