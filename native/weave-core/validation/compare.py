@@ -1,4 +1,4 @@
-"""Run the paired, loopback-only benchmark on a host or disposable emulator."""
+"""Run the three-way, loopback-only benchmark on a host or disposable emulator."""
 import gzip
 import hashlib
 import io
@@ -46,18 +46,20 @@ def run(directory, os_name):
     reference = fetch(directory, os_name)
     android = os_name == "Android"
     suffix = ".exe" if os_name == "Windows" else ""
-    target = Path("target/x86_64-linux-android" if android else "target").resolve() / "release"
+    target = Path("target/x86_64-linux-android" if android else "target") / "release"
+    previous = (Path("../../.weave-previous/native/weave-core") / target / ("weave-core" + suffix)).resolve(strict=True)
+    target = target.resolve()
     weave = target / ("weave-core" + suffix)
     compare = target / "examples" / ("compare" + suffix)
     if android:
         guest = "/data/local/tmp"
-        for binary in (reference, weave, compare):
-            subprocess.run(["adb", "push", binary, guest + "/"], check=True)
-            subprocess.run(["adb", "shell", "chmod", "700", f"{guest}/{binary.name}"], check=True)
+        for binary, name in ((reference, "mihomo"), (weave, "weave-core"), (compare, "compare"), (previous, "previous")):
+            subprocess.run(["adb", "push", binary, f"{guest}/{name}"], check=True)
+            subprocess.run(["adb", "shell", "chmod", "700", f"{guest}/{name}"], check=True)
         subprocess.run(["adb", "shell", f"{guest}/compare", f"{guest}/weave-core",
-                        f"{guest}/mihomo", f"{guest}/lab-data"], check=True, timeout=240)
+                        f"{guest}/mihomo", f"{guest}/previous", f"{guest}/lab-data"], check=True, timeout=240)
     else:
-        subprocess.run([compare, weave, reference, directory / "data"], check=True, timeout=240)
+        subprocess.run([compare, weave, reference, previous, directory / "data"], check=True, timeout=240)
 
 
 if __name__ == "__main__":

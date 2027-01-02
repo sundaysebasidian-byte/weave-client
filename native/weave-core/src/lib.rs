@@ -7,24 +7,26 @@ mod policy;
 pub use policy::{InvalidLine, Network, Policy};
 #[allow(unsafe_code)]
 mod ready;
+mod relay;
 mod udp;
 mod wire;
 
 use policy::Exit;
 use std::collections::HashMap;
-use std::io::{self, ErrorKind, Read, Write};
+use std::io::{self, ErrorKind, Write};
 use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 const WINDOWS_POLL: Duration = Duration::from_secs(1);
-const WRITE_TIMEOUT: Duration = Duration::from_secs(6);
+const RELAYS: usize = 4;
 
 pub struct Core {
     addr: SocketAddr,
     shared: Arc<Shared>,
     acceptor: Option<JoinHandle<io::Result<()>>>,
+    relays: Vec<JoinHandle<io::Result<()>>>,
 }
 
 struct Shared {
@@ -33,7 +35,35 @@ struct Shared {
     drained: Condvar,
 }
 
+enum Outcome {
+    Complete(u64, u64),
+    Rejected,
+    Failed,
+    Relaying,
+}
+
 impl Shared {
+    fn finish(&self, id: u64, outcome: Outcome) {
+        if matches!(outcome, Outcome::Relaying) {
+            return;
+        }
+        let mut state = self.state.lock().unwrap();
+        state.sessions.remove(&id);
+        match outcome {
+            Outcome::Complete(up, down) => {
+                state.stats.uploaded += up;
+                state.stats.downloaded += down;
+                state.stats.completed += 1;
+            }
+            Outcome::Rejected => state.stats.rejected += 1,
+            Outcome::Failed => state.stats.failed += 1,
+            Outcome::Relaying => unreachable!(),
+        }
+        if state.sessions.is_empty() {
+            self.drained.notify_all();
+        }
+    }
+
     fn pending_read(&self, error: &io::Error) -> bool {
         cfg!(windows)
             && matches!(error.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock)
@@ -60,6 +90,7 @@ pub struct Stats {
     pub failed: u64,
     pub overloaded: u64,
     pub completed: u64,
+    pub tcp_backpressure: u64,
     pub udp_sent: u64,
     pub udp_received: u64,
     pub udp_dropped: u64,
@@ -80,14 +111,22 @@ impl Core {
             state: Mutex::default(),
             drained: Condvar::new(),
         });
+        let mut senders = Vec::new();
+        let mut relays = Vec::new();
+        for _ in 0..RELAYS.min(limit) {
+            let (sender, handle) = relay::Sender::start(shared.clone())?;
+            senders.push(sender);
+            relays.push(handle);
+        }
         let accept = shared.clone();
         let acceptor = thread::Builder::new()
             .name("weave-listen".into())
-            .spawn(move || accept_loop(listener, accept, limit))?;
+            .spawn(move || accept_loop(listener, accept, limit, senders))?;
         Ok(Self {
             addr,
             shared,
             acceptor: Some(acceptor),
+            relays,
         })
     }
 
@@ -135,7 +174,7 @@ impl Core {
                 }
             }
         }
-        worker.join().unwrap()?;
+        let accepted = worker.join().unwrap();
         let state = self.shared.state.lock().unwrap();
         let (state, _) = self
             .shared
@@ -145,7 +184,11 @@ impl Core {
         if !state.sessions.is_empty() {
             return Err(ErrorKind::TimedOut.into());
         }
-        Ok(())
+        drop(state);
+        for relay in self.relays.drain(..) {
+            relay.join().unwrap()?;
+        }
+        accepted
     }
 }
 
@@ -161,7 +204,12 @@ fn worker() -> thread::Builder {
         .stack_size(256 * 1024)
 }
 
-fn accept_loop(listener: TcpListener, shared: Arc<Shared>, limit: usize) -> io::Result<()> {
+fn accept_loop(
+    listener: TcpListener,
+    shared: Arc<Shared>,
+    limit: usize,
+    senders: Vec<Arc<relay::Sender>>,
+) -> io::Result<()> {
     for id in 0.. {
         let (stream, _) = listener.accept()?;
         let client = Arc::new(stream);
@@ -183,42 +231,34 @@ fn accept_loop(listener: TcpListener, shared: Arc<Shared>, limit: usize) -> io::
             );
         }
         let context = shared.clone();
+        let relay = senders[id as usize % senders.len()].clone();
         if worker()
             .spawn(move || {
-                let result = session(&context, id, &client);
-                let mut state = context.state.lock().unwrap();
-                state.sessions.remove(&id);
-                match result {
-                    Ok(Some((up, down))) => {
-                        state.stats.uploaded += up;
-                        state.stats.downloaded += down;
-                        state.stats.completed += 1;
-                    }
-                    Ok(None) => state.stats.rejected += 1,
-                    Err(_) => state.stats.failed += 1,
-                }
-                if state.sessions.is_empty() {
-                    context.drained.notify_all();
-                }
+                let result = session(&context, id, &client, &relay);
+                context.finish(id, result.unwrap_or(Outcome::Failed));
             })
             .is_err()
         {
-            let mut state = shared.state.lock().unwrap();
-            state.sessions.remove(&id);
-            state.stats.failed += 1;
+            shared.finish(id, Outcome::Failed);
         }
     }
     unreachable!()
 }
 
-fn session(shared: &Shared, id: u64, mut client: &TcpStream) -> io::Result<Option<(u64, u64)>> {
+fn session(
+    shared: &Shared,
+    id: u64,
+    socket: &Arc<TcpStream>,
+    relay: &relay::Sender,
+) -> io::Result<Outcome> {
+    let mut client = socket.as_ref();
     let mut input = wire::reader(client, shared)?;
     let (proto, target) = match wire::inbound(&mut input, client)? {
         wire::Request::Connect(protocol, target) => (protocol, target),
         wire::Request::Associate(source) => {
             if !input.buffer().is_empty() {
                 wire::Protocol::Socks.reject(client, 1)?;
-                return Ok(None);
+                return Ok(Outcome::Rejected);
             }
             drop(input);
             return udp::associate(shared, id, client, source);
@@ -228,7 +268,7 @@ fn session(shared: &Shared, id: u64, mut client: &TcpStream) -> io::Result<Optio
     let exit = snapshot.exit(&target.host, target.port);
     if matches!(exit, Exit::Reject) {
         proto.reject(client, 2)?;
-        return Ok(None);
+        return Ok(Outcome::Rejected);
     }
     let open = || -> io::Result<_> {
         let remote = Arc::new(wire::dial(exit, &target)?);
@@ -246,52 +286,16 @@ fn session(shared: &Shared, id: u64, mut client: &TcpStream) -> io::Result<Optio
         let _ = proto.reject(client, 1);
     })?;
     drop(snapshot);
-    let mut remote = remote.as_ref();
+    remote.set_write_timeout(Some(wire::HANDSHAKE))?;
     proto.ready(client, remote.local_addr()?)?;
     client.write_all(&early)?;
-    let down = early.len() as u64;
-    drop(early);
-    let up = input.buffer().len() as u64;
-    for socket in [client, remote] {
-        // Winsock can leave a synchronous recv pending across shutdown.
-        socket.set_read_timeout(cfg!(windows).then_some(WINDOWS_POLL))?;
-        socket.set_write_timeout(Some(WRITE_TIMEOUT))?;
-    }
-    remote.write_all(input.buffer())?;
-    drop(input);
-    thread::scope(|scope| {
-        let upload = worker().spawn_scoped(scope, || copy(client, remote, shared))?;
-        let download = copy(remote, client, shared);
-        Ok(Some((up + upload.join().unwrap()?, down + download?)))
-    })
-}
-
-fn copy(mut source: &TcpStream, mut sink: &TcpStream, shared: &Shared) -> io::Result<u64> {
-    let result = (|| {
-        // Only bulk traffic should pay for a 64 KiB buffer in each direction.
-        const SMALL: usize = 2048;
-        let mut buf = vec![0; SMALL];
-        let mut count = 0;
-        loop {
-            let n = match source.read(&mut buf) {
-                Err(e) if shared.pending_read(&e) => continue,
-                result => result?,
-            };
-            if n == 0 {
-                return Ok(count);
-            }
-            sink.write_all(&buf[..n])?;
-            count += n as u64;
-            if n == buf.len() && n < 64 * 1024 {
-                buf.resize(if n == SMALL { 8192 } else { 64 * 1024 }, 0);
-            }
-        }
-    })();
-    if result.is_err() {
-        let _ = source.shutdown(Shutdown::Both);
-        let _ = sink.shutdown(Shutdown::Both);
-    } else {
-        let _ = sink.shutdown(Shutdown::Write);
-    }
-    result
+    (&*remote).write_all(input.buffer())?;
+    relay.submit(
+        id,
+        socket.clone(),
+        remote,
+        input.buffer().len() as u64,
+        early.len() as u64,
+    )?;
+    Ok(Outcome::Relaying)
 }

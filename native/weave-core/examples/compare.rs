@@ -53,6 +53,40 @@ fn rss(pid: u32) -> u64 {
         / 1024
 }
 
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn threads(pid: u32) -> usize {
+    fs::read_dir(format!("/proc/{pid}/task")).unwrap().count()
+}
+
+#[cfg(target_os = "macos")]
+fn threads(pid: u32) -> usize {
+    let output = Command::new("ps")
+        .args(["-M", "-p", &pid.to_string()])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    String::from_utf8(output.stdout).unwrap().lines().count() - 1
+}
+
+#[cfg(windows)]
+fn threads(pid: u32) -> usize {
+    let output = Command::new("powershell.exe")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            &format!("(Get-Process -Id {pid}).Threads.Count"),
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    String::from_utf8(output.stdout)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap()
+}
+
 struct Proxy(Child);
 impl Drop for Proxy {
     fn drop(&mut self) {
@@ -270,8 +304,54 @@ fn interop(rust: &str, reference: &str, dir: &Path, dest: SocketAddr, udp: Socke
     }
 }
 
-fn measure(program: &str, dir: &Path, rust: bool, round: usize, dest: SocketAddr, udp: SocketAddr) {
-    let label = if rust { "weave" } else { "mihomo" };
+fn capacity(proxy: SocketAddr, dest: SocketAddr, pid: u32, round: usize, label: &str) {
+    let mut peers: Vec<_> = (0..128).map(|_| tunnel(proxy, dest)).collect();
+    sleep(SETTLE);
+    let open = rss(pid);
+    let count = threads(pid);
+    let mut request = [0xa5; 1024];
+    let mut reply = [0u8; 1024];
+    let mut samples = Vec::with_capacity(1024);
+    for i in 0..1024usize {
+        let socket = &mut peers[i % 128];
+        request[..8].copy_from_slice(&(i as u64).to_be_bytes());
+        let start = Instant::now();
+        socket.write_all(&request).unwrap();
+        socket.read_exact(&mut reply).unwrap();
+        samples.push(start.elapsed().as_micros());
+        assert_eq!(reply, request);
+    }
+    samples.sort_unstable();
+    // Each round has one outstanding block per tunnel, including the idle ones.
+    let start = Instant::now();
+    let mut block = vec![0u8; 64 * 1024];
+    let mut echoed = vec![0u8; block.len()];
+    for pass in 0..16u8 {
+        block[0] = pass;
+        for (i, socket) in peers.iter_mut().enumerate() {
+            block[1] = i as u8;
+            socket.write_all(&block).unwrap();
+        }
+        for (i, socket) in peers.iter_mut().enumerate() {
+            block[1] = i as u8;
+            socket.read_exact(&mut echoed).unwrap();
+            assert!(echoed == block, "invalid response at tunnel {i}");
+        }
+    }
+    let rate = 128.0 / start.elapsed().as_secs_f64();
+    let used = rss(pid);
+    println!("CAPACITY round={round} engine={label} open128_kib={open} used128_kib={used} threads128={count} tcp_p50_us={} tcp_p95_us={} batch_mib_s={rate:.2}", samples[511],samples[972]);
+}
+
+fn measure(
+    program: &str,
+    dir: &Path,
+    label: &str,
+    round: usize,
+    dest: SocketAddr,
+    udp: SocketAddr,
+) {
+    let rust = label != "mihomo";
     let mut lines = String::new();
     for i in 0..10_000 {
         lines.push_str(&format!("DOMAIN-SUFFIX,n{i}.test,REJECT\n"));
@@ -318,6 +398,8 @@ fn measure(program: &str, dir: &Path, rust: bool, round: usize, dest: SocketAddr
     sleep(SETTLE);
     let after = rss(pid);
     println!("RESULT round={round} engine={label} idle_kib={idle} open32_kib={loaded} after_kib={after} setup_p50_us={} setup_p95_us={} echo_mib_s={rate:.2}",samples[39],samples[75]);
+    capacity(addr, dest, pid, round, label);
+    sleep(SETTLE);
     udp_measure(addr, udp, pid, round, label);
 }
 
@@ -325,18 +407,20 @@ fn main() {
     let args: Vec<_> = env::args().collect();
     assert_eq!(
         args.len(),
-        4,
-        "compare WEAVE_BIN MIHOMO_BIN EMPTY_SCRATCH_DIR"
+        5,
+        "compare WEAVE_BIN MIHOMO_BIN PREVIOUS_WEAVE_BIN EMPTY_SCRATCH_DIR"
     );
-    let dir = Path::new(&args[3]);
+    let dir = Path::new(&args[4]);
     assert!(dir.is_absolute());
     fs::create_dir(dir).unwrap();
     let dest = echo();
     let udp = udp_echo();
     interop(&args[1], &args[2], dir, dest, udp);
+    let engines = ["weave", "mihomo", "previous"];
     for round in 1..=3 {
-        for rust in [round % 2 == 1, round % 2 == 0] {
-            measure(&args[if rust { 1 } else { 2 }], dir, rust, round, dest, udp);
+        for offset in 0..3 {
+            let i = (offset + round - 1) % 3;
+            measure(&args[i + 1], dir, engines[i], round, dest, udp);
         }
     }
 }

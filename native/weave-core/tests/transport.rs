@@ -222,15 +222,7 @@ fn capacity_and_shutdown_cancel_idle_handshakes_and_relays() {
     until(|| c.stats().overloaded == 1);
     c.stop().unwrap();
     for s in [&mut client, &mut peer, &mut slow] {
-        match s.read(&mut [0]) {
-            Ok(0) => (),
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionAborted
-                ) => {}
-            other => panic!("socket still active: {other:?}"),
-        }
+        expect_closed(s);
     }
     assert!(TcpStream::connect_timeout(&addr, Duration::from_millis(500)).is_err());
 }
@@ -290,7 +282,7 @@ fn full_capacity_survives_idle_reload_then_drains() {
         c.reload(&format!("DST-PORT,{},DIRECT\nMATCH,REJECT", i + 1))
             .unwrap();
     }
-    // Cross the Windows cancellation tick and exercise both buffer sizes.
+    // Keep the connections idle across the reload, then resume in both directions.
     thread::sleep(Duration::from_millis(1200));
     for (id, (client, peer)) in tunnels.iter_mut().enumerate() {
         let bytes = vec![id as u8; [1, 2047, 2048, 2049, 32768, 32769][id % 6]];
@@ -307,4 +299,153 @@ fn full_capacity_survives_idle_reload_then_drains() {
     write!(client, "CONNECT {dest} HTTP/1.1\r\n\r\n").unwrap();
     expect(&client, b"HTTP/1.1 403 ");
     c.stop().unwrap();
+}
+
+fn tunnel(core: &Core, server: &TcpListener) -> (TcpStream, TcpStream) {
+    let mut client = open(core);
+    write!(
+        client,
+        "CONNECT {} HTTP/1.1\r\n\r\n",
+        server.local_addr().unwrap()
+    )
+    .unwrap();
+    expect(&client, OK);
+    (client, stream(server.accept().unwrap().0))
+}
+
+#[test]
+fn stalled_upload_preserves_reverse_data_neighbors_and_fin() {
+    let c = core("MATCH,DIRECT");
+    let server = listener();
+    let (mut client, mut peer) = tunnel(&c, &server);
+    let mut others: Vec<_> = (0..4).map(|_| tunnel(&c, &server)).collect();
+    // Withhold all reads on one destination until the relay has a pending write.
+    let reverse = client.try_clone().unwrap();
+    let mut block: Vec<_> = (0..65536).map(|i| (i % 251) as u8).collect();
+    thread::scope(|scope| {
+        let sender = scope.spawn(|| {
+            for seq in 0..512u32 {
+                block[..4].copy_from_slice(&seq.to_be_bytes());
+                client.write_all(&block).unwrap();
+            }
+            client.shutdown(Shutdown::Write).unwrap();
+        });
+        until(|| c.stats().tcp_backpressure > 0);
+        peer.write_all(b"still here").unwrap();
+        expect(&reverse, b"still here");
+        for (n, (sender, reader)) in others.iter_mut().enumerate() {
+            sender.write_all(&[n as u8; 7]).unwrap();
+            expect(&*reader, &[n as u8; 7]);
+        }
+        let mut received = vec![0u8; 65536];
+        for seq in 0..512u32 {
+            peer.read_exact(&mut received).unwrap();
+            assert_eq!(&received[..4], &seq.to_be_bytes());
+            assert!(received[4..]
+                .iter()
+                .enumerate()
+                .all(|(i, &b)| b == ((i + 4) % 251) as u8));
+        }
+        assert_eq!(peer.read(&mut [0]).unwrap(), 0);
+        sender.join().unwrap();
+    });
+    peer.write_all(b"tail").unwrap();
+    peer.shutdown(Shutdown::Write).unwrap();
+    expect(&client, b"tail");
+    assert_eq!(client.read(&mut [0]).unwrap(), 0);
+    drop(others);
+    until(|| c.stats().active == 0);
+    assert_eq!(c.stats().uploaded, 32 * 1024 * 1024 + 28);
+    assert_eq!(c.stats().downloaded, 14);
+    assert_eq!(c.stats().completed, 5);
+}
+
+#[test]
+fn stalled_write_expires_and_releases_capacity() {
+    let c = Core::bind(0, Policy::compile("MATCH,DIRECT").unwrap(), 1).unwrap();
+    let server = listener();
+    let (mut client, peer) = tunnel(&c, &server);
+    client
+        .set_write_timeout(Some(Duration::from_secs(15)))
+        .unwrap();
+    let start = Instant::now();
+    let sender = thread::spawn(move || {
+        let bytes = vec![0x5f; 65536];
+        for _ in 0..512 {
+            if client.write_all(&bytes).is_err() {
+                break;
+            }
+        }
+    });
+    until(|| c.stats().tcp_backpressure > 0);
+    while c.stats().active != 0 {
+        assert!(start.elapsed() < Duration::from_secs(14));
+        thread::sleep(Duration::from_millis(25));
+    }
+    assert!(start.elapsed() >= Duration::from_secs(6));
+    assert_eq!(c.stats().failed, 1);
+    drop(peer);
+    sender.join().unwrap();
+    let (mut client, peer) = tunnel(&c, &server);
+    client.write_all(b"next").unwrap();
+    expect(&peer, b"next");
+}
+
+#[test]
+fn simultaneous_admission_and_shutdown_drains_queued_tunnels() {
+    let c = core("MATCH,DIRECT");
+    let server = listener();
+    for _ in 0..3 {
+        let barrier = std::sync::Barrier::new(17);
+        thread::scope(|scope| {
+            for _ in 0..16 {
+                scope.spawn(|| {
+                    let mut client = open(&c);
+                    barrier.wait();
+                    write!(
+                        client,
+                        "CONNECT {} HTTP/1.1\r\n\r\n",
+                        server.local_addr().unwrap()
+                    )
+                    .unwrap();
+                    expect(&client, OK);
+                });
+            }
+            barrier.wait();
+            for _ in 0..16 {
+                let mut peer = stream(server.accept().unwrap().0);
+                assert_eq!(peer.read(&mut [0]).unwrap(), 0);
+            }
+        });
+        until(|| c.stats().active == 0);
+    }
+    assert_eq!(c.stats().completed, 48);
+    let mut pending: Vec<_> = (0..32).map(|_| open(&c)).collect();
+    for socket in &mut pending {
+        write!(
+            socket,
+            "CONNECT {} HTTP/1.1\r\n\r\n",
+            server.local_addr().unwrap()
+        )
+        .unwrap();
+    }
+    for socket in &pending {
+        expect(socket, OK);
+    }
+    c.stop().unwrap();
+    for socket in pending {
+        expect_closed(&socket);
+    }
+}
+
+fn expect_closed(mut s: &TcpStream) {
+    match s.read(&mut [0]) {
+        Ok(0) => (),
+        Err(e)
+            if matches!(
+                e.kind(),
+                std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionAborted
+            ) => {}
+        other => panic!("socket still active: {other:?}"),
+    }
 }

@@ -45,4 +45,6 @@ adb push target/java/classes.dex "$out/libweave_lab.so" "$out/libprobe.so" "$gue
 adb shell chmod 444 "$guest/classes.dex"
 adb shell "CLASSPATH=$guest/classes.dex app_process /system/bin WeaveProbe $guest/libweave_lab.so $guest/libprobe.so"
 cargo build --offline --locked --release --example compare --target x86_64-linux-android
+cargo build --offline --locked --release --bin weave-core --target x86_64-linux-android \
+    --manifest-path ../../.weave-previous/native/weave-core/Cargo.toml
 python3 validation/compare.py android

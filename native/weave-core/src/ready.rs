@@ -1,4 +1,4 @@
-//! Socket readiness for a single association. No callbacks or borrowed buffers escape poll.
+//! Socket readiness for TCP relays and UDP associations. No callbacks or borrowed buffers escape poll.
 use std::io;
 #[cfg(unix)]
 use std::os::fd::{AsRawFd, RawFd};
@@ -46,18 +46,32 @@ impl Ready {
         #[cfg(unix)] socket: &impl AsRawFd,
         #[cfg(windows)] socket: &impl AsRawSocket,
     ) -> usize {
+        self.interest(socket, true, false).unwrap()
+    }
+
+    pub fn interest(
+        &mut self,
+        #[cfg(unix)] socket: &impl AsRawFd,
+        #[cfg(windows)] socket: &impl AsRawSocket,
+        read: bool,
+        write: bool,
+    ) -> Option<usize> {
+        if !read && !write {
+            return None;
+        }
+        #[cfg(unix)]
+        let (input, output) = (1, 4); // POLLIN, POLLOUT
+        #[cfg(windows)]
+        let (input, output) = (0x100, 0x10); // POLLRDNORM, POLLWRNORM
         self.0.push(Entry {
             #[cfg(unix)]
             fd: socket.as_raw_fd(),
             #[cfg(windows)]
             fd: socket.as_raw_socket(),
-            #[cfg(unix)]
-            events: 1, // POLLIN
-            #[cfg(windows)]
-            events: 0x100, // POLLRDNORM
+            events: (if read { input } else { 0 }) | (if write { output } else { 0 }),
             returned: 0,
         });
-        self.0.len() - 1
+        Some(self.0.len() - 1)
     }
 
     pub fn wait(&mut self, timeout_ms: i32) -> io::Result<()> {

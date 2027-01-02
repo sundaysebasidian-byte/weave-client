@@ -25,6 +25,13 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: native/weave-core
+      - name: Check out the previous TCP engine for same-run comparison
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: a0a675ebbd25b1af78800417f4f23139de61efa2
+          path: .weave-previous
+          persist-credentials: false
+          sparse-checkout: native/weave-core
       - name: Compiler and platform
         run: rustc -Vv
       - name: Format and lint
@@ -53,9 +60,10 @@ jobs:
               LD_LIBRARY_PATH="$PWD/target/release/examples" target/probe
               ;;
           esac
-      - name: Verify Mihomo interoperability and compare paired processes
+      - name: Verify Mihomo interoperability and compare three engines
         run: |
           cargo build --offline --locked --release --example compare
+          cargo build --offline --locked --release --bin weave-core --manifest-path ../../.weave-previous/native/weave-core/Cargo.toml
           if [[ "$RUNNER_OS" == Windows ]]; then
             python validation/compare.py
           else
@@ -67,6 +75,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          persist-credentials: false
+          sparse-checkout: native/weave-core
+      - name: Check out the previous TCP engine for same-run comparison
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: a0a675ebbd25b1af78800417f4f23139de61efa2
+          path: .weave-previous
           persist-credentials: false
           sparse-checkout: native/weave-core
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd

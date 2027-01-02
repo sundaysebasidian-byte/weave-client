@@ -2,7 +2,7 @@ use crate::{
     policy::{Exit, Host},
     ready::Ready,
     wire::{self, Protocol, Target},
-    Network, Policy, Shared,
+    Network, Outcome, Policy, Shared,
 };
 use std::io::{self, ErrorKind};
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream, ToSocketAddrs, UdpSocket};
@@ -225,7 +225,7 @@ impl Association<'_> {
         Ok(Some(payload.len()))
     }
 
-    fn run(&mut self) -> io::Result<Option<(u64, u64)>> {
+    fn run(&mut self) -> io::Result<Outcome> {
         let mut ready = Ready::default();
         let mut generation = Weak::new();
         // Leave room to prepend an IPv6 source header to a full datagram.
@@ -252,7 +252,7 @@ impl Association<'_> {
                 result => result?,
             }
             if ready.signaled(client_control) || self.shared.state.lock().unwrap().stopping {
-                return Ok(Some((up, down)));
+                return Ok(Outcome::Complete(up, down));
             }
             let policy = self.shared.policy.read().unwrap();
             // A reload must invalidate cached routes and late replies from old exits.
@@ -310,11 +310,11 @@ pub(super) fn associate(
     id: u64,
     control: &TcpStream,
     source: Target,
-) -> io::Result<Option<(u64, u64)>> {
+) -> io::Result<Outcome> {
     let peer = control.peer_addr()?.ip();
     if !matches!(source.host,Host::Ip(ip) if ip.is_unspecified() || ip==peer) {
         Protocol::Socks.reject(control, 2)?;
-        return Ok(None);
+        return Ok(Outcome::Rejected);
     }
     let relay = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?;
     #[cfg(target_vendor = "apple")]
