@@ -3,9 +3,9 @@ name: Linux isolated Rust core-runtime integrity
 on:
   push:
     branches: ['feat/linux-foundation-20270101']
-    paths: ['linux/core-runtime/**', 'linux/src/core_identity.rs', 'linux/core-fixture/upstream-lock.json', '.github/workflows/linux-core-runtime.yml']
+    paths: ['linux/core-runtime/**', 'linux/src/core_identity.rs', 'linux/src/fixture_config.rs', 'linux/core-fixture/upstream-lock.json', '.github/workflows/linux-core-runtime.yml']
   pull_request:
-    paths: ['linux/core-runtime/**', 'linux/src/core_identity.rs', 'linux/core-fixture/upstream-lock.json', '.github/workflows/linux-core-runtime.yml']
+    paths: ['linux/core-runtime/**', 'linux/src/core_identity.rs', 'linux/src/fixture_config.rs', 'linux/core-fixture/upstream-lock.json', '.github/workflows/linux-core-runtime.yml']
 
 permissions:
   contents: read

@@ -255,7 +255,10 @@ impl Drop for Origin {
 }
 
 fn fixture_config(port: u16) -> String {
-    format!("mixed-port: {port}\nallow-lan: false\nbind-address: 127.0.0.1\nmode: direct\nlog-level: error\nipv6: false\ntun:\n  enable: false\ndns:\n  enable: false\n")
+    let fixture=weave_linux_foundation::fixture_config::FixtureConfig::from_port(port).expect("nonzero isolated listener");
+    let encoded=fixture.encode();
+    assert_eq!(weave_linux_foundation::fixture_config::FixtureConfig::parse(encoded.as_bytes()),Ok(fixture));
+    encoded
 }
 
 fn valid_response(bytes: &[u8]) -> bool {

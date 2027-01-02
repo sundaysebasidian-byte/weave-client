@@ -15,6 +15,8 @@ pub struct Diagnostics {
     core_state: Rc<Cell<Option<core_custody::State>>>,
     core_status: gtk::Label,
     core_check: gtk::Button,
+    preview_status: gtk::Label,
+    preview_button: gtk::Button,
 }
 struct Data {
     journal: Journal,
@@ -52,6 +54,15 @@ impl Diagnostics {
         custody.append(&core_status);
         custody.append(&core_check);
         page.append(&custody);
+        let preview=super::card(10);
+        preview.append(&super::section_title("离线配置预览"));
+        preview.append(&super::label("仅预览内置隔离示例，不载入用户文件，不保存或启用配置。", "muted"));
+        let preview_status=super::label("尚未预览。", "muted");
+        preview_status.set_selectable(true);
+        let preview_button=gtk::Button::with_label("预览内置配置 (Alt+P)");
+        preview.append(&preview_button);
+        preview.append(&preview_status);
+        page.append(&preview);
         let history = super::card(10);
         history.append(&super::section_title("本次操作记录"));
         history.append(&super::label("最近 6 条。仅当前会话，最多保留 16 条固定类型事件。", "muted"));
@@ -71,10 +82,14 @@ impl Diagnostics {
         history.append(&feedback);
         page.append(&history);
         let handle = Self { data, environment, recent, feedback, copy, clear,
-            core_state: Rc::new(Cell::new(None)), core_status, core_check };
+            core_state: Rc::new(Cell::new(None)), core_status, core_check, preview_status, preview_button };
         {
             let h=handle.clone();
             handle.core_check.connect_clicked(move |_| h.check_core());
+        }
+        {
+            let h=handle.clone();
+            handle.preview_button.connect_clicked(move |_| h.preview_fixture());
         }
         {
             let h = handle.clone();
@@ -133,6 +148,42 @@ impl Diagnostics {
         assert_eq!(self.core_status.text().as_str(),expected.text());
         assert!(self.report().contains(expected.text()));
         eprintln!("WEAVE_CORE_CUSTODY_NATIVE_UI_OK {:?} read-only-no-execution",expected);
+    }
+    fn render_fixture_preview(&self, bytes: &[u8]) -> bool {
+        use weave_linux_foundation::fixture_config::FixtureConfig;
+        match FixtureConfig::parse(bytes) {
+            Ok(value) => {
+                self.preview_status.set_text(&format!("内置示例格式已核验\n监听：127.0.0.1:{}（示例端口）\n模式：直连；局域网、IPv6、TUN、DNS 均关闭。\n未运行、未保存、未检测网络。", value.port()));
+                true
+            }
+            Err(_) => {
+                self.preview_status.set_text("示例格式不受支持；未运行、未保存。");
+                false
+            }
+        }
+    }
+    fn preview_fixture(&self) {
+        use weave_linux_foundation::fixture_config::FixtureConfig;
+        let raw=FixtureConfig::from_port(19990).expect("fixed example port").encode();
+        let valid=self.render_fixture_preview(raw.as_bytes());
+        if std::env::var_os("WEAVE_UI_SMOKE").is_some() {
+            assert!(valid);
+            assert!(self.preview_status.text().contains("127.0.0.1:19990"));
+            eprintln!("WEAVE_CONFIG_PREVIEW_NATIVE_OK typed-canonical-encoding read-only-no-execution");
+        }
+    }
+    pub fn activate_preview(&self) { self.preview_button.emit_clicked(); }
+    pub fn verify_preview_adverse(&self) {
+        use weave_linux_foundation::fixture_config::FixtureConfig;
+        let good=FixtureConfig::from_port(19990).unwrap().encode();
+        let malformed=[good.replace("allow-lan: false","allow-lan: true"),format!("{good}secret: SYNTHETIC_ONLY\n"),"x".repeat(257)];
+        for raw in malformed {
+            assert!(!self.render_fixture_preview(raw.as_bytes()));
+            assert_eq!(self.preview_status.text().as_str(),"示例格式不受支持；未运行、未保存。");
+            assert!(!self.report().contains("SYNTHETIC_ONLY"));
+        }
+        eprintln!("WEAVE_CONFIG_PREVIEW_ADVERSE_OK unsupported-field restricted-value oversize no-input-echo");
+        self.activate_preview();
     }
     fn refresh(&self) {
         let s = self.data.borrow();

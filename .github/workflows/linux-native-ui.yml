@@ -41,6 +41,8 @@ jobs:
         run: |
           cargo test --locked --manifest-path linux/ui/Cargo.toml -- --nocapture
           cargo test --locked --offline --manifest-path linux/Cargo.toml -- --nocapture
+      - name: Actual typed offline preview and adverse fixtures
+        run: dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash linux/ui/test-config-preview.sh
       - name: Actual AT-SPI accessibility and keyboard user journey
         run: dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash linux/ui/test-a11y.sh
       - name: Exercise real GTK widgets and capture native display
@@ -123,5 +125,7 @@ jobs:
           cargo build --locked --manifest-path linux/ui/Cargo.toml
           cargo test --locked --manifest-path linux/ui/Cargo.toml
           cargo test --locked --offline --manifest-path linux/Cargo.toml
+      - name: Actual ARM64 typed offline preview and adverse fixtures
+        run: dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash linux/ui/test-config-preview.sh
       - name: Native ARM64 user-local install and launcher
         run: dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash linux/ui/test-install.sh

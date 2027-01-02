@@ -536,6 +536,16 @@ fn build(app: &gtk::Application) {
         app.add_action(&action);
         app.set_accels_for_action(&format!("app.{action_name}"), &[shortcut]);
     }
+    let action=gio::SimpleAction::new("fixture-preview",None);
+    {
+        let stack=stack.clone();
+        let diagnostics=diagnostics.clone();
+        action.connect_activate(move |_,_| {
+            if stack.visible_child_name().as_deref()==Some("diagnostics") { diagnostics.activate_preview(); }
+        });
+    }
+    app.add_action(&action);
+    app.set_accels_for_action("app.fixture-preview", &["<Alt>p"]);
     let spacer = gtk::Box::new(gtk::Orientation::Vertical, 0);
     spacer.set_vexpand(true);
     sidebar.append(&spacer);
@@ -896,6 +906,13 @@ fn build(app: &gtk::Application) {
             assert!(window.is_visible());
             let actual_renderer = window.renderer().map(|r| r.type_().name().to_owned()).unwrap_or_default();
             eprintln!("WEAVE_GSK_RENDERER {actual_renderer}");
+            if target == "config-preview" {
+                nav_diagnostics.emit_clicked();
+                assert_eq!(stack.visible_child_name().as_deref(), Some("diagnostics"));
+                diagnostics.verify_preview_adverse();
+                eprintln!("WEAVE_UI_SMOKE_OK page=diagnostics width={} height={}",window.width(),window.height());
+                return;
+            }
             if target.starts_with("core-custody-") {
                 let expected=match target.as_str() {
                     "core-custody-missing"=>core_custody::State::Missing,
