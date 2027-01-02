@@ -1,13 +1,56 @@
 import SwiftUI
 
+/// The Home graph needs display labels, counts and the selected subscription's
+/// aliases, not the subscription library's raw/previous payload, source or
+/// account settings. Keep the model as the action authority.
+struct HomeSubscriptionSummary: Identifiable, Equatable {
+    let id: UUID
+    let name: String
+    let nodeCount: Int
+
+    init(_ subscription: MacSubscription) {
+        id = subscription.id
+        name = subscription.name
+        nodeCount = subscription.nodeCount
+    }
+}
+
+struct HomeLibraryPresentation: Equatable {
+    let subscriptions: [HomeSubscriptionSummary]
+    let selectedSubscriptionID: UUID?
+    let selectedAliases: [String: String]
+
+    init(_ subscriptions: [MacSubscription] = [], selectedID: UUID? = nil) {
+        self.subscriptions = subscriptions.map(HomeSubscriptionSummary.init)
+        self.selectedSubscriptionID = selectedID
+        self.selectedAliases = subscriptions.first { $0.id == selectedID }?.options?.aliases ?? [:]
+    }
+
+    var subscription: HomeSubscriptionSummary? { subscriptions.first { $0.id == selectedSubscriptionID } }
+
+    func label(_ node: String) -> String {
+        selectedAliases[node] ?? ClashNodeNames.display(node)
+    }
+
+    /// Match either the visible alias or the canonical display name. Source
+    /// names stay unchanged as the action keys.
+    func matchingNodes(_ names: [String], query: String) -> [String] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return names }
+        return names.filter { node in
+            if let alias = selectedAliases[node], alias.localizedCaseInsensitiveContains(trimmed) { return true }
+            return ClashNodeNames.display(node).localizedCaseInsensitiveContains(trimmed)
+        }
+    }
+}
+
 /// Everything the home screen shows, so it can be drawn for any state.
 struct HomeDisplay: Equatable {
     var state = MacConnectionState.stopped
     var message = ""
     var since: Date?
     var reading = LiveReading()
-    var subscriptions: [MacSubscription] = []
-    var selectedSubscriptionID: UUID?
+    var library = HomeLibraryPresentation()
     var nodes: [String] = []
     var selectedNode: String?
     var useTun = true
@@ -24,7 +67,9 @@ struct HomeDisplay: Equatable {
 
     var groupName: String? { mainGroup.flatMap { id in groups.first { $0.id == id }?.name } }
 
-    var subscription: MacSubscription? { subscriptions.first { $0.id == selectedSubscriptionID } }
+    var subscriptions: [HomeSubscriptionSummary] { library.subscriptions }
+    var selectedSubscriptionID: UUID? { library.selectedSubscriptionID }
+    var subscription: HomeSubscriptionSummary? { library.subscription }
     var unreachable: Bool { state.isConnected && reading.latency == .failed }
 
     var headline: String { ConnectionPresentation.headline(state: state, latency: reading.latency) }
@@ -214,7 +259,7 @@ struct HomeScreen: View {
     }
 
     private var exit: some View {
-        let name = display.groupName ?? display.selectedNode.map { display.subscription?.settings.aliases[$0] ?? ClashNodeNames.display($0) }
+        let name = display.groupName ?? display.selectedNode.map { display.library.label($0) }
         let monogram = name.flatMap(ExitMonogram.of)
         return HStack(spacing: 8) {
             ZStack {
@@ -442,15 +487,9 @@ private struct ExitPopover: View {
     let actions: HomeActions
     @State private var query = ""
 
-    private var nodes: [String] {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return display.nodes }
-        return display.nodes.filter { label($0).localizedCaseInsensitiveContains(trimmed) || ClashNodeNames.display($0).localizedCaseInsensitiveContains(trimmed) }
-    }
+    private var nodes: [String] { display.library.matchingNodes(display.nodes, query: query) }
 
-    private func label(_ node: String) -> String {
-        display.subscription?.settings.aliases[node] ?? ClashNodeNames.display(node)
-    }
+    private func label(_ node: String) -> String { display.library.label(node) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
