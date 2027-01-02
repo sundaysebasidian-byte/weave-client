@@ -10,6 +10,112 @@ import WeaveImport
 
 @Suite("Home screen", .serialized) @MainActor
 struct HomeScreenTests {
+    @Test func plainPaletteBitmapCacheIsBoundedExactAndReleasable() throws {
+        let cache = PaletteStaticBitmapCache()
+        let size = CGSize(width: 208, height: 64)
+        let first = try #require(cache.image(.light, size: size, scale: 2))
+        let repeatImage = try #require(cache.image(.light, size: size, scale: 2))
+        #expect(first === repeatImage)
+        #expect(first.width == 416 && first.height == 128)
+        let resized = try #require(cache.image(.light, size: CGSize(width: 224, height: 64), scale: 2))
+        #expect(resized !== first && resized.width == 448)
+        #expect(cache.count == 1)
+        let low = try #require(cache.image(.light, size: size, scale: 1))
+        #expect(low.width == 208 && low.height == 64 && low !== resized)
+        for palette in [WeavePalette.system, .whiteGreen, .dark, .paper] {
+            _ = try #require(cache.image(palette, size: size, scale: 2))
+        }
+        #expect(cache.count == 5)
+        #expect(cache.bytes > 0 && cache.bytes <= 5 * PaletteStaticBitmapCache.maxImageBytes)
+        let before = cache.bytes
+        #expect(cache.image(.sunrise, size: size, scale: 2) == nil)
+        #expect(cache.image(.light, size: CGSize(width: 512, height: 128), scale: 3) == nil)
+        #expect(cache.image(.light, size: CGSize(width: CGFloat.infinity, height: 64), scale: 2) == nil)
+        #expect(cache.image(.light, size: size, scale: 0) == nil)
+        #expect(cache.count == 5 && cache.bytes == before)
+        cache.release()
+        #expect(cache.count == 0 && cache.bytes == 0)
+    }
+
+    // Both backends render the same original artboard geometry at actual
+    // palette-card dimensions. Native anti-aliasing may differ at hairlines;
+    // guard gross color changes, orientation, clipping and opaque paper. The
+    // real product view is also captured, not just the direct CPU image.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["WEAVE_UI_SNAPSHOT_DIR"] != nil))
+    func staticPaletteBitmapsMatchNativeVectorArtwork() throws {
+        let directory = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["WEAVE_UI_SNAPSHOT_DIR"]))
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { PaletteArtwork.releaseStaticPreviews() }
+        let cache = PaletteStaticBitmapCache()
+        func rgba(_ image: CGImage) throws -> [UInt8] {
+            let width = image.width, height = image.height
+            let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+            var result = [UInt8](repeating: 0, count: width * height * 4)
+            let ok = result.withUnsafeMutableBytes { data in
+                guard let c = CGContext(data: data.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                                        bytesPerRow: width * 4, space: space,
+                                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue |
+                                            CGBitmapInfo.byteOrder32Big.rawValue) else { return false }
+                c.interpolationQuality = .none
+                c.draw(image, in: CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(height)))
+                return true
+            }
+            try #require(ok)
+            return result
+        }
+        func compare(_ a: CGImage, _ b: CGImage, label: String) throws {
+            try #require(a.width == b.width && a.height == b.height)
+            let x = try rgba(a), y = try rgba(b)
+            var sum = 0, histogram = [Int](repeating: 0, count: 256), alphaFailures = 0
+            let pixels = a.width * a.height
+            for i in stride(from: 0, to: x.count, by: 4) {
+                if x[i + 3] != 255 || y[i + 3] != 255 { alphaFailures += 1 }
+                let d0 = abs(Int(x[i]) - Int(y[i])), d1 = abs(Int(x[i + 1]) - Int(y[i + 1])), d2 = abs(Int(x[i + 2]) - Int(y[i + 2]))
+                sum += d0 + d1 + d2
+                histogram[max(d0, max(d1, d2))] += 1
+            }
+            var running = 0, p95 = 255
+            for i in 0..<256 {
+                running += histogram[i]
+                if running * 100 >= pixels * 95 { p95 = i; break }
+            }
+            let mean = Double(sum) / Double(pixels * 3)
+            let strong = Double(histogram[33...].reduce(0, +)) / Double(pixels)
+            print("PaletteRaster \(label) pixels=\(pixels) meanRGB=\(mean) p95MaxChannel=\(p95) strongFraction=\(strong) alphaFailures=\(alphaFailures)")
+            #expect(alphaFailures == 0)
+            #expect(mean <= 3.0)
+            #expect(p95 <= 14)
+            #expect(strong <= 0.03)
+        }
+        for palette in [WeavePalette.system, .light, .whiteGreen, .dark, .paper] {
+            for width in [128, 208] {
+                for scale in [1, 2] {
+                    let size = CGSize(width: CGFloat(width), height: 64)
+                    let vector = ImageRenderer(content: PaletteArtwork.vectorArtwork(palette)
+                        .frame(width: size.width, height: size.height))
+                    vector.scale = CGFloat(scale)
+                    let reference = try #require(vector.cgImage)
+                    let raster = try #require(cache.image(palette, size: size, scale: CGFloat(scale)))
+                    try compare(reference, raster, label: "\(palette.rawValue)-\(width)-\(scale)x-direct")
+                    if width == 208 && scale == 2 {
+                        PaletteArtwork.releaseStaticPreviews()
+                        let display = ImageRenderer(content: PaletteArtwork(palette: palette)
+                            .frame(width: size.width, height: size.height)
+                            .environment(\.displayScale, CGFloat(scale)))
+                        display.scale = CGFloat(scale)
+                        let displayed = try #require(display.cgImage)
+                        #expect(PaletteArtwork.cachedStaticPreviewCount == 1)
+                        try compare(reference, displayed, label: "\(palette.rawValue)-live")
+                        for (name, image) in [("vector", reference), ("bitmap", displayed)] {
+                            let png = try #require(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
+                            try png.write(to: directory.appendingPathComponent("palette-static-\(palette.rawValue)-\(name).png"))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     @Test func monogramReadsFlagsAndWholeWords() {
         #expect(ExitMonogram.of("🇯🇵 东京 01") == "JP")
         #expect(ExitMonogram.of("香港 IEPL") == "HK")

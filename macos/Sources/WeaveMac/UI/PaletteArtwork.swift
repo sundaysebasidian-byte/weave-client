@@ -1,3 +1,5 @@
+import AppKit
+import CoreGraphics
 import SwiftUI
 
 /// The picture on a theme's card: the painting itself, or for the plain themes the same small line
@@ -5,6 +7,11 @@ import SwiftUI
 struct PaletteArtwork: View {
     let palette: WeavePalette
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.displayScale) private var displayScale
+    @MainActor private static let bitmaps = PaletteStaticBitmapCache()
+
+    @MainActor static func releaseStaticPreviews() { bitmaps.release() }
+    @MainActor static var cachedStaticPreviewCount: Int { bitmaps.count }
     @State private var painting: CGImage?
 
     var body: some View {
@@ -31,8 +38,24 @@ struct PaletteArtwork: View {
                 }
             }
             .onDisappear { painting = nil }
-        } else if palette == .system {
-            // Both halves, as this one follows the Mac.
+        } else {
+            GeometryReader { geometry in
+                if WindowPresence.shared.mainWindow?.inLiveResize != true,
+                   let image = Self.bitmaps.image(palette, size: geometry.size, scale: displayScale) {
+                    Image(decorative: image, scale: displayScale)
+                        .resizable()
+                        .frame(width: geometry.size.width, height: geometry.size.height)
+                } else {
+                    Self.vectorArtwork(palette)
+                }
+            }
+        }
+    }
+
+    // The exact original composition remains the live-resize/unsupported
+    // fallback and the native reference for the CPU bitmap.
+    @ViewBuilder static func vectorArtwork(_ palette: WeavePalette) -> some View {
+        if palette == .system {
             ZStack {
                 drawing(.light)
                 drawing(.dark).mask(alignment: .trailing) {
@@ -46,52 +69,83 @@ struct PaletteArtwork: View {
         }
     }
 
-    private func drawing(_ palette: WeavePalette) -> some View {
-        let paper = Color(hex: palette.colors(dark: palette == .dark).paper)
-        return Canvas { context, size in
-            context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(paper))
-            var board = context
-            let scale = min(size.width / 160, size.height / 80)
-            board.translateBy(x: size.width / 2 - 100 * scale, y: size.height / 2 - 40 * scale)
-            board.scaleBy(x: scale, y: scale)
-            switch palette {
-            case .whiteGreen: Self.fan(board)
-            case .dark: Self.eclipse(board)
-            case .paper: Self.ink(board)
-            default: Self.silk(board)
-            }
-            let clear = paper.opacity(0)
-            if size.width > 210 * scale {
-                context.fill(Path(CGRect(origin: .zero, size: size)), with: .linearGradient(
-                    Gradient(stops: [.init(color: paper, location: 0), .init(color: clear, location: 0.18),
-                                     .init(color: clear, location: 0.82), .init(color: paper, location: 1)]),
-                    startPoint: CGPoint(x: size.width / 2 - 108 * scale, y: 0), endPoint: CGPoint(x: size.width / 2 + 108 * scale, y: 0)))
-            }
-            context.fill(Path(CGRect(origin: .zero, size: size)), with: .linearGradient(
-                Gradient(stops: [.init(color: clear, location: 0.66), .init(color: paper, location: 1)]),
-                startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
+    private static func drawing(_ palette: WeavePalette) -> some View {
+        Canvas { context, size in
+            draw(palette, on: PaletteInkSurface(context), size: size)
         }
     }
 
+    @MainActor static func rasterImage(_ palette: WeavePalette, size: CGSize, width: Int, height: Int) -> CGImage? {
+        guard width > 0, height > 0, size.width.isFinite, size.height.isFinite,
+              size.width > 0, size.height > 0,
+              let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                      bytesPerRow: 0, space: space,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue |
+                                          CGBitmapInfo.byteOrder32Big.rawValue) else { return nil }
+        // The artboard uses SwiftUI's top-left point coordinate convention.
+        context.translateBy(x: 0, y: CGFloat(height))
+        context.scaleBy(x: CGFloat(width) / size.width, y: -CGFloat(height) / size.height)
+        context.setAllowsAntialiasing(true)
+        context.setShouldAntialias(true)
+        let bitmap = PaletteBitmapDrawing(context: context, colorSpace: space)
+        let surface = PaletteInkSurface(bitmap)
+        if palette == .system {
+            draw(.light, on: surface, size: size)
+            context.saveGState()
+            context.clip(to: CGRect(x: size.width / 2, y: 0, width: size.width / 2, height: size.height))
+            draw(.dark, on: surface, size: size)
+            context.restoreGState()
+        } else {
+            draw(palette, on: surface, size: size)
+        }
+        return bitmap.failed ? nil : context.makeImage()
+    }
+
+    nonisolated private static func draw(_ palette: WeavePalette, on context: PaletteInkSurface, size: CGSize) {
+        let paper = PaletteInkTone(hex: palette.colors(dark: palette == .dark).paper)
+        context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(paper))
+        var board = context
+        let scale = min(size.width / 160, size.height / 80)
+        board.translateBy(x: size.width / 2 - 100 * scale, y: size.height / 2 - 40 * scale)
+        board.scaleBy(x: scale, y: scale)
+        switch palette {
+        case .whiteGreen: Self.fan(board)
+        case .dark: Self.eclipse(board)
+        case .paper: Self.ink(board)
+        default: Self.silk(board)
+        }
+        let clear = paper.opacity(0)
+        if size.width > 210 * scale {
+            context.fill(Path(CGRect(origin: .zero, size: size)), with: .linearGradient(
+                PaletteInkGradient(stops: [.init(color: paper, location: 0), .init(color: clear, location: 0.18),
+                                 .init(color: clear, location: 0.82), .init(color: paper, location: 1)]),
+                startPoint: CGPoint(x: size.width / 2 - 108 * scale, y: 0), endPoint: CGPoint(x: size.width / 2 + 108 * scale, y: 0)))
+        }
+        context.fill(Path(CGRect(origin: .zero, size: size)), with: .linearGradient(
+            PaletteInkGradient(stops: [.init(color: clear, location: 0.66), .init(color: paper, location: 1)]),
+            startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
+    }
+
     // Each family of curves is a single stroke, including the translucent crossings.
-    private static func threads(_ context: GraphicsContext, _ count: Int, _ colors: [UInt32], from: CGPoint, to: CGPoint,
+    nonisolated private static func threads(_ context: PaletteInkSurface, _ count: Int, _ colors: [UInt32], from: CGPoint, to: CGPoint,
                                 width: CGFloat = 0.75, _ trace: (inout Path, CGFloat) -> Void) {
         var path = Path()
         for index in 0...count { trace(&path, CGFloat(index) / CGFloat(count)) }
-        context.stroke(path, with: .linearGradient(Gradient(colors: colors.map { Color(hex: $0) }), startPoint: from, endPoint: to),
+        context.stroke(path, with: .linearGradient(PaletteInkGradient(colors: colors.map { PaletteInkTone(hex: $0) }), startPoint: from, endPoint: to),
                        lineWidth: width)
     }
 
-    private static func wash(_ context: GraphicsContext, _ color: UInt32, _ opacity: Double, _ center: CGPoint, _ radius: CGFloat) {
-        let tone = Color(hex: color)
+    nonisolated private static func wash(_ context: PaletteInkSurface, _ color: UInt32, _ opacity: Double, _ center: CGPoint, _ radius: CGFloat) {
+        let tone = PaletteInkTone(hex: color)
         context.fill(Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)),
-                     with: .radialGradient(Gradient(colors: [tone.opacity(opacity), tone.opacity(0)]), center: center,
+                     with: .radialGradient(PaletteInkGradient(colors: [tone.opacity(opacity), tone.opacity(0)]), center: center,
                                            startRadius: 0, endRadius: radius))
     }
 
-    private static func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
+    nonisolated private static func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
 
-    private static func silk(_ context: GraphicsContext) {
+    nonisolated private static func silk(_ context: PaletteInkSurface) {
         let steel: UInt32 = 0x507391, frost: UInt32 = 0xBBCFDC, white: UInt32 = 0xFFFFFF
         wash(context, frost, 0.74, point(138, 6), 94)
         threads(context, 21, [frost, steel, white, steel, frost], from: point(0, 0), to: point(200, 0), width: 0.84) { path, t in
@@ -104,7 +158,7 @@ struct PaletteArtwork: View {
         }
     }
 
-    private static func fan(_ context: GraphicsContext) {
+    nonisolated private static func fan(_ context: PaletteInkSurface) {
         let green: UInt32 = 0x367955, lime: UInt32 = 0xB3CA7B
         wash(context, lime, 0.42, point(114, 12), 85)
         threads(context, 20, [green, lime, green], from: point(53, 12), to: point(178, 45), width: 0.87) { path, t in
@@ -121,7 +175,7 @@ struct PaletteArtwork: View {
         }
     }
 
-    private static func eclipse(_ context: GraphicsContext) {
+    nonisolated private static func eclipse(_ context: PaletteInkSurface) {
         let orb = point(119, 37), pearl: UInt32 = 0xE2E8F2, night: UInt32 = 0x14161B
         wash(context, 0x717D94, 1, orb, 83)
         func disc(_ center: CGPoint, _ radius: CGFloat) -> Path {
@@ -138,19 +192,19 @@ struct PaletteArtwork: View {
                 arc.addArc(center: .zero, radius: 1, startAngle: .degrees(above ? 180 : 0), endAngle: .degrees(above ? 360 : 180), clockwise: false)
                 path.addPath(arc, transform: CGAffineTransform(scaleX: x, y: y))
             }
-            let silver = [night, pearl, 0x7A879B, pearl, night].map { Color(hex: $0) }
-            tilted.stroke(path, with: .linearGradient(Gradient(colors: silver), startPoint: point(-131, 0), endPoint: point(117, 0)), lineWidth: 0.75)
+            let silver = [night, pearl, 0x7A879B, pearl, night].map { PaletteInkTone(hex: $0) }
+            tilted.stroke(path, with: .linearGradient(PaletteInkGradient(colors: silver), startPoint: point(-131, 0), endPoint: point(117, 0)), lineWidth: 0.75)
         }
         orbit(above: true)
-        context.fill(disc(orb, 28.4), with: .linearGradient(Gradient(colors: [Color(hex: pearl), Color(hex: night)]),
+        context.fill(disc(orb, 28.4), with: .linearGradient(PaletteInkGradient(colors: [PaletteInkTone(hex: pearl), PaletteInkTone(hex: night)]),
                                                             startPoint: point(111, 17), endPoint: point(125, 58)))
-        context.fill(disc(point(orb.x + 0.6, orb.y + 0.9), 27.4), with: .color(Color(hex: night)))
+        context.fill(disc(point(orb.x + 0.6, orb.y + 0.9), 27.4), with: .color(PaletteInkTone(hex: night)))
         orbit(above: false)
-        context.fill(disc(point(46, 48), 2.1), with: .color(Color(hex: pearl)))
+        context.fill(disc(point(46, 48), 2.1), with: .color(PaletteInkTone(hex: pearl)))
     }
 
-    private static func ink(_ context: GraphicsContext) {
-        let stone = Color(hex: 0x212122), ash = Color(hex: 0xB1B1AE)
+    nonisolated private static func ink(_ context: PaletteInkSurface) {
+        let stone = PaletteInkTone(hex: 0x212122), ash = PaletteInkTone(hex: 0xB1B1AE)
         var tilted = context
         tilted.translateBy(x: 106, y: 34)
         tilted.rotate(by: .degrees(-24))
@@ -161,7 +215,7 @@ struct PaletteArtwork: View {
             let x = 17 + i * 4.5, y = 10 + i * 2.7
             path.addEllipse(in: CGRect(x: 124 - 1.1 * i - x, y: 38 + 4 * sin(i * 0.29) - y, width: x * 2, height: y * 2))
         }
-        tilted.stroke(path, with: .linearGradient(Gradient(colors: [ash, stone, ash, stone]), startPoint: point(33, 0), endPoint: point(174, 0)),
+        tilted.stroke(path, with: .linearGradient(PaletteInkGradient(colors: [ash, stone, ash, stone]), startPoint: point(33, 0), endPoint: point(174, 0)),
                       lineWidth: 0.7)
         tilted.fill(Path(ellipseIn: CGRect(x: 126 - 6.8, y: 37 - 6.8, width: 13.6, height: 13.6)), with: .color(stone))
     }
