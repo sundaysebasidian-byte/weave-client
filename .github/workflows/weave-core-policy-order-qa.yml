@@ -12,6 +12,7 @@ on:
       - 'native/weave-core/src/wire.rs'
       - 'native/weave-core/tests/transport.rs'
       - 'native/weave-core/validation/TransportTlsFixture.cs'
+      - 'native/weave-core/validation/transport_tls_fixture.py'
       - 'native/weave-core/tests/host_frame.rs'
       - 'native/weave-core/validation/check_frame_abi.py'
       - 'native/weave-core/src/main.rs'
@@ -40,5 +41,4 @@ jobs:
           $ErrorActionPreference = "Stop"
           $PSVersionTable.PSVersion
           [System.Environment]::Version
-          Add-Type -Path validation/TransportTlsFixture.cs
-          [TransportTlsFixture]::Run()
+          python validation/transport_tls_fixture.py
