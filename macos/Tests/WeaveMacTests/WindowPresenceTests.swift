@@ -3,7 +3,7 @@ import SwiftUI
 import Testing
 @testable import WeaveMac
 
-@Suite("Background and ring") @MainActor
+@Suite("Background and ring", .serialized) @MainActor
 struct WindowPresenceTests {
     @Test func theDockIconGoesOnlyWhileTheMenuBarItemIsAWayBack() {
         #expect(WindowPresence.policy(closed: false, startingInMenu: false, menuBar: true) == .regular)
@@ -17,6 +17,7 @@ struct WindowPresenceTests {
     /// allocator pass when the same window is re-presented. Count the exact
     /// callback instead of timing or forcing the production allocator.
     @Test func nativeCloseOpenCoalescesReliefForOnlyTheClosedResidence() async throws {
+        _ = NSApplication.shared
         var reliefs = 0
         var artworkReleases = 0
         let presence = WindowPresence(closeReliefDelay: .milliseconds(60),
