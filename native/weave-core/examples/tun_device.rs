@@ -9,6 +9,10 @@ use std::sync::{
 use std::time::Duration;
 use weave_core::{Policy, Tun};
 
+#[cfg(target_os = "macos")]
+#[path = "tun_device/utun.rs"]
+mod utun;
+
 #[cfg(windows)]
 #[path = "tun_device/windows.rs"]
 mod windows;
@@ -24,6 +28,16 @@ fn run(tun: &mut Tun, descriptor: &str, stop: &AtomicBool) -> io::Result<()> {
     #[cfg(target_os = "macos")]
     let offset = {
         tun.prepare_utun(device.as_fd())?;
+        let mut args = std::env::args().skip(3);
+        if let (Some(mtu), Some(batch)) = (args.next(), args.next()) {
+            return utun::run(
+                tun,
+                &device,
+                stop,
+                mtu.parse().unwrap(),
+                batch.parse().unwrap(),
+            );
+        }
         4
     };
     #[cfg(not(target_os = "macos"))]

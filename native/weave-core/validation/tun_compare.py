@@ -128,11 +128,13 @@ def measure(engine, tag, version):
                 client.terminate()
 
 
-def run_engine(directory, reference, weave, port, mode, index, queue=None):
+def run_engine(directory, reference, weave, port, mode, index, queue=None, batch=None):
     label = "weave" if mode == "weave" else f"mihomo-{mode}"
     tag = f"round={index} engine={label}"
     if queue:
         tag += f" rx_kib={queue[0]} depth={queue[1]}"
+    if batch is not None:
+        tag += f" batch={batch}"
     path = directory / f"{mode}-{index}"
     path.mkdir()
     owned(path)
@@ -140,6 +142,8 @@ def run_engine(directory, reference, weave, port, mode, index, queue=None):
     name = "WeaveBench" if mode == "weave" else f"Ref{mode}{index}"
     with adapter() as fd, log.open("wb") as stream:
         args = [weave, str(port), str(fd)]
+        if batch:
+            args.extend(["1500", str(batch)])
         if mode != "weave":
             (path / "config.yaml").write_text(config(port, mode, name, fd))
             owned(path / "config.yaml")
@@ -188,7 +192,7 @@ def main(directory):
         raise RuntimeError("requires an isolated test runner")
     if SYSTEM == "Linux" and [name for _, name in socket.if_nameindex()] != ["lo"]:
         raise RuntimeError("start in a fresh network namespace")
-    tune = sys.argv[1:] == ["--utun-queues"]
+    tune = sys.argv[1:] in (["--utun-queues"], ["--utun-batch"])
     if tune and SYSTEM != "Darwin":
         raise RuntimeError("utun queue comparison requires macOS")
     reference = None if tune else Path(os.environ["WEAVE_TEST_MIHOMO"]).resolve()
@@ -203,7 +207,15 @@ def main(directory):
             assert ready == "FIXTURE"
             engines = ["weave", "mixed", "gvisor"]
             losses = []
-            if tune:
+            if sys.argv[1:] == ["--utun-batch"]:
+                batches = [0, 8, 16, 32, 64]
+                index = 0
+                for _ in range(3):
+                    for batch in batches:
+                        index += 1
+                        losses.extend(run_engine(directory, None, weave, int(number), "weave", index, batch=batch))
+                    batches = batches[2:] + batches[:2]
+            elif tune:
                 queues = [(512, 64), (6144, 64), (1024, 256), (2048, 512), (4096, 1024)]
                 index = 0
                 for _ in range(3):
