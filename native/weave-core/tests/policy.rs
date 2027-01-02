@@ -171,3 +171,206 @@ fn deep_groups_are_compiled_iteratively() {
     assert!(p.select("g8192", "DIRECT").unwrap());
     assert_eq!(p.route("second.test", 1), Some("DIRECT"));
 }
+
+#[test]
+fn generated_port_transport_conjunction_matches_existing_order() {
+    use weave_core::Network;
+    let canonical = Policy::compile(
+        "DOMAIN,first.test,DIRECT\nAND,((NETWORK,UDP),(DST-PORT,1/443/1000-1003/65535)),REJECT\nMATCH,DIRECT",
+    )
+    .unwrap();
+    let generated = Policy::compile(
+        "DOMAIN,first.test,DIRECT\nAND,((DST-PORT,1/443/1000-1003/65535),(NETWORK,UDP)),REJECT\nMATCH,DIRECT",
+    )
+    .unwrap();
+    for host in ["first.test", "other.test", "127.0.0.1", "::1"] {
+        for network in [Network::Tcp, Network::Udp] {
+            for port in [
+                1, 2, 442, 443, 444, 999, 1000, 1001, 1002, 1003, 1004, 65534, 65535,
+            ] {
+                assert_eq!(
+                    generated.route_network(host, port, network),
+                    canonical.route_network(host, port, network),
+                    "{host}:{port} {network:?}"
+                );
+            }
+        }
+    }
+    assert_eq!(
+        generated.route_network("other.test", 443, Network::Udp),
+        Some("REJECT")
+    );
+    assert_eq!(
+        generated.route_network("other.test", 443, Network::Tcp),
+        Some("DIRECT")
+    );
+    assert_eq!(
+        generated.route_network("first.test", 443, Network::Udp),
+        Some("DIRECT")
+    );
+    for line in [
+        "AND,((DST-PORT,443),(NETWORK,UDP),REJECT",
+        "AND,((DST-PORT,443),(NETWORK,SCTP)),REJECT",
+        "AND,((DST-PORT,0),(NETWORK,UDP)),REJECT",
+        "AND,((DST-PORT,443-80),(NETWORK,UDP)),REJECT",
+        "AND,((DST-PORT,443),(NETWORK,UDP),(DOMAIN,x.test)),REJECT",
+    ] {
+        assert!(
+            Policy::compile(&format!("{line}\nMATCH,DIRECT")).is_err(),
+            "{line}"
+        );
+    }
+}
+
+#[test]
+fn generated_domain_conjunctions_keep_first_match_and_name_boundaries() {
+    use weave_core::Network::{Tcp, Udp};
+    let policy = Policy::compile(
+        "DOMAIN,first.test,DIRECT
+        AND,((DOMAIN,first.test),(NETWORK,UDP)),REJECT
+        AND,((DOMAIN,networkonly.test),(NETWORK,TCP)),REJECT
+        AND,((DOMAIN,Exact.Test.),(DST-PORT,443),(NETWORK,TCP)),REJECT
+        AND,((DOMAIN-SUFFIX,local.test),(NETWORK,UDP)),REJECT
+        AND,((DOMAIN-KEYWORD,frag),(DST-PORT,1000-1003/65535)),REJECT
+        DOMAIN,exact.test,DIRECT
+        DST-PORT,8000,REJECT
+        AND,((DOMAIN,late.test),(DST-PORT,8000)),DIRECT
+        MATCH,DIRECT",
+    )
+    .unwrap();
+    for (host, port, protocol, expected) in [
+        ("first.test", 53, Udp, "DIRECT"),
+        ("networkonly.test", 443, Tcp, "REJECT"),
+        ("networkonly.test", 443, Udp, "DIRECT"),
+        ("EXACT.test.", 443, Tcp, "REJECT"),
+        ("exact.test", 443, Udp, "DIRECT"),
+        ("exact.test", 444, Tcp, "DIRECT"),
+        ("local.test", 53, Udp, "REJECT"),
+        ("a.local.test", 53, Udp, "REJECT"),
+        ("notlocal.test", 53, Udp, "DIRECT"),
+        ("local.test", 53, Tcp, "DIRECT"),
+        ("bigFRAG.test", 1000, Tcp, "REJECT"),
+        ("bigfrag.test", 1003, Udp, "REJECT"),
+        ("bigfrag.test", 65535, Udp, "REJECT"),
+        ("bigfrag.test", 999, Tcp, "DIRECT"),
+        ("bigfrag.test", 1004, Tcp, "DIRECT"),
+        ("late.test", 8000, Tcp, "REJECT"),
+        ("127.0.0.1", 443, Tcp, "DIRECT"),
+        ("::1", 443, Tcp, "DIRECT"),
+    ] {
+        assert_eq!(
+            policy.route_network(host, port, protocol),
+            Some(expected),
+            "{host}:{port} {protocol:?}"
+        );
+    }
+    let opposite = Policy::compile(
+        "AND,((DOMAIN,example.test),(NETWORK,TCP),(DST-PORT,443)),REJECT\nMATCH,DIRECT",
+    )
+    .unwrap();
+    assert_eq!(
+        opposite.route_network("example.test", 443, Tcp),
+        Some("REJECT")
+    );
+    assert_eq!(
+        opposite.route_network("example.test", 443, Udp),
+        Some("DIRECT")
+    );
+}
+
+#[test]
+fn unsupported_or_ambiguous_domain_conjunctions_fail_closed() {
+    for line in [
+        "AND,((DOMAIN,foo.test),(NETWORK,TCP),(NETWORK,UDP)),REJECT",
+        "AND,((DOMAIN,foo.test),(DST-PORT,443),(DST-PORT,80)),REJECT",
+        "AND,((DOMAIN,foo.test),(NETWORK,TCP),REJECT",
+        "AND,((DOMAIN,foo.test),(NETWORK,TCP))),REJECT",
+        "AND,((DOMAIN,foo.test),(NETWORK,TCP),(DST-PORT,443),(NETWORK,UDP)),REJECT",
+        "AND,((DOMAIN,foo.test),(UID,100)),REJECT",
+        "AND,((DOMAIN,foo.test),(PROCESS-NAME,app)),REJECT",
+        "AND,((DOMAIN,foo.test),(DST-PORT,0)),REJECT",
+        "AND,((DOMAIN,foo.test),(DST-PORT,65536)),REJECT",
+        "AND,((DOMAIN,foo.test),(DST-PORT,443-80)),REJECT",
+        "AND,((DOMAIN,foo.test),(NETWORK,SCTP)),REJECT",
+        "AND,((DOMAIN,foo.test),(NETWORK,TCP)),unknown",
+        "AND,((DOMAIN,),(NETWORK,TCP)),REJECT",
+        "AND,((DOMAIN-KEYWORD,fo(o),(NETWORK,TCP)),REJECT",
+        "OR,((DOMAIN,foo.test),(NETWORK,TCP)),REJECT",
+        "AND,((IP-CIDR,127.0.0.0/8),(NETWORK,TCP)),REJECT",
+    ] {
+        assert_eq!(
+            Policy::compile(&format!("{line}\nMATCH,DIRECT")).err(),
+            Some(InvalidLine(1)),
+            "{line}"
+        );
+    }
+}
+
+#[test]
+fn generated_literal_network_conjunctions_share_prefix_and_first_match_semantics() {
+    use weave_core::Network::{Tcp, Udp};
+    let policy = Policy::compile(
+        "IP-CIDR,192.0.2.1/32,DIRECT,no-resolve
+        AND,((IP-CIDR,192.0.2.99/24,no-resolve),(DST-PORT,443),(NETWORK,TCP)),REJECT
+        AND,((IP-CIDR6,2001:db8::1/32,no-resolve),(NETWORK,UDP)),REJECT
+        AND,((IP-CIDR,0.0.0.0/0,no-resolve),(DST-PORT,53)),REJECT
+        AND,((IP-CIDR6,::/0,no-resolve),(DST-PORT,853)),REJECT
+        AND,((IP-CIDR6,::1/128,no-resolve),(NETWORK,TCP)),REJECT
+        AND,((IP-CIDR,203.0.113.7/32,no-resolve),(NETWORK,UDP)),REJECT
+        DST-PORT,8000,REJECT
+        AND,((IP-CIDR,198.51.100.0/24,no-resolve),(DST-PORT,8000)),DIRECT
+        MATCH,DIRECT",
+    )
+    .unwrap();
+    for (host, port, protocol, expected) in [
+        ("192.0.2.1", 443, Tcp, "DIRECT"),
+        ("192.0.2.0", 443, Tcp, "REJECT"),
+        ("192.0.2.255", 443, Tcp, "REJECT"),
+        ("192.0.3.0", 443, Tcp, "DIRECT"),
+        ("192.0.2.2", 443, Udp, "DIRECT"),
+        ("192.0.2.2", 444, Tcp, "DIRECT"),
+        ("2001:db8::1", 443, Udp, "REJECT"),
+        ("2001:db9::1", 443, Udp, "DIRECT"),
+        ("2001:db8::1", 443, Tcp, "DIRECT"),
+        ("127.0.0.1", 53, Udp, "REJECT"),
+        ("::1", 53, Udp, "DIRECT"),
+        ("::2", 853, Tcp, "REJECT"),
+        ("127.0.0.1", 853, Tcp, "DIRECT"),
+        ("::1", 443, Tcp, "REJECT"),
+        ("::2", 443, Tcp, "DIRECT"),
+        ("203.0.113.7", 443, Udp, "REJECT"),
+        ("203.0.113.8", 443, Udp, "DIRECT"),
+        ("203.0.113.7", 443, Tcp, "DIRECT"),
+        ("198.51.100.1", 8000, Tcp, "REJECT"),
+        ("n.example.test", 53, Udp, "DIRECT"),
+        ("n.example.test", 853, Tcp, "DIRECT"),
+    ] {
+        assert_eq!(
+            policy.route_network(host, port, protocol),
+            Some(expected),
+            "{host}:{port} {protocol:?}"
+        );
+    }
+}
+
+#[test]
+fn literal_network_conjunctions_reject_resolution_or_wrong_family() {
+    for line in [
+        "AND,((IP-CIDR,192.0.2.0/24),(DST-PORT,443)),REJECT",
+        "AND,((IP-CIDR,192.0.2.0/24,resolve),(DST-PORT,443)),REJECT",
+        "AND,((IP-CIDR,192.0.2.0/33,no-resolve),(NETWORK,TCP)),REJECT",
+        "AND,((IP-CIDR6,::1/129,no-resolve),(NETWORK,TCP)),REJECT",
+        "AND,((IP-CIDR,::1/32,no-resolve),(NETWORK,TCP)),REJECT",
+        "AND,((IP-CIDR6,192.0.2.0/32,no-resolve),(NETWORK,TCP)),REJECT",
+        "AND,((IP-CIDR,host.test/24,no-resolve),(NETWORK,TCP)),REJECT",
+        "AND,((IP-CIDR,192.0.2.0/24,no-resolve),(NETWORK,TCP),(NETWORK,UDP)),REJECT",
+        "AND,((IP-CIDR,192.0.2.0/24,no-resolve),(DST-PORT,0)),REJECT",
+        "AND,((IP-CIDR,192.0.2.0/24,no-resolve),(DST-PORT,443)),missing",
+    ] {
+        assert_eq!(
+            Policy::compile(&format!("{line}\nMATCH,DIRECT")).err(),
+            Some(InvalidLine(1)),
+            "{line}"
+        );
+    }
+}

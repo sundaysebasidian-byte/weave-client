@@ -1,3 +1,4 @@
+mod conjunction;
 mod groups;
 pub use groups::InvalidSelection;
 use groups::{Choice, Definition, Groups};
@@ -29,10 +30,7 @@ struct Networks {
 
 impl Networks {
     fn insert(&mut self, ip: IpAddr, length: u32, hit: Hit) -> Option<()> {
-        let bits: u32 = if ip.is_ipv4() { 32 } else { 128 };
-        let host_bits = bits.checked_sub(length)?;
-        let mask = u128::MAX.checked_shl(host_bits).unwrap_or(0);
-        let key = numeric(ip) & mask;
+        let (mask, key) = network_key(ip, length)?;
         if let Some((_, map)) = self.prefixes.iter_mut().find(|(m, _)| *m == mask) {
             map.entry(key).or_insert(hit);
         } else {
@@ -47,6 +45,13 @@ impl Networks {
             best.consider(entries.get(&(address & mask)));
         }
     }
+}
+
+fn network_key(ip: IpAddr, length: u32) -> Option<(u128, u128)> {
+    let bits: u32 = if ip.is_ipv4() { 32 } else { 128 };
+    let host_bits = bits.checked_sub(length)?;
+    let mask = u128::MAX.checked_shl(host_bits).unwrap_or(0);
+    Some((mask, numeric(ip) & mask))
 }
 
 fn numeric(ip: IpAddr) -> u128 {
@@ -102,6 +107,7 @@ pub(crate) struct Rules {
     exact: HashMap<String, Hit>,
     suffix: HashMap<String, Hit>,
     keywords: Vec<(String, Hit)>,
+    conjunctions: Vec<conjunction::Conjunction>,
     v4: Networks,
     v6: Networks,
     ports: Vec<PortRule>,
@@ -195,6 +201,7 @@ impl Policy {
             exact: HashMap::new(),
             suffix: HashMap::new(),
             keywords: Vec::new(),
+            conjunctions: Vec::new(),
             v4: Networks::default(),
             v6: Networks::default(),
             ports: Vec::new(),
@@ -291,11 +298,25 @@ impl Policy {
                 policy.groups = Groups::compile(std::mem::take(&mut definitions), &mut labels)?;
                 in_rules = true;
             }
+            if parts[0] == "AND" && conjunction::Conjunction::supports(parts.get(1).copied()) {
+                let hit = Hit {
+                    line: i,
+                    exit: *labels.get(parts.last().ok_or(bad)?).ok_or(bad)?,
+                };
+                let rule = conjunction::Conjunction::compile(&parts, hit).ok_or(bad)?;
+                policy.conjunctions.push(rule);
+                continue;
+            }
             let mut network = None;
             let (kind, value, label) = match parts.as_slice() {
                 ["AND", "((NETWORK", proto, "(DST-PORT", ports, label] => {
                     network = Some(Network::parse(proto.strip_suffix(')').ok_or(bad)?).ok_or(bad)?);
                     ("DST-PORT", ports.strip_suffix("))").ok_or(bad)?, *label)
+                }
+                ["AND", "((DST-PORT", ports, "(NETWORK", proto, label] => {
+                    let proto = proto.strip_suffix("))").ok_or(bad)?;
+                    network = Some(Network::parse(proto).ok_or(bad)?);
+                    ("DST-PORT", ports.strip_suffix(')').ok_or(bad)?, *label)
                 }
                 ["MATCH", label] => ("MATCH", "", *label),
                 ["IP-CIDR" | "IP-CIDR6", value, label, "no-resolve"] => (parts[0], *value, *label),
@@ -393,6 +414,15 @@ impl Policy {
                         break;
                     }
                 }
+            }
+        }
+        for rule in &self.rules.conjunctions {
+            if rule.hit.line >= best.line {
+                break;
+            }
+            if rule.matches(host, port, protocol) {
+                best = rule.hit;
+                break;
             }
         }
         for &PortRule {
