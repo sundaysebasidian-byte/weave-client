@@ -13,7 +13,10 @@ pub(super) fn reply_started(ready: io::Result<bool>) -> io::Result<bool> {
         Err(e)
             if matches!(
                 e.kind(),
-                ErrorKind::BrokenPipe | ErrorKind::ConnectionReset | ErrorKind::UnexpectedEof
+                ErrorKind::BrokenPipe
+                    | ErrorKind::ConnectionAborted
+                    | ErrorKind::ConnectionReset
+                    | ErrorKind::UnexpectedEof
             ) =>
         {
             Ok(false)

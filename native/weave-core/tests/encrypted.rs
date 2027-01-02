@@ -39,6 +39,7 @@ impl TlsStream for Reply {
     fn send_next(&mut self, req: &[u8], _: Instant) -> io::Result<()> {
         self.body = Cursor::new(match self.mode {
             "stale-peer" => vec![],
+            "aborted-idle" => return Err(ErrorKind::ConnectionAborted.into()),
             "bad-on-reuse" => Fixture("mismatch").response(req),
             mode => Fixture(mode).response(req),
         });
@@ -382,6 +383,7 @@ fn sequential_unrelated_queries_reuse_authenticated_streams() {
         for (mode, expected) in [
             ("", (1, 3, 0)),
             ("stale-peer", (4, 0, 3)),
+            ("aborted-idle", (4, 0, 3)),
             ("bad-on-reuse", (1, 1, 0)),
             ("close", if kind == DOH { (4, 0, 0) } else { (1, 3, 0) }),
         ] {
