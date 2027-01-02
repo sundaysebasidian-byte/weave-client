@@ -191,6 +191,19 @@ impl Batch {
     }
 }
 
+#[cfg(feature = "device-test")]
+fn fragment(frame: &[u8], counts: &mut [u64; 2]) {
+    match frame {
+        [first, ..]
+            if first >> 4 == 4 && frame.len() >= 20 && (frame[6] & 0x3f != 0 || frame[7] != 0) =>
+        {
+            counts[0] += 1
+        }
+        [first, ..] if first >> 4 == 6 && frame.get(6) == Some(&44) => counts[1] += 1,
+        _ => (),
+    }
+}
+
 pub fn run(
     tun: &mut Tun,
     device: &std::fs::File,
@@ -204,18 +217,25 @@ pub fn run(
         .unwrap_or(0);
     let mut input = Batch::new(mtu, count);
     let mut output = Batch::new(mtu, count);
+    #[cfg(feature = "device-test")]
+    let (mut incoming, mut outgoing) = ([0; 2], [0; 2]);
     println!("DEVICE_READY");
     while !stop.load(Ordering::Relaxed) {
         input.receive(device, shallow)?;
         let mut result = Ok(());
         let mut send = |packet: &[u8]| {
+            #[cfg(feature = "device-test")]
+            fragment(packet, &mut outgoing);
             if result.is_ok() {
                 result = output.queue(fd, packet);
             }
         };
         for i in 0..input.used {
             let start = i * input.stride;
-            tun.input(&input.bytes[start + 4..start + input.sizes[i]], &mut send)?;
+            let frame = &input.bytes[start + 4..start + input.sizes[i]];
+            #[cfg(feature = "device-test")]
+            fragment(frame, &mut incoming);
+            tun.input(frame, &mut send)?;
         }
         // Never hold a partial batch across a blocking poll.
         let wait = if input.used == 0 {
@@ -227,6 +247,8 @@ pub fn run(
         result?;
         output.flush(device, shallow != 0)?;
     }
+    #[cfg(feature = "device-test")]
+    println!("DEVICE_FRAGMENTS ipv4_ipv6 from_os={incoming:?} to_os={outgoing:?}");
     println!(
         "DEVICE_BATCH count={count} shallow={shallow} input={} read_calls={} output={} write_calls={}",
         input.frames, input.calls, output.frames, output.calls

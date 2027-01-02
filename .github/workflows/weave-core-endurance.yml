@@ -49,15 +49,15 @@ jobs:
       - name: Mixed traffic and authenticated DNS on Android
         run: bash validation/android.sh --endurance
   live-desktop:
-    if: contains(github.event.head_commit.message, '[live-desktop]') || contains(github.event.head_commit.message, '[live-test]')
+    if: contains(github.event.head_commit.message, '[live-utun]') || contains(github.event.head_commit.message, '[live-desktop]') || contains(github.event.head_commit.message, '[live-test]')
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, macos-26]
+        os: ${{ fromJSON(contains(github.event.head_commit.message, '[live-utun]') && '["macos-26"]' || '["windows-2025","macos-26"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 355
     env:
-      WEAVE_DEVICE_SECONDS: ${{ contains(github.event.head_commit.message, '[live-test]') && '17280' || '60' }}
+      WEAVE_DEVICE_SECONDS: ${{ (contains(github.event.head_commit.message, '[live-test]') || contains(github.event.head_commit.message, '[live-utun]')) && '17280' || '60' }}
     steps:
       - *checkout
       - name: Drive the system adapter with long TCP, short TCP, UDP, DoT and DoH

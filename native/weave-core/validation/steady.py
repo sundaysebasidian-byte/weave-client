@@ -64,6 +64,21 @@ def finish(tcp, trailer=b""):
     assert tunnel.exact(tcp, len(trailer)) == trailer and tcp.recv(1) == b""
 
 
+class Echo(socketserver.BaseRequestHandler):
+    def handle(self):
+        packet, server = self.request
+        server.sendto(packet, self.client_address)
+        self.server.names += 1
+
+
+def fragment_stats():
+    for proto in ("ip", "ip6"):
+        report = subprocess.run(["netstat", "-s", "-p", proto], capture_output=True, text=True)
+        for line in report.stdout.splitlines():
+            if any(term in line for term in ("fragment", "reassembled", "dropped due to")):
+                print(f"DEVICE_KERNEL {proto}", line.strip(), flush=True)
+
+
 def drive(pid, seconds, tcp_port, udp_port):
     with ExitStack() as stack:
         channels = []
@@ -82,7 +97,13 @@ def drive(pid, seconds, tcp_port, udp_port):
                 elapsed = secure(udp, tcp, f"{tick:04x}.{'doh' if idx == 0 else 'dot'}.test")
                 samples.append(elapsed)
                 block = payload[:6153 if (tick + idx) % 4 == 0 else 1280]
-                assert exchange(peer, block) == block
+                try:
+                    assert exchange(peer, block) == block
+                except (OSError, AssertionError):
+                    print(f"DEVICE_UDP_FAILURE round={tick+1} v={4 + idx*2} size={len(block)}", flush=True)
+                    if SYSTEM == "Darwin":
+                        fragment_stats()
+                    raise
             persistent.sendall(payload)
             assert tunnel.exact(persistent, len(payload)) == payload
             with stream(channels[1][2], tcp_port) as client:
@@ -122,7 +143,7 @@ def main(root):
         dns = stack.enter_context(tunnel.fixture(socketserver.UDPServer, tunnel.Dns))
         dns.label = b"\x04item"
         tcp = stack.enter_context(tunnel.fixture(socketserver.ThreadingTCPServer, tunnel.Tcp))
-        udp = stack.enter_context(tunnel.fixture(socketserver.UDPServer, tunnel.Udp))
+        udp = stack.enter_context(tunnel.fixture(socketserver.UDPServer, Echo))
         server = stack.enter_context(encrypted.Server(root))
         thread = threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True)
         thread.start()
@@ -149,19 +170,26 @@ def main(root):
                 if SYSTEM == "Windows":
                     tunnel.windows_addresses("WeaveBench")
                 time.sleep(0.75)
+                if SYSTEM == "Darwin":
+                    fragment_stats()
                 drive(engine.pid, seconds, tcp.server_address[1], udp.server_address[1])
                 time.sleep(0.2)
-                engine.communicate(b"stop\n", timeout=15)
-                assert engine.returncode == 0
+                assert engine.poll() is None
             finally:
                 if engine.poll() is None:
-                    engine.terminate()
-                    engine.wait(timeout=15)
+                    # Ask the pump for its final counters even on a failed exchange.
+                    try:
+                        engine.communicate(b"stop\n", timeout=15)
+                    except subprocess.TimeoutExpired:
+                        engine.terminate()
+                        engine.wait(timeout=15)
+                        raise
                 print(log.read_text(errors="replace")[-3000:], flush=True)
-                print("DEVICE_SERVER", dict(server.counts), "plain", dns.names, flush=True)
+                print("DEVICE_SERVER", dict(server.counts), "plain", dns.names, "udp_echo", udp.names, flush=True)
+            assert engine.returncode == 0
         assert server.counts == {"authenticated": 2, "DoH1": seconds, "DoH28": seconds,
                                  "DoT1": seconds, "DoT28": seconds}
-        assert dns.names >= 1
+        assert dns.names >= 1 and udp.names == seconds * 2
     print(f"DEVICE_LOAD_OK platform={SYSTEM} seconds={seconds} authenticated=2 messages={4*seconds}", flush=True)
 
 
