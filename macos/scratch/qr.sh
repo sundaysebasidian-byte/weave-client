@@ -21,29 +21,16 @@ on run
     set {x, y} to position of window 1
     click at {x + 100, y + 115 + 39 * 3}
     delay 2
-    set seen to ""
-    set all to entire contents of window 1
-    repeat with e in all
+    repeat with e in (get entire contents of window 1)
       try
-        if role of e is "AXButton" then
-          set t to ""
-          try
-            set t to t & (name of e as text)
-          end try
-          try
-            set t to t & "/" & (description of e as text)
-          end try
-          try
-            set t to t & "/" & (title of e as text)
-          end try
-          set seen to seen & "; " & t
-          if t contains "QR" then
-            click e
-            return "clicked " & t
-          end if
+        if role of e is "AXTextField" then
+          set {ex, ey} to position of e
+          set {ew, eh} to size of e
         end if
       end try
     end repeat
+    click at {ex + 146, ey + eh / 2 + 63}
+    set seen to "field " & ex & "," & ey & " " & ew & "x" & eh
     return seen
   end tell
 end run
