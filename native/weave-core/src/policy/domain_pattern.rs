@@ -136,8 +136,21 @@ mod borrowed_validation_tests {
     #[test]
     fn borrowed_domain_pattern_matches_legacy_host_name_admission() {
         let tokens = [
-            "0", "12", "0x", "0X", "0XFF", "AbC", "a", "-a", "a-", "a_b", "", "é", "::1",
-            "192.0.2.1", "foo",
+            "0",
+            "12",
+            "0x",
+            "0X",
+            "0XFF",
+            "AbC",
+            "a",
+            "-a",
+            "a-",
+            "a_b",
+            "",
+            "é",
+            "::1",
+            "192.0.2.1",
+            "foo",
         ];
         let mut values = Vec::new();
         for left in tokens {
