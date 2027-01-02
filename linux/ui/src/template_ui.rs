@@ -1,6 +1,8 @@
 //! Explicit non-secret template save/list/delete. The separate typed store
 //! never stores imported file paths, original bytes, endpoints or credentials.
 use gtk::{gio,glib,prelude::*};
+mod home_refresh_lane;
+use home_refresh_lane::{HomeRefreshLane, RefreshDisposition, disposition};
 use std::{cell::{Cell,RefCell},path::PathBuf,rc::Rc};
 use weave_linux_foundation::{fixture_config::FixtureConfig,
     local_workspace::{LocalError,TemplateMutation,TemplateSnapshot,TemplateStore,TemplateExportError,RememberedTemplate,TemplateBackupReview,TemplateRecoveryReview,TemplatePreviousReview,RecoveryKind}};
@@ -28,6 +30,7 @@ pub struct Templates {
     applied_port:Rc<Cell<Option<u16>>>,
     applied_review:Rc<RefCell<Option<(TemplateSnapshot,u16)>>>,
     home_generation:Rc<Cell<u64>>,
+    home_refresh:Rc<HomeRefreshLane>,
     home_status:gtk::Label,
     home_check:gtk::Button,
     remembered:Rc<RefCell<Option<RememberedTemplate>>>,
@@ -176,7 +179,7 @@ impl Templates {
         let status=super::label("尚未保存；查看列表不会创建资料。","muted");
         body.append(&status);
         let h=Self{store,preview:Rc::new(Cell::new(None)),external_preview_busy:Rc::new(Cell::new(false)),
-            applied_port:Rc::new(Cell::new(None)),applied_review:Rc::new(RefCell::new(None)),home_generation:Rc::new(Cell::new(0)),home_status,home_check,remembered:Rc::new(RefCell::new(None)),remember_status,home_remember,home_forget,on_preview:Rc::new(on_preview),busy:Rc::new(Cell::new(false)),
+            applied_port:Rc::new(Cell::new(None)),applied_review:Rc::new(RefCell::new(None)),home_generation:Rc::new(Cell::new(0)),home_refresh:Rc::new(HomeRefreshLane::default()),home_status,home_check,remembered:Rc::new(RefCell::new(None)),remember_status,home_remember,home_forget,on_preview:Rc::new(on_preview),busy:Rc::new(Cell::new(false)),
             writing:Rc::new(Cell::new(false)),close_after:Rc::new(Cell::new(false)),close_refused:Rc::new(RefCell::new(None)),window:Rc::new(glib::WeakRef::new()),
             snapshot:Rc::new(RefCell::new(None)),delete_review:Rc::new(Cell::new(None)),save,manage,panel,list,delete,apply,export,export_status,export_dialog:Rc::new(RefCell::new(None)),preflight,preflight_status,manual_panel,manual_input,manual_create,manual_replace,manual_confirm,manual_status,manual_review:Rc::new(RefCell::new(None)),preflight_generation:Rc::new(Cell::new(0)),status,
             undo:Rc::new(RefCell::new(None)),undo_reviewed:Rc::new(Cell::new(false)),undo_focus_generation:Rc::new(Cell::new(0)),undo_panel,undo_review,undo_confirm,undo_cancel,undo_status,backup_import,backup_export,backup_cancel,backup_confirm,backup_status,backup_review:Rc::new(RefCell::new(None)),backup_generation:Rc::new(Cell::new(0)),
@@ -665,30 +668,48 @@ impl Templates {
     /// Explicit operations still own their stronger exact acceptance;
     /// this observation cannot overwrite a newer selection or manual check.
     pub fn refresh_home_selection(&self){
-        if self.busy.get()||self.external_preview_busy.get(){return;}
-        let Some(store)=self.store.clone()else{return;};
-        let Some((expected,port))=self.applied_review.borrow().clone()else{return;};
+        if self.busy.get()||self.external_preview_busy.get()||self.store.is_none(){return;}
+        let Some(port)=self.applied_review.borrow().as_ref().map(|(_,port)|*port)else{return;};
         self.invalidate_home_readiness();
         let generation=self.home_generation.get();
         self.home_status.set_text(&format!("正在重新确认选用的保存模板 {port}…未启用连接。"));
+        // Navigation may repeat before disk I/O finishes. Keep only the newest
+        // requested generation; do not queue one blocking job per entry.
+        if !self.home_refresh.request(generation){return;}
         let h=self.clone();
         glib::MainContext::default().spawn_local(async move{
-            let exact=expected.clone();
-            let result=gio::spawn_blocking(move ||store.reviewed_template(&exact,port)).await.unwrap_or(Err(LocalError::Io));
-            if h.home_generation.get()!=generation||h.applied_review.borrow().as_ref()!=Some(&(expected,port)){return;}
-            match result{
-                Ok(_)=>{
-                    h.home_status.set_text(&format!("保存的直连模板 {port} 仍一致；本机核心须手动核验。未启用连接。"));
-                    if Self::smoke(){eprintln!("WEAVE_HOME_SELECTION_REFRESH_CURRENT port={port} exact-read-only");}
+            while let Some(generation)=h.home_refresh.next(){
+                match disposition(generation,h.home_generation.get(),h.busy.get()||h.external_preview_busy.get()){
+                    RefreshDisposition::Superseded=>continue,
+                    RefreshDisposition::Busy=>{h.invalidate_home_readiness();continue;}
+                    RefreshDisposition::Current=>{}
                 }
-                Err(_)=>{
-                    h.invalidate_list();h.clear_applied();
-                    h.home_status.set_text("选用的保存模板已变化或不可读；请到本地配置重新选用。");
-                    if h.remembered.borrow().as_ref().and_then(RememberedTemplate::port).is_some(){h.remember_status.set_text("记住项可能已变化；重启仍须准确核验资料，不会直接恢复。");}
-                    if Self::smoke(){eprintln!("WEAVE_HOME_SELECTION_REFRESH_STALE exact-read-only");}
+                let Some(store)=h.store.clone()else{h.invalidate_home_readiness();continue;};
+                let Some((expected,port))=h.applied_review.borrow().clone()else{h.invalidate_home_readiness();continue;};
+                let exact=expected.clone();
+                // At most one read-only Home refresh is outstanding. A newer
+                // admitted request will re-read, rather than reuse this result.
+                let result=gio::spawn_blocking(move ||store.reviewed_template(&exact,port)).await.unwrap_or(Err(LocalError::Io));
+                if h.applied_review.borrow().as_ref()!=Some(&(expected,port)){continue;}
+                match disposition(generation,h.home_generation.get(),h.busy.get()||h.external_preview_busy.get()){
+                    RefreshDisposition::Superseded=>continue,
+                    RefreshDisposition::Busy=>{h.invalidate_home_readiness();continue;}
+                    RefreshDisposition::Current=>{}
                 }
+                match result{
+                    Ok(_)=>{
+                        h.home_status.set_text(&format!("保存的直连模板 {port} 仍一致；本机核心须手动核验。未启用连接。"));
+                        if Self::smoke(){eprintln!("WEAVE_HOME_SELECTION_REFRESH_CURRENT port={port} exact-read-only");}
+                    }
+                    Err(_)=>{
+                        h.invalidate_list();h.clear_applied();
+                        h.home_status.set_text("选用的保存模板已变化或不可读；请到本地配置重新选用。");
+                        if h.remembered.borrow().as_ref().and_then(RememberedTemplate::port).is_some(){h.remember_status.set_text("记住项可能已变化；重启仍须准确核验资料，不会直接恢复。");}
+                        if Self::smoke(){eprintln!("WEAVE_HOME_SELECTION_REFRESH_STALE exact-read-only");}
+                    }
+                }
+                h.controls();
             }
-            h.controls();
         });
     }
     fn check_exact_template(store:&TemplateStore,expected:&TemplateSnapshot,port:u16)->Result<crate::core_custody::State,LocalError>{
@@ -792,7 +813,30 @@ impl Templates {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         assert!(self.home_check.is_mapped()&&self.home_check.is_sensitive());
-        self.home_check.emit_clicked();settle(self);
+        // Exercise the actual Home refresh path in this owned GTK fixture. The
+        // same main-context turn admits a burst without inventing a disk delay.
+        for _ in 0..128 {self.refresh_home_selection();}
+        let latest=self.home_generation.get();
+        assert!(self.home_refresh.is_active());
+        assert_eq!(self.home_refresh.pending_generation(),Some(latest));
+        let settle_refresh=|h:&Self|{
+            let deadline=std::time::Instant::now()+std::time::Duration::from_secs(10);
+            while h.home_refresh.is_active()&&std::time::Instant::now()<deadline{
+                glib::MainContext::default().iteration(false);
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            assert!(!h.home_refresh.is_active());
+            assert_eq!(h.home_refresh.pending_generation(),None);
+        };
+        settle_refresh(self);
+        assert_eq!(self.home_generation.get(),latest);
+        assert!(self.home_status.text().contains("仍一致"));
+        assert_eq!(store.load().unwrap(),saved);
+        // An explicit foreground check supersedes a pending navigation read.
+        // Its stronger real core/template verdict must remain after both settle.
+        self.refresh_home_selection();
+        self.home_check.emit_clicked();settle(self);settle_refresh(self);
+        eprintln!("WEAVE_HOME_REFRESH_LANE_NATIVE_OK latest-only no-write explicit-check-owns-status");
         assert!(self.home_status.text().contains("选用的直连模板 42424 格式已核验"));
         assert!(self.home_status.text().contains(expected_core.text()));
         assert!(self.home_status.text().contains("未运行核心"));
