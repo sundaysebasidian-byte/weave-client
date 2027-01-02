@@ -554,7 +554,7 @@ fn build(app: &gtk::Application) {
         });
     }
     app.add_action(&health_action);
-    app.set_accels_for_action("app.workspace-health",&["<Alt>h"]);
+    app.set_accels_for_action("app.workspace-health",&["<Alt><Shift>h"]);
     let action=gio::SimpleAction::new("fixture-preview",None);
     {
         let stack=stack.clone();

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-work="$(mktemp -d)"
+work="$(mktemp -d "${TMPDIR:-/tmp}/weave-linux-smoke.XXXXXXXX")"
 pid=''
 cleanup(){ if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null||true;wait "$pid" 2>/dev/null||true;fi;rm -rf -- "$work"; }
 trap cleanup EXIT
@@ -33,7 +33,7 @@ xdotool windowfocus "$window"
 observe(){
   local expected="$1" before after
   before="$(find "$XDG_CONFIG_HOME" -type f -printf '%P\n' | sort;find "$XDG_CONFIG_HOME" -type f -print0|sort -z|xargs -0 -r sha256sum)"
-  xdotool key --clearmodifiers alt+h
+  xdotool key --clearmodifiers alt+shift+h
   wait_for "WEAVE_WORKSPACE_HEALTH_RESULT $expected"
   after="$(find "$XDG_CONFIG_HOME" -type f -printf '%P\n' | sort;find "$XDG_CONFIG_HOME" -type f -print0|sort -z|xargs -0 -r sha256sum)"
   test "$before" = "$after"

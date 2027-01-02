@@ -63,8 +63,8 @@ impl Diagnostics {
         workspace.append(&super::label("检查已保存的展示名称、直连模板和记住项。仅显示状态，不创建资料、不自动恢复或选用；最近结果可能随文件变化。","muted"));
         let workspace_status=super::label("尚未检查。","muted");
         workspace_status.set_selectable(true);
-        let workspace_check=gtk::Button::with_label("重新检查本地资料 (Alt+H)");
-        workspace_check.update_property(&[gtk::accessible::Property::KeyShortcuts("Alt+H")]);
+        let workspace_check=gtk::Button::with_label("重新检查本地资料 (Alt+Shift+H)");
+        workspace_check.update_property(&[gtk::accessible::Property::KeyShortcuts("Alt+Shift+H")]);
         workspace.append(&workspace_status);workspace.append(&workspace_check);
         let workspace_open_catalog=gtk::Button::with_label("查看展示名称 (Alt+4)");
         let workspace_open_configuration=gtk::Button::with_label("管理直连模板 (Alt+6)");
