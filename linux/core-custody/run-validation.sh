@@ -137,6 +137,12 @@ validator=''
 cat "$work/lifecycle-changed.log"
 grep -Fxq 'WEAVE_INSTALLED_LIFECYCLE_CHANGED_REFUSED no-additional-local-request exact-owned-child-retired listener-closed' "$work/lifecycle-changed.log"
 run_case lifecycle-fresh lifecycle 'WEAVE_INSTALLED_LIFECYCLE_NATIVE_OK exact-saved-profile-switch collision-no-probe own-child-reaped recovery snapshot-unchanged'
+for receipt in lifecycle lifecycle-fresh; do
+  grep -Fxq 'WEAVE_INSTALLED_SEALED_CONFIG_ADVERSE_OK write-resize-reseal-refused no-path-fallback source-drift-refused' "$work/$receipt.log"
+  grep -Fxq 'WEAVE_INSTALLED_SEALED_CONFIG_COMMAND phase=validate exact-seals-and-bytes' "$work/$receipt.log"
+  grep -Fxq 'WEAVE_INSTALLED_SEALED_CONFIG_COMMAND phase=start exact-seals-and-bytes' "$work/$receipt.log"
+  grep -Fxq 'WEAVE_INSTALLED_SEALED_CONFIG_NATIVE_OK actual-validate-start-owned-child closed-descriptors' "$work/$receipt.log"
+done
 run_case relay relay 'WEAVE_INSTALLED_RELAY_NATIVE_GREEN fixed-loopback-upstream no-direct-fallback wrong-target-refused same-child-recovery all-listeners-closed'
 dpkg -r "$pkg"
 test ! -e "$path" && test ! -e "$identity"

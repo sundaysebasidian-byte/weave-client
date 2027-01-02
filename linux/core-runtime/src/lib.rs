@@ -109,6 +109,76 @@ fn verify_binary(path: &Path, size: u64, digest: &str) -> Result<()> {
 
 /// The fixture binary is immutable through a read-only container mount.
 /// Production must separately establish a private executable custody path.
+/// A private installed direct-profile artifact. Creation is possible only
+/// through typed canonical fixture values; the write/resize/seal restrictions
+/// are required before either actual core validation or runtime spawn.
+#[cfg(feature="installed-validation")]
+struct SealedConfig {
+    file:File,
+    typed:weave_linux_foundation::fixture_config::FixtureConfig,
+}
+#[cfg(feature="installed-validation")]
+impl SealedConfig {
+    fn required_seals()->nix::fcntl::SealFlag{
+        use nix::fcntl::SealFlag;
+        SealFlag::F_SEAL_WRITE|SealFlag::F_SEAL_GROW|SealFlag::F_SEAL_SHRINK|SealFlag::F_SEAL_SEAL
+    }
+    fn new(typed:weave_linux_foundation::fixture_config::FixtureConfig)->Result<Self>{
+        use nix::{fcntl::{fcntl,FcntlArg},sys::memfd::{memfd_create,MFdFlags}};
+        use std::os::unix::fs::PermissionsExt;
+        let fd=memfd_create("weave-fixed-direct-config",MFdFlags::MFD_CLOEXEC|MFdFlags::MFD_ALLOW_SEALING)
+            .map_err(|_|"sealed config creation refused")?;
+        let mut file=File::from(fd);
+        file.set_permissions(fs::Permissions::from_mode(0o600)).map_err(fail)?;
+        let raw=typed.encode();
+        if weave_linux_foundation::fixture_config::FixtureConfig::parse(raw.as_bytes())!=Ok(typed){
+            return Err("sealed config canonical encoding unconfirmed");
+        }
+        file.write_all(raw.as_bytes()).map_err(fail)?;
+        fcntl(&file,FcntlArg::F_ADD_SEALS(Self::required_seals())).map_err(|_|"sealed config restrictions refused")?;
+        let result=Self{file,typed};
+        result.verify(typed)?;
+        Ok(result)
+    }
+    fn verify(&self,expected:weave_linux_foundation::fixture_config::FixtureConfig)->Result<()>{
+        use nix::fcntl::{fcntl,FcntlArg,FdFlag};
+        use std::os::unix::fs::{FileExt,MetadataExt};
+        if self.typed!=expected{return Err("sealed config typed identity changed");}
+        let required=Self::required_seals().bits();
+        if fcntl(&self.file,FcntlArg::F_GET_SEALS).map_err(fail)?&required!=required
+            ||fcntl(&self.file,FcntlArg::F_GETFD).map_err(fail)?&FdFlag::FD_CLOEXEC.bits()==0{
+            return Err("sealed config restrictions unconfirmed");
+        }
+        let raw=expected.encode();
+        let before=self.file.metadata().map_err(fail)?;
+        if !before.is_file()||before.mode()&0o777!=0o600||before.len()!=raw.len() as u64
+            ||raw.len()>weave_linux_foundation::fixture_config::MAX_FIXTURE_BYTES{
+            return Err("sealed config descriptor metadata changed");
+        }
+        let mut actual=vec![0u8;raw.len()];
+        self.file.read_exact_at(&mut actual,0).map_err(fail)?;
+        if actual!=raw.as_bytes(){return Err("sealed config exact bytes changed");}
+        Ok(())
+    }
+    fn checked_path(&self)->Result<PathBuf>{
+        use std::os::{fd::AsRawFd,unix::fs::MetadataExt};
+        self.verify(self.typed)?;
+        let path=PathBuf::from(format!("/proc/{}/fd/{}",std::process::id(),self.file.as_raw_fd()));
+        let own=self.file.metadata().map_err(fail)?;
+        let visible=fs::metadata(&path).map_err(|_|"sealed config descriptor unavailable")?;
+        if own.dev()!=visible.dev()||own.ino()!=visible.ino()||own.len()!=visible.len(){
+            return Err("sealed config descriptor identity unconfirmed");
+        }
+        Ok(path)
+    }
+}
+
+#[derive(Clone,Copy)]
+enum ConfigInput<'a>{
+    Workspace(&'a Path),
+    #[cfg(feature="installed-validation")]
+    Sealed(&'a SealedConfig),
+}
 struct VerifiedCore {
     _isolation: Isolation,
     #[cfg(feature="installed-validation")]
@@ -138,35 +208,50 @@ impl VerifiedCore {
         Ok(())
     }
 
-    fn command(&self, workspace: &Path, configuration: &Path, test: bool) -> Result<Command> {
+    fn command(&self, workspace:&Path, input:ConfigInput<'_>, test:bool)->Result<Command>{
         #[cfg(feature="installed-validation")]
         let executable=if let Some(handle)=&self.installed{
-            if configuration.parent()!=Some(workspace)
-                || !matches!(configuration.file_name().and_then(|n|n.to_str()),Some("fixture-a.yaml"|"fixture-b.yaml"|"invalid.yaml"|"relay.yaml")){
-                return Err("installed lifecycle input outside private fixture");
-            }
             handle.checked_descriptor_path().map_err(|_|"installed custody changed")?
         }else{PathBuf::from(BINARY)};
         #[cfg(not(feature="installed-validation"))]
         let executable=BINARY;
-        let mut cmd = Command::new(executable);
-        cmd.env_clear().env("HOME", workspace).env("PATH", "/usr/bin:/bin")
-            .current_dir(workspace)
-            .arg("-d").arg(workspace)
-            .arg("-f").arg(configuration)
+        let configuration=match input{
+            ConfigInput::Workspace(path)=>{
+                #[cfg(feature="installed-validation")]
+                if self.installed.is_some(){
+                    // Legacy fixed malformed and loopback relay acceptance are
+                    // kept separate; selected direct-profile paths may not
+                    // silently fall back to an ordinary mutable pathname.
+                    if path.parent()!=Some(workspace)||!matches!(path.file_name().and_then(|n|n.to_str()),Some("invalid.yaml"|"relay.yaml")){
+                        return Err("installed selected profile requires sealed configuration");
+                    }
+                }
+                path.to_path_buf()
+            }
+            #[cfg(feature="installed-validation")]
+            ConfigInput::Sealed(config)=>{
+                if self.installed.is_none(){return Err("sealed config requires installed fixture custody");}
+                let path=config.checked_path()?;
+                eprintln!("WEAVE_INSTALLED_SEALED_CONFIG_COMMAND phase={} exact-seals-and-bytes",if test{"validate"}else{"start"});
+                path
+            }
+        };
+        let mut cmd=Command::new(executable);
+        cmd.env_clear().env("HOME",workspace).env("PATH","/usr/bin:/bin")
+            .current_dir(workspace).arg("-d").arg(workspace).arg("-f").arg(configuration)
             .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-        if test { cmd.arg("-t"); }
+        if test{cmd.arg("-t");}
         Ok(cmd)
     }
 
-    fn validate(&self, workspace: &Path, configuration: &Path) -> Result<bool> {
+    fn validate(&self, workspace: &Path, configuration: ConfigInput<'_>) -> Result<bool> {
         let child = self.command(workspace, configuration, true)?.spawn().map_err(fail)?;
         let mut owned = OwnedProcess::new(child);
         let status = owned.wait_bounded(TIMEOUT)?.ok_or("core validation deadline expired")?;
         self.revalidate()?;
         Ok(status.success())
     }
-    fn validate_start(&self,workspace:&Path,configuration:&Path,control:&StartControl)->Result<Option<bool>> {
+    fn validate_start(&self,workspace:&Path,configuration:ConfigInput<'_>,control:&StartControl)->Result<Option<bool>> {
         if control.cancelled(){return Ok(None);}
         let child=self.command(workspace,configuration,true)?.spawn().map_err(fail)?;
         let mut owned=OwnedProcess::new(child);
@@ -178,7 +263,7 @@ impl VerifiedCore {
             thread::sleep(Duration::from_millis(25));
         }
     }
-    fn start(&self, workspace: &Path, configuration: &Path) -> Result<OwnedProcess> {
+    fn start(&self, workspace: &Path, configuration: ConfigInput<'_>) -> Result<OwnedProcess> {
         let child = self.command(workspace, configuration, false)?.spawn().map_err(fail)?;
         Ok(OwnedProcess::new(child))
     }
@@ -484,7 +569,7 @@ fn check_observed(model:&mut DesktopState,core:&VerifiedCore,child:&mut OwnedPro
 }
 
 enum Launch { Ready(OwnedProcess), CancelledBeforeRuntime, CancelledOwnedRuntime }
-fn launch(model:&mut DesktopState,core:&VerifiedCore,ws:&Path,cfg:&Path,port:u16,control:&StartControl,policy:StartPolicy)
+fn launch(model:&mut DesktopState,core:&VerifiedCore,ws:&Path,cfg:ConfigInput<'_>,port:u16,control:&StartControl,policy:StartPolicy)
     ->Result<Option<(Attempt,OwnedProcess)>> {
     if !control.claim(){return Err("start control already used");}
     let Effect::Begin(attempt)=model.request(Request::Begin) else{return Err("model refused fixture start");};
@@ -569,6 +654,15 @@ impl LocalTestProfile {
 struct FixedProfile {
     port: u16,
     configuration: PathBuf,
+    #[cfg(feature="installed-validation")]
+    sealed:Option<SealedConfig>,
+}
+impl FixedProfile{
+    fn input(&self)->ConfigInput<'_>{
+        #[cfg(feature="installed-validation")]
+        if let Some(sealed)=&self.sealed{return ConfigInput::Sealed(sealed);}
+        ConfigInput::Workspace(&self.configuration)
+    }
 }
 
 pub struct FixtureSession {
@@ -601,8 +695,8 @@ impl FixtureSession {
         fs::write(&invalid, "synthetic-invalid: [unterminated\n").map_err(fail)?;
         let mut model = DesktopState::new();
         model.request(Request::Select(Some(LocalTestProfile::A.id())));
-        let profiles = [FixedProfile { port: a, configuration: config_a },
-                        FixedProfile { port: b, configuration: config_b }];
+        let profiles = [FixedProfile { port: a, configuration: config_a, #[cfg(feature="installed-validation")] sealed:None },
+                        FixedProfile { port: b, configuration: config_b, #[cfg(feature="installed-validation")] sealed:None }];
         Ok(Self { child: None, model, core, workspace, origin, profiles, invalid,
             #[cfg(feature="installed-validation")]
             installed_saved:None,
@@ -632,8 +726,8 @@ impl FixtureSession {
         installed_private_write(&invalid,b"synthetic-invalid: [unterminated\n")?;
         let mut model=DesktopState::new();
         model.request(Request::Select(Some(LocalTestProfile::A.id())));
-        let profiles=[FixedProfile{port:reviewed_a.port(),configuration:config_a},
-            FixedProfile{port:reviewed_b.port(),configuration:config_b}];
+        let profiles=[FixedProfile{port:reviewed_a.port(),configuration:config_a,sealed:Some(SealedConfig::new(reviewed_a)?)},
+            FixedProfile{port:reviewed_b.port(),configuration:config_b,sealed:Some(SealedConfig::new(reviewed_b)?)}];
         Ok((Self{child:None,model,core,workspace,origin,profiles,invalid,installed_saved:Some((store.clone(),saved.clone()))},store,saved))
     }
     /// Explicit private installed GTK acceptance only; constructor retains
@@ -649,6 +743,7 @@ impl FixtureSession {
         if let Some((store,snapshot))=&self.installed_saved{
             for profile in &self.profiles{
                 let exact=store.reviewed_template(snapshot,profile.port).map_err(|_|"installed saved template changed")?;
+                profile.sealed.as_ref().ok_or("installed sealed configuration absent")?.verify(exact)?;
                 // Private workspace generated from the typed saved value only.
                 // Refuse a changed candidate before even local execution.
                 use std::os::unix::fs::{MetadataExt,OpenOptionsExt};
@@ -712,7 +807,7 @@ impl FixtureSession {
             return Err("previous owned fixture must stop before another selection");
         }
         let fixed = &self.profiles[profile.index()];
-        if !self.core.validate(&self.workspace.0, &fixed.configuration)? {
+        if !self.core.validate(&self.workspace.0, fixed.input())? {
             return Err("fixed candidate configuration failed validation");
         }
         self.revalidate_installed_saved()?;
@@ -744,7 +839,7 @@ impl FixtureSession {
         self.revalidate_installed_saved()?;
         if self.child.is_some(){return Err("owned fixture already active");}
         let fixed=&self.profiles[self.selected_profile()?.index()];
-        match launch(&mut self.model,&self.core,&self.workspace.0,&fixed.configuration,fixed.port,control,policy)? {
+        match launch(&mut self.model,&self.core,&self.workspace.0,fixed.input(),fixed.port,control,policy)? {
             Some((attempt,mut child))=>{
                 if let Err(error)=self.revalidate_installed_saved(){
                     if self.model.request(Request::Stop)!=Effect::Stop(attempt){return Err("installed saved template retirement identity changed");}
@@ -876,7 +971,7 @@ impl FixtureSession {
     pub fn reject_invalid_candidate(&mut self) -> FixtureResult<()> {
         self.poll_exit()?;
         if self.child.is_none() { return Err("no live fixture to preserve"); }
-        if self.core.validate(&self.workspace.0, &self.invalid)? {
+        if self.core.validate(&self.workspace.0, ConfigInput::Workspace(&self.invalid))? {
             return Err("malformed fixture accepted");
         }
         self.poll_exit()?;
@@ -939,7 +1034,7 @@ pub fn run_isolated_acceptance() -> FixtureResult<()> {
     run_session_acceptance(&mut session)
 }
 fn run_session_acceptance(session:&mut FixtureSession)->FixtureResult<()> {
-    if session.core.validate(&session.workspace.0, &session.invalid)? {
+    if session.core.validate(&session.workspace.0, ConfigInput::Workspace(&session.invalid))? {
         return Err("malformed fixture accepted");
     }
     let cancelled=StartControl::new();
@@ -1064,12 +1159,58 @@ pub fn run_installed_validation_acceptance(mode:&str)->FixtureResult<()> {
     if mode=="lifecycle"{
         let (mut session,store,saved)=FixtureSession::new_installed()?;
         println!("WEAVE_INSTALLED_LIFECYCLE_SOURCE_OK exact-saved-two-typed-profiles descriptor-custody");
+        // Deliberately adverse checks on this owned, anonymous, synthetic
+        // artifact only. No arbitrary file or process input is accepted.
+        let mut descriptor_paths=Vec::new();
+        {
+            use std::os::unix::fs::FileExt;
+            use nix::fcntl::{fcntl,FcntlArg};
+            for profile in &session.profiles{
+                let sealed=profile.sealed.as_ref().ok_or("installed sealed configuration absent")?;
+                let config=store.reviewed_template(&saved,profile.port).map_err(fail)?;
+                sealed.verify(config)?;
+                let len=sealed.file.metadata().map_err(fail)?.len();
+                let denied=|e:std::io::Result<()>|e.err().and_then(|e|e.raw_os_error())==Some(nix::libc::EPERM);
+                if sealed.file.write_at(b"x",0).err().and_then(|e|e.raw_os_error())!=Some(nix::libc::EPERM)
+                    ||!denied(sealed.file.set_len(0))||!denied(sealed.file.set_len(len+1))
+                    ||fcntl(&sealed.file,FcntlArg::F_ADD_SEALS(SealedConfig::required_seals()))!=Err(nix::errno::Errno::EPERM){
+                    return Err("installed sealed configuration mutation was not refused");
+                }
+                sealed.verify(config)?;
+                descriptor_paths.push(sealed.checked_path()?);
+                if session.core.validate(&session.workspace.0,ConfigInput::Workspace(&profile.configuration))
+                    !=Err("installed selected profile requires sealed configuration"){
+                    return Err("installed selected profile allowed mutable path fallback");
+                }
+            }
+        }
+        let original=session.profiles[0].configuration.clone();
+        let moved=session.workspace.0.join("fixture-a-original.yaml");
+        fs::rename(&original,&moved).map_err(fail)?;
+        installed_private_write(&original,FixtureConfig::from_port(42426).map_err(fail)?.encode().as_bytes())?;
+        if session.start()!=Err("installed saved template artifact changed")||session.child.is_some(){
+            return Err("changed original config was admitted to installed lifecycle");
+        }
+        require_port_free(42424)?;require_port_free(42425)?;
+        // Restore the original owned file exactly; normal sealed runtime
+        // acceptance is still mandatory following the adverse control.
+        fs::remove_file(&original).map_err(fail)?;
+        fs::rename(&moved,&original).map_err(fail)?;
+        session.revalidate_installed_saved()?;
+        println!("WEAVE_INSTALLED_SEALED_CONFIG_ADVERSE_OK write-resize-reseal-refused no-path-fallback source-drift-refused");
         run_session_acceptance(&mut session)?;
         if session.child.is_some()||!listener_closed(42424)||!listener_closed(42425)
             ||store.load().map_err(fail)?!=saved{
             return Err("installed lifecycle final cleanup or saved snapshot unconfirmed");
         }
         require_port_free(42424)?;require_port_free(42425)?;
+        drop(session);
+        for path in descriptor_paths{
+            if !matches!(fs::symlink_metadata(path),Err(error) if error.kind()==std::io::ErrorKind::NotFound){
+                return Err("installed sealed descriptor remained after session drop");
+            }
+        }
+        println!("WEAVE_INSTALLED_SEALED_CONFIG_NATIVE_OK actual-validate-start-owned-child closed-descriptors");
         println!("WEAVE_INSTALLED_LIFECYCLE_NATIVE_OK exact-saved-profile-switch collision-no-probe own-child-reaped recovery snapshot-unchanged");
         return Ok(());
     }

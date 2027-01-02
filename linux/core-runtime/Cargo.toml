@@ -13,7 +13,7 @@ nix = { version = "=0.30.1", default-features = false, features = ["signal", "pr
 weave-linux-custody-check = { path = "../core-custody/check", optional = true }
 
 [features]
-installed-validation = ["dep:weave-linux-custody-check", "weave-linux-custody-check/isolated-validation"]
+installed-validation = ["dep:weave-linux-custody-check", "weave-linux-custody-check/isolated-validation", "nix/fs"]
 
 [[bin]]
 name = "weave-linux-installed-validation-check"

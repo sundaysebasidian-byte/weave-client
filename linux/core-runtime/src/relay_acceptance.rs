@@ -133,7 +133,7 @@ pub(super) fn run()->Result<()>{
     installed_private_write(&configuration,config.encode().as_bytes())?;
     let mut model=DesktopState::new();
     model.request(Request::Select(Some(LocalTestProfile::A.id())));
-    let Some((attempt,mut child))=launch(&mut model,&core,&workspace.0,&configuration,listener,&StartControl::new(),StartPolicy::Normal)?
+    let Some((attempt,mut child))=launch(&mut model,&core,&workspace.0,ConfigInput::Workspace(&configuration),listener,&StartControl::new(),StartPolicy::Normal)?
         else{return Err("private installed relay startup cancelled");};
     if model.presentation().phase!=Phase::ReadyUnverified{return Err("relay readiness misrepresented");}
     let before=origin.requests();let initial=upstream.counts();

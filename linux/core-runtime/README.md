@@ -9,3 +9,24 @@ The native runner resolves only the locked dependencies, compiles on older stand
 The fixture also has a one-response HTTP 503 negative control with the exact normal synthetic body. It requires a real observed origin response through the same verified owned child, demotes the model to ready but unverified with check failure, and rechecks successfully without launching a new child. The one-shot gate is always cleared before returning. This does not change any external network, proxy configuration or production behaviour.
 
 Two typed fixed local-test profiles validate the target before retiring an existing owned child, and bind listener checks to the actual active profile. Selection settles idle; explicit start and verify launch a distinct attempt with its own fixed loopback listener. The native runtime acceptance checks old listener closure and the selected B's actual response. No arbitrary profile data or production custody change.
+
+### Immutable installed direct-profile handoff (private candidate)
+
+The installed-validation feature binds each selected synthetic direct profile to
+its own anonymous Linux memory file. The only input is the existing canonical
+typed direct-loopback value. The file must have exact private mode, exact bytes,
+close-on-exec and write/grow/shrink/seal restrictions before either validation
+or runtime spawn. The core reads the same parent-owned descriptor, not a fresh
+mutable workspace pathname; selected installed profiles have no pathname
+fallback. The prior complete saved-snapshot and generated private source file
+checks remain to detect changed source material, and original process, listener,
+identity and cleanup checks remain mandatory. Fixed malformed and fixed local
+relay acceptance retain their separate existing paths. No kernel permission,
+privilege escalation, external route, user credentials, generic config input,
+installed default execution or public distribution is added.
+
+The private native lifecycle acceptance explicitly checks real write, grow,
+shrink and reseal refusal, mutable direct-profile pathname refusal, source drift
+refusal before spawn, restored normal actual validation and startup, and closed
+anonymous descriptors on session retirement. These are acceptance gates, not a
+claim about arbitrary same-user adversaries or production configuration safety.
