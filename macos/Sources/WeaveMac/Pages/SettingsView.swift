@@ -21,7 +21,10 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        WeavePage {
+        // General preferences are model-backed. Defer its below-viewport
+        // view graph while retaining the original ScrollView and tab binding;
+        // connection/network/about editor and inspection pages stay eager.
+        WeavePage(lazyContent: tab.wrappedValue == .general) {
             PageHeader(title: "设置") {
                 WeaveSegments(values: Tab.allCases, title: \.title, selected: tab.wrappedValue) { tab.wrappedValue = $0 }
             }
@@ -42,10 +45,8 @@ struct SettingsView: View {
                 about
             }
         }
-        .onChange(of: active) { _, visible in
-            if !visible { MonetArt.releasePreviews(); PaletteArtwork.releaseStaticPreviews() }
-        }
-        .onDisappear { MonetArt.releasePreviews(); PaletteArtwork.releaseStaticPreviews() }
+        .onChange(of: active) { _, visible in if !visible { MonetArt.releasePreviews() } }
+        .onDisappear { MonetArt.releasePreviews() }
     }
 
     private var preferences: AppPreferences { model.preferences }
@@ -98,7 +99,7 @@ struct SettingsView: View {
     }
 
     private var general: some View {
-        WeaveGroup(title: "启动与后台") {
+        WeaveGroup(title: "启动与后台", growing: true) {
             toggle("power", "开机启动", isOn: preferences.opensAtLogin) { preferences.setOpensAtLogin($0) }
             if !preferences.loginItemMessage.isEmpty {
                 Text(L(preferences.loginItemMessage)).font(.system(size: 12)).foregroundStyle(Color.weaveError)
