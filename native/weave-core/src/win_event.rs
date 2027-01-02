@@ -1,12 +1,18 @@
 //! A single packet owner waits for either the Wintun read event or Winsock.
-//! The shared network event is only a wakeup. WSAPoll(0) identifies sockets.
-use super::WSAGetLastError;
+//! Group sockets so a single reply does not require WSAPoll on all 512 streams.
+use super::{Entry, WSAGetLastError};
 use std::io;
 use std::net::UdpSocket;
 use std::os::windows::io::{
     AsRawHandle, AsRawSocket, BorrowedHandle, FromRawHandle, OwnedHandle, RawHandle, RawSocket,
 };
 use std::ptr;
+
+const GROUPS: usize = 8;
+
+fn group(fd: RawSocket) -> usize {
+    ((fd >> 2) ^ (fd >> 8)) as usize % GROUPS
+}
 
 const FD_READ: i32 = 1;
 const FD_WRITE: i32 = 2;
@@ -15,6 +21,7 @@ const FD_CLOSE: i32 = 32;
 #[link(name = "kernel32")]
 unsafe extern "system" {
     fn CreateEventW(attr: *mut (), manual: i32, set: i32, name: *const u16) -> RawHandle;
+    fn ResetEvent(handle: RawHandle) -> i32;
     fn WaitForMultipleObjects(count: u32, handles: *const RawHandle, all: i32, millis: u32) -> u32;
 }
 #[link(name = "ws2_32")]
@@ -24,7 +31,8 @@ unsafe extern "system" {
 }
 
 pub(super) struct Network {
-    event: OwnedHandle,
+    events: Vec<OwnedHandle>,
+    subset: Vec<Entry>,
     pub probe: bool,
 }
 
@@ -35,13 +43,18 @@ fn last_error() -> io::Error {
 
 impl Network {
     pub fn new(signal: &UdpSocket) -> io::Result<Self> {
-        // SAFETY: unnamed manual-reset event. The owner closes it after the sockets.
-        let handle = unsafe { CreateEventW(ptr::null_mut(), 1, 0, ptr::null()) };
-        if handle.is_null() {
-            return Err(io::Error::last_os_error());
+        let mut events = Vec::with_capacity(GROUPS);
+        for _ in 0..GROUPS {
+            // SAFETY: unnamed manual-reset events, closed after the sockets.
+            let handle = unsafe { CreateEventW(ptr::null_mut(), 1, 0, ptr::null()) };
+            if handle.is_null() {
+                return Err(io::Error::last_os_error());
+            }
+            events.push(unsafe { OwnedHandle::from_raw_handle(handle) });
         }
         let mut network = Self {
-            event: unsafe { OwnedHandle::from_raw_handle(handle) },
+            events,
+            subset: Vec::new(),
             probe: true,
         };
         network.register(signal, false)?;
@@ -50,10 +63,10 @@ impl Network {
 
     pub fn register(&mut self, socket: &impl AsRawSocket, write: bool) -> io::Result<()> {
         let mask = FD_READ | FD_CLOSE | if write { FD_WRITE } else { 0 };
+        let event = self.events[group(socket.as_raw_socket())].as_raw_handle();
         // SAFETY: these sockets are owned by the packet engine, already
         // nonblocking, and remain associated only until closesocket.
-        if unsafe { WSAEventSelect(socket.as_raw_socket(), self.event.as_raw_handle(), mask) } != 0
-        {
+        if unsafe { WSAEventSelect(socket.as_raw_socket(), event, mask) } != 0 {
             return Err(last_error());
         }
         self.probe = true;
@@ -62,30 +75,74 @@ impl Network {
 
     pub fn wait(
         &mut self,
-        signal: &UdpSocket,
+        entries: &mut [Entry],
         device: BorrowedHandle<'_>,
         timeout: u32,
-    ) -> io::Result<bool> {
+    ) -> io::Result<()> {
         let probe = std::mem::take(&mut self.probe);
-        let handles = [self.event.as_raw_handle(), device.as_raw_handle()];
-        // SAFETY: both handles stay live throughout the wait. Device ownership stays with Wintun.
-        match unsafe {
-            WaitForMultipleObjects(2, handles.as_ptr(), 0, if probe { 0 } else { timeout })
-        } {
-            0 => {
-                // Reset before checking all socket levels. Arrivals after
-                // this point signal the next wait. WSANETWORKEVENTS is one
-                // LONG followed by FD_MAX_EVENTS (10) integer error codes.
-                let mut events = [0; 11];
-                if unsafe { WSAEnumNetworkEvents(signal.as_raw_socket(), handles[0], &mut events) }
-                    != 0
-                {
+        let mut handles = [device.as_raw_handle(); GROUPS + 1];
+        for (i, event) in self.events.iter().enumerate() {
+            handles[i] = event.as_raw_handle();
+        }
+        let mut mask = 0u32;
+        let mut first = 0;
+        let mut millis = if probe { 0 } else { timeout };
+        while first < GROUPS {
+            // Windows returns the lowest signaled index. Check only later
+            // handles without waiting, so a busy group cannot starve others.
+            let tail = &handles[first..];
+            // SAFETY: all handles stay live through this wait.
+            let code =
+                unsafe { WaitForMultipleObjects(tail.len() as u32, tail.as_ptr(), 0, millis) };
+            if code == 258 {
+                break;
+            }
+            if code == u32::MAX {
+                return Err(io::Error::last_os_error());
+            }
+            let index = first + code as usize;
+            if index == GROUPS {
+                break;
+            }
+            mask |= 1 << index;
+            first = index + 1;
+            millis = 0;
+            let handle = handles[index];
+            if let Some(e) = entries.iter().find(|e| group(e.fd) == index) {
+                // Reset before probing socket levels. WSANETWORKEVENTS
+                // contains one LONG and FD_MAX_EVENTS (10) error codes.
+                let mut record = [0; 11];
+                // SAFETY: this socket is still registered with this event.
+                if unsafe { WSAEnumNetworkEvents(e.fd, handle, &mut record) } != 0 {
                     return Err(last_error());
                 }
-                Ok(true)
+            } else {
+                // SAFETY: no current interests. Re-enabling a socket always
+                // requests a fresh probe even if a window held it paused.
+                if unsafe { ResetEvent(handle) } == 0 {
+                    return Err(io::Error::last_os_error());
+                }
             }
-            1 | 258 => Ok(probe),
-            _ => Err(io::Error::last_os_error()),
         }
+        if probe || mask.count_ones() >= GROUPS as u32 / 2 {
+            return super::poll_entries(entries, 0);
+        }
+        if mask != 0 {
+            let interested = |e: &Entry| mask & (1 << group(e.fd)) != 0;
+            self.subset.clear();
+            self.subset
+                .extend(entries.iter().filter(|e| interested(e)).copied());
+            if !self.subset.is_empty() {
+                super::poll_entries(&mut self.subset, 0)?;
+                for (entry, hit) in entries
+                    .iter_mut()
+                    .filter(|e| interested(e))
+                    .zip(&self.subset)
+                {
+                    entry.returned = hit.returned;
+                }
+            }
+        }
+        Ok(())
     }
 }

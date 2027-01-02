@@ -10,6 +10,7 @@ use std::os::fd::{AsRawFd, RawFd};
 use std::os::windows::io::{AsRawSocket, RawSocket};
 
 #[repr(C)]
+#[derive(Clone, Copy)]
 struct Entry {
     #[cfg(unix)]
     fd: RawFd,
@@ -109,14 +110,13 @@ impl Ready {
     #[cfg(windows)]
     pub fn wait_event(
         &mut self,
-        signal: &std::net::UdpSocket,
         device: std::os::windows::io::BorrowedHandle<'_>,
         ms: u32,
     ) -> io::Result<()> {
-        if self.network.as_mut().unwrap().wait(signal, device, ms)? {
-            self.wait(0)?;
-        }
-        Ok(())
+        self.network
+            .as_mut()
+            .unwrap()
+            .wait(&mut self.entries, device, ms)
     }
 
     pub fn stream(
@@ -204,23 +204,7 @@ impl Ready {
                 returned: 0,
             });
         }
-        // SAFETY: repr(C) matches pollfd / WSAPOLLFD. The OS only updates
-        // returned in these initialized entries during this synchronous call.
-        let n = unsafe {
-            poll(
-                self.entries.as_mut_ptr(),
-                self.entries.len() as Count,
-                timeout_ms,
-            )
-        };
-        if n < 0 {
-            #[cfg(windows)]
-            // SAFETY: no arguments. Winsock records the error on this thread.
-            let e = io::Error::from_raw_os_error(unsafe { WSAGetLastError() });
-            #[cfg(unix)]
-            let e = io::Error::last_os_error();
-            return Err(e);
-        }
+        poll_entries(&mut self.entries, timeout_ms)?;
         #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
         if let Some(s) = &mut self.streams {
             s.signaled.clear();
@@ -236,6 +220,21 @@ impl Ready {
     pub fn signaled(&self, index: usize) -> bool {
         self.entries[index].returned != 0
     }
+}
+
+fn poll_entries(entries: &mut [Entry], timeout_ms: i32) -> io::Result<()> {
+    // SAFETY: repr(C) matches pollfd / WSAPOLLFD. The OS only updates
+    // returned in these initialized entries during this synchronous call.
+    let n = unsafe { poll(entries.as_mut_ptr(), entries.len() as Count, timeout_ms) };
+    if n < 0 {
+        #[cfg(windows)]
+        // SAFETY: no arguments. Winsock records the error on this thread.
+        let e = io::Error::from_raw_os_error(unsafe { WSAGetLastError() });
+        #[cfg(unix)]
+        let e = io::Error::last_os_error();
+        return Err(e);
+    }
+    Ok(())
 }
 
 #[cfg(test)]

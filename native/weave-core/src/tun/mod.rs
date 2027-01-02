@@ -711,7 +711,7 @@ impl Engine {
         ready.wait(millis as i32)?;
         #[cfg(windows)]
         if let Some(event) = device {
-            ready.wait_event(&self.dialers.signal, event, millis as u32)?;
+            ready.wait_event(event, millis as u32)?;
         } else {
             ready.wait(millis as i32)?;
         }
