@@ -12,6 +12,7 @@ use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
+const WINDOWS_POLL: Duration = Duration::from_secs(1);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(6);
 
 pub struct Core {
@@ -24,6 +25,14 @@ struct Shared {
     policy: RwLock<Arc<Policy>>,
     state: Mutex<State>,
     drained: Condvar,
+}
+
+impl Shared {
+    fn pending_read(&self, error: &io::Error) -> bool {
+        cfg!(windows)
+            && matches!(error.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock)
+            && !self.state.lock().unwrap().stopping
+    }
 }
 
 struct Pair {
@@ -193,7 +202,7 @@ fn accept_loop(listener: TcpListener, shared: Arc<Shared>, limit: usize) -> io::
 }
 
 fn session(shared: &Shared, id: u64, mut client: &TcpStream) -> io::Result<Option<(u64, u64)>> {
-    let mut input = wire::reader(client)?;
+    let mut input = wire::reader(client, shared)?;
     let (proto, target) = wire::inbound(&mut input, client)?;
     let snapshot = shared.policy.read().unwrap().clone();
     let exit = snapshot.exit(&target.host, target.port);
@@ -210,7 +219,7 @@ fn session(shared: &Shared, id: u64, mut client: &TcpStream) -> io::Result<Optio
             }
             state.sessions.get_mut(&id).unwrap().remote = Some(remote.clone());
         }
-        let early = wire::upstream(exit, &target, &remote)?;
+        let early = wire::upstream(exit, &target, &remote, shared)?;
         Ok((remote, early))
     };
     let (remote, early) = open().inspect_err(|_| {
@@ -225,7 +234,7 @@ fn session(shared: &Shared, id: u64, mut client: &TcpStream) -> io::Result<Optio
     let up = input.buffer().len() as u64;
     for socket in [client, remote] {
         // Winsock can leave a synchronous recv pending across shutdown.
-        socket.set_read_timeout(cfg!(windows).then_some(Duration::from_secs(1)))?;
+        socket.set_read_timeout(cfg!(windows).then_some(WINDOWS_POLL))?;
         socket.set_write_timeout(Some(WRITE_TIMEOUT))?;
     }
     remote.write_all(input.buffer())?;
@@ -243,15 +252,7 @@ fn copy(mut source: &TcpStream, mut sink: &TcpStream, shared: &Shared) -> io::Re
         let mut count = 0;
         loop {
             let n = match source.read(&mut buf) {
-                Err(e)
-                    if cfg!(windows)
-                        && matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock) =>
-                {
-                    if shared.state.lock().unwrap().stopping {
-                        return Ok(count);
-                    }
-                    continue;
-                }
+                Err(e) if shared.pending_read(&e) => continue,
                 result => result?,
             };
             if n == 0 {

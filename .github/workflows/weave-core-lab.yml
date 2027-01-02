@@ -36,6 +36,14 @@ jobs:
         run: |
           cargo build --locked --offline --release
           cargo test --locked --offline --release --all-targets
+      - name: Verify Mihomo interoperability and compare paired processes
+        run: |
+          cargo build --offline --locked --release --example compare
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python validation/compare.py
+          else
+            python3 validation/compare.py
+          fi
   android:
     runs-on: ubuntu-24.04
     timeout-minutes: 16

@@ -30,3 +30,5 @@ adb shell getprop ro.build.version.sdk
 adb shell getprop ro.product.cpu.abi
 export CARGO_TARGET_X86_64_LINUX_ANDROID_RUNNER="bash $PWD/validation/run-android.sh"
 cargo test --locked --offline --release --target x86_64-linux-android --tests -- --test-threads=1
+cargo build --offline --locked --release --example compare --target x86_64-linux-android
+python3 validation/compare.py android

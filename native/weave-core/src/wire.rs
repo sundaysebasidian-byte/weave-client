@@ -23,25 +23,38 @@ fn invalid() -> io::Error {
 pub(crate) struct Timed<'a> {
     stream: &'a TcpStream,
     deadline: Instant,
+    shared: &'a crate::Shared,
 }
 
 impl Read for Timed<'_> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let left = self.deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            return Err(ErrorKind::TimedOut.into());
+        loop {
+            let mut left = self.deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(ErrorKind::TimedOut.into());
+            }
+            if cfg!(windows) {
+                left = left.min(crate::WINDOWS_POLL);
+            }
+            self.stream.set_read_timeout(Some(left))?;
+            match self.stream.read(buf) {
+                Err(e) if self.shared.pending_read(&e) => continue,
+                result => return result,
+            }
         }
-        self.stream.set_read_timeout(Some(left))?;
-        self.stream.read(buf)
     }
 }
 
-pub(crate) fn reader(stream: &TcpStream) -> io::Result<BufReader<Timed<'_>>> {
+pub(crate) fn reader<'a>(
+    stream: &'a TcpStream,
+    shared: &'a crate::Shared,
+) -> io::Result<BufReader<Timed<'a>>> {
     stream.set_nodelay(true)?;
     stream.set_write_timeout(Some(HANDSHAKE))?;
     Ok(BufReader::new(Timed {
         stream,
         deadline: Instant::now() + HANDSHAKE,
+        shared,
     }))
 }
 
@@ -217,12 +230,13 @@ pub(crate) fn upstream(
     exit: &Exit,
     target: &Target,
     mut stream: &TcpStream,
+    shared: &crate::Shared,
 ) -> io::Result<Vec<u8>> {
-    stream.set_nodelay(true)?;
     if matches!(exit, Exit::Direct) {
+        stream.set_nodelay(true)?;
         return Ok(Vec::new());
     }
-    let mut input = reader(stream)?;
+    let mut input = reader(stream, shared)?;
     match exit {
         Exit::Socks(_, auth) => {
             let method = if auth.is_some() { 2 } else { 0 };
