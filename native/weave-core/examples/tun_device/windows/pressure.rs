@@ -1,5 +1,5 @@
 //! A full Wintun ring has no writable event. Only retry packets that
-//! have not been published. Keep the same two MiB allocation under load.
+//! have not been published.
 use std::io;
 use std::time::{Duration, Instant};
 

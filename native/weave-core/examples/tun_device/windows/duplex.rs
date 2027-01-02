@@ -108,6 +108,16 @@ fn event() -> io::Result<OwnedHandle> {
 }
 
 pub(super) fn run(tun: &mut Tun, control: &Control, name: &[u16]) -> io::Result<()> {
+    // Hundreds of concurrent downloads can pin the driver's receive
+    // buffers while the corresponding application reads are still pending.
+    if std::env::var("WEAVE_TUN_SCALE").as_deref() == Ok("512") {
+        run_sized::<{ memory::BULK }>(tun, control, name)
+    } else {
+        run_sized::<{ memory::NORMAL }>(tun, control, name)
+    }
+}
+
+fn run_sized<const N: usize>(tun: &mut Tun, control: &Control, name: &[u16]) -> io::Result<()> {
     let mut id = Guid(0, 0, 0, [0; 8]);
     // SAFETY: one writable GUID. Its value identifies only this temporary adapter.
     if unsafe { CoCreateGuid(&mut id) } != 0 {
@@ -117,8 +127,8 @@ pub(super) fn run(tun: &mut Tun, control: &Control, name: &[u16]) -> io::Result<
     let _adapter = Adapter(checked(unsafe {
         WintunCreateAdapter(name.as_ptr(), name.as_ptr(), (&raw const id).cast())
     })?);
-    let mut input = memory::Ring::new();
-    let mut output = memory::Ring::new();
+    let mut input = memory::Ring::<{ memory::NORMAL }>::new();
+    let mut output = memory::Ring::<N>::new();
     let read = event()?;
     let wake = event()?;
     // Declare the device last: it must deregister the regions before either
@@ -126,12 +136,12 @@ pub(super) fn run(tun: &mut Tun, control: &Control, name: &[u16]) -> io::Result<
     let device = OpenOptions::new().read(true).write(true).open(link(&id)?)?;
     let descriptors = [
         Descriptor {
-            size: memory::SIZE,
+            size: memory::Ring::<{ memory::NORMAL }>::SIZE,
             region: input.address(),
             moved: read.as_raw_handle(),
         },
         Descriptor {
-            size: memory::SIZE,
+            size: memory::Ring::<N>::SIZE,
             region: output.address(),
             moved: wake.as_raw_handle(),
         },
@@ -155,10 +165,10 @@ pub(super) fn run(tun: &mut Tun, control: &Control, name: &[u16]) -> io::Result<
         return Err(io::Error::last_os_error());
     }
     println!(
-        "DEVICE_WINTUN signed=0.14.1 notify=always bytes={}",
-        memory::SIZE
+        "DEVICE_WINTUN signed=0.14.1 notify=always input_bytes={} output_bytes={}",
+        descriptors[0].size, descriptors[1].size
     );
-    drive(
+    let result = drive(
         tun,
         control,
         read.as_handle(),
@@ -174,5 +184,10 @@ pub(super) fn run(tun: &mut Tun, control: &Control, name: &[u16]) -> io::Result<
             }
             Ok(())
         },
-    )
+    );
+    println!(
+        "DEVICE_RING_PEAK input_bytes={} output_bytes={}",
+        input.peak, output.peak
+    );
+    result
 }
