@@ -123,7 +123,7 @@ MATCH,REJECT
 
 SOCKS5 声明可额外接两个非空的合成认证字段，各不超过 255 字节。IP 规则仅匹配字面 IP，必须明确写 no-resolve。整份订阅或 YAML 需要先在上层转换，不能直接传入。
 
-显式 `CLASH-DOMAIN,pattern,exit` 用于宿主已读取、校验的 domain 规则集条目：普通域名只匹配完整名称，`*.` 只匹配一级子域，`.` 匹配任意严格子域，`+.` 包括本域及各级子域。规则仍按原先后顺序匹配；未支持内部/裸通配符、数值地址或尾点模式。这是独立的明确类型，不改变旧的 DOMAIN-SUFFIX 或 DNS-POLICY 选择器语义，不下载/读取提供者文件，也不是完整 RULE-SET 或 YAML 转换。
+显式 `CLASH-DOMAIN,pattern,exit` 用于宿主已读取、校验的 domain 规则集条目：普通域名只匹配完整名称，`*.` 只匹配一级子域，`.` 匹配任意严格子域，`+.` 包括本域及各级子域。规则仍按原先后顺序匹配；未支持内部/裸通配符、数值地址或尾点模式。这是独立的明确类型，不改变旧的 DOMAIN-SUFFIX 或 DNS-POLICY 选择器语义，不下载/读取提供者文件。Rust 宿主可进一步使用 `Policy::compile_materialized`（或带原有 TLS 回调的 `compile_materialized_with_tls`），传入已由宿主取得并验证的只读 domain / literal IP-CIDR 列表，不提供 URL 或文件路径。domain 引用使用 `RULE-SET,name,exit`，IP 引用必须加 `no-resolve`；未知或类型不符、缺失出口、无效条目、空集合均拒绝。上限是 32 集、单集 100000、合计 200000 条且条目字节合计不超过 8 MiB。同一不可变集合后续重复引用由首次匹配规则支配，不重新展开。默认独立命令行及旧 C ABI 不接收这些 typed sets，仍拒绝没有材料的 RULE-SET；classical/geo/process、隐式解析和完整 YAML 尚不支持。
 
 ### 嵌入测试
 

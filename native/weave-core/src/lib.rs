@@ -10,7 +10,10 @@ mod policy;
 #[allow(unsafe_code)]
 mod random;
 mod sockets;
-pub use policy::{InvalidLine, InvalidSelection, Network, Policy};
+pub use policy::{
+    InvalidLine, InvalidSelection, MaterializedEntries, MaterializedError, MaterializedRuleSet,
+    Network, Policy,
+};
 #[allow(unsafe_code)]
 mod ready;
 #[cfg(unix)]

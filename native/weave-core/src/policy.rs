@@ -1,6 +1,8 @@
 mod conjunction;
 mod domain_pattern;
 mod groups;
+mod materialized;
+pub use materialized::{MaterializedEntries, MaterializedError, MaterializedRuleSet};
 pub use groups::InvalidSelection;
 use groups::{Choice, Definition, Groups};
 use std::collections::HashMap;
@@ -152,6 +154,16 @@ pub(crate) struct Rules {
 }
 
 impl Rules {
+    fn insert_domain_pattern(&mut self, kind: domain_pattern::Kind, name: String, hit: Hit) {
+        let index = match kind {
+            domain_pattern::Kind::Exact => &mut self.exact,
+            domain_pattern::Kind::Inclusive => &mut self.suffix,
+            domain_pattern::Kind::Strict => &mut self.strict_suffix,
+            domain_pattern::Kind::Single => &mut self.single_label,
+        };
+        index.entry(name).or_insert(hit);
+    }
+
     fn consider_domain_patterns(&self, name: &str, best: &mut Hit) {
         if self.single_label.is_empty() && self.strict_suffix.is_empty() {
             return;
@@ -246,6 +258,35 @@ impl Policy {
     pub fn compile_with_tls(
         text: &str,
         tls: Option<std::sync::Arc<dyn crate::DnsTls>>,
+    ) -> Result<Self, InvalidLine> {
+        Self::compile_inner(text, tls, &mut materialized::Prepared::default())
+    }
+
+    /// Compile with immutable rule-provider payloads already admitted by the
+    /// host. No provider is fetched or opened by the core.
+    pub fn compile_materialized(
+        text: &str,
+        sets: &[MaterializedRuleSet<'_>],
+    ) -> Result<Self, MaterializedError> {
+        Self::compile_materialized_with_tls(text, sets, None)
+    }
+
+    pub fn compile_materialized_with_tls(
+        text: &str,
+        sets: &[MaterializedRuleSet<'_>],
+        tls: Option<std::sync::Arc<dyn crate::DnsTls>>,
+    ) -> Result<Self, MaterializedError> {
+        if text.len() > 8 * 1024 * 1024 {
+            return Err(MaterializedError::Policy(InvalidLine(0)));
+        }
+        let mut prepared = materialized::Prepared::new(sets)?;
+        Self::compile_inner(text, tls, &mut prepared).map_err(MaterializedError::Policy)
+    }
+
+    fn compile_inner(
+        text: &str,
+        tls: Option<std::sync::Arc<dyn crate::DnsTls>>,
+        materialized: &mut materialized::Prepared<'_>,
     ) -> Result<Self, InvalidLine> {
         if text.len() > 8 * 1024 * 1024 {
             return Err(InvalidLine(0));
@@ -360,6 +401,36 @@ impl Policy {
                 policy.groups = Groups::compile(std::mem::take(&mut definitions), &mut labels)?;
                 in_rules = true;
             }
+            if parts[0] == "RULE-SET" {
+                let (name, label, no_resolve) = match parts.as_slice() {
+                    ["RULE-SET", name, label] => (*name, *label, false),
+                    ["RULE-SET", name, label, "no-resolve"] => (*name, *label, true),
+                    _ => return Err(bad),
+                };
+                let hit = Hit {
+                    line: i,
+                    exit: *labels.get(label).ok_or(bad)?,
+                };
+                match materialized.take(name, no_resolve).ok_or(bad)? {
+                    materialized::Taken::Domain(entries) => {
+                        for (kind, name) in entries {
+                            policy.insert_domain_pattern(kind, name, hit);
+                        }
+                    }
+                    materialized::Taken::Ip(entries) => {
+                        for (addr, length) in entries {
+                            let nets = if addr.is_ipv4() {
+                                &mut policy.v4
+                            } else {
+                                &mut policy.v6
+                            };
+                            nets.insert(addr, length, hit).ok_or(bad)?;
+                        }
+                    }
+                    materialized::Taken::Repeated => {}
+                }
+                continue;
+            }
             if parts[0] == "AND" && conjunction::Conjunction::supports(parts.get(1).copied()) {
                 let hit = Hit {
                     line: i,
@@ -401,13 +472,7 @@ impl Policy {
                 }
                 "CLASH-DOMAIN" => {
                     let (kind, name) = domain_pattern::parse(value).ok_or(bad)?;
-                    let index = match kind {
-                        domain_pattern::Kind::Exact => &mut policy.exact,
-                        domain_pattern::Kind::Inclusive => &mut policy.suffix,
-                        domain_pattern::Kind::Strict => &mut policy.strict_suffix,
-                        domain_pattern::Kind::Single => &mut policy.single_label,
-                    };
-                    index.entry(name).or_insert(hit);
+                    policy.insert_domain_pattern(kind, name, hit);
                 }
                 "DOMAIN-KEYWORD" if !value.is_empty() && value.is_ascii() => {
                     policy.keywords.push((value.to_ascii_lowercase(), hit));

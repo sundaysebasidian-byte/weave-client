@@ -6,6 +6,8 @@ on:
       - 'native/weave-core/src/policy.rs'
       - 'native/weave-core/src/policy/**'
       - 'native/weave-core/tests/policy.rs'
+      - 'native/weave-core/tests/materialized.rs'
+      - 'native/weave-core/src/lib.rs'
       - 'native/weave-core/src/main.rs'
       - 'native/weave-core/examples/weave_lab.rs'
       - 'native/weave-core/bridge/weave_lab.h'
@@ -31,4 +33,4 @@ jobs:
           rustc --version
           cargo fmt --check
           cargo clippy --offline --locked --all-targets -- -D warnings
-          cargo test --release --offline --locked --test policy --test check_cli
+          cargo test --release --offline --locked --test policy --test check_cli --test materialized
