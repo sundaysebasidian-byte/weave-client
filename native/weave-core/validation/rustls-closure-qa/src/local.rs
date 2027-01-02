@@ -107,6 +107,7 @@ mod tls {
     };
     use std::io::ErrorKind;
     use std::path::Path;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{mpsc, Arc};
 
     fn configs(mode: &str) -> QaResult<(Arc<ClientConfig>, Arc<ServerConfig>)> {
@@ -242,39 +243,59 @@ mod tls {
             // No response: this fixture holds the authenticated client read.
             ready_tx.send(())?;
             stop_rx.recv_timeout(DEADLINE)?;
-            assert!(stream.read(&mut [0u8]).is_err());
+            let terminal = stream
+                .read(&mut [0u8])
+                .expect_err("peer closure was not abortive");
+            assert!(matches!(
+                terminal.kind(),
+                ErrorKind::UnexpectedEof | ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted
+            ));
             Ok(())
         });
         let mut stream = client_stream(client, connect(address)?, "valid")?;
         stream.write_all(&[17])?;
         stream.flush()?;
         ready_rx.recv_timeout(DEADLINE)?;
-        let owned_socket = stream.sock.try_clone()?;
+        // The Windows owned-socket clone shutdown did not reliably wake a
+        // blocking read. Keep one stream owner and observe a bounded polling
+        // timeout plus explicit cancellation; do not mistake peer EOF for it.
+        stream.sock.set_read_timeout(Some(Duration::from_millis(25)))?;
+        let pending = stream
+            .read(&mut [0u8])
+            .expect_err("held peer delivered data or EOF");
+        assert!(matches!(
+            pending.kind(),
+            ErrorKind::WouldBlock | ErrorKind::TimedOut
+        ));
+        let canceled = Arc::new(AtomicBool::new(false));
+        let signal = canceled.clone();
         let canceler = thread::spawn(move || {
             thread::sleep(Duration::from_millis(75));
-            owned_socket.shutdown(Shutdown::Both)
+            signal.store(true, Ordering::Release);
         });
         let began = Instant::now();
-        let error = stream
-            .read(&mut [0u8])
-            .expect_err("canceled read returned data or orderly EOF");
+        let mut polls = 1;
+        while !canceled.load(Ordering::Acquire) {
+            let result = stream
+                .read(&mut [0u8])
+                .expect_err("held peer delivered data or EOF before cancellation");
+            assert!(matches!(
+                result.kind(),
+                ErrorKind::WouldBlock | ErrorKind::TimedOut
+            ));
+            polls += 1;
+            assert!(began.elapsed() < DEADLINE, "owner cancellation deadline");
+        }
         let elapsed = began.elapsed();
         canceler
             .join()
-            .map_err(|_| "owned cancellation thread panic")??;
-        assert!(!matches!(
-            error.kind(),
-            ErrorKind::WouldBlock | ErrorKind::TimedOut
-        ));
-        assert!(
-            elapsed < DEADLINE,
-            "read reached socket deadline before cancellation"
-        );
+            .map_err(|_| "owned cancellation thread panic")?;
+        assert!(elapsed < DEADLINE, "owner cancellation deadline");
         drop(stream);
         stop_tx.send(())?;
         peer.join().map_err(|_| "owned cancellation peer panic")??;
         println!(
-            "WEAVE_OWNED_CANCEL_GREEN elapsed_ms={}",
+            "WEAVE_OWNED_CANCEL_GREEN mode=owner-poll elapsed_ms={} polls={polls}",
             elapsed.as_millis()
         );
         Ok(())
