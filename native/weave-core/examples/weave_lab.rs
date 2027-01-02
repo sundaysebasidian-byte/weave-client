@@ -84,6 +84,27 @@ pub unsafe extern "C" fn weave_lab_reload_rules_v1(bytes: *const u8, length: usi
     core.reload_rules(text).map_or(-1, |_| 0)
 }
 
+/// # Safety
+/// Both UTF-8 names are borrowed for the duration of this call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weave_lab_select_v1(
+    group: *const u8,
+    group_len: usize,
+    member: *const u8,
+    member_len: usize,
+) -> i32 {
+    let (Some(group), Some(member)) = (unsafe { configuration(group, group_len) }, unsafe {
+        configuration(member, member_len)
+    }) else {
+        return -1;
+    };
+    let slot = INSTANCE.lock().unwrap();
+    let Some(core) = slot.as_ref() else {
+        return -2;
+    };
+    core.select(group, member).map_or(-1, i32::from)
+}
+
 // SAFETY: caller supplies a valid immutable slice for the returned lifetime.
 unsafe fn configuration<'a>(bytes: *const u8, length: usize) -> Option<&'a str> {
     if bytes.is_null() || length == 0 || length > 8 * 1024 * 1024 {

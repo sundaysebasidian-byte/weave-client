@@ -10,7 +10,7 @@ mod policy;
 #[allow(unsafe_code)]
 mod random;
 mod sockets;
-pub use policy::{InvalidLine, Network, Policy};
+pub use policy::{InvalidLine, InvalidSelection, Network, Policy};
 #[allow(unsafe_code)]
 mod ready;
 #[cfg(unix)]
@@ -72,6 +72,15 @@ impl Shared {
     fn expire_dns(&self, now: Instant) -> Option<Instant> {
         let current = self.policy.read().unwrap().clone();
         current.resolver()?.expire_idle(now)
+    }
+
+    fn select(&self, group: &str, member: &str) -> Result<bool, InvalidSelection> {
+        let mut current = self.policy.write().unwrap();
+        let Some(next) = current.with_selection(group, member)? else {
+            return Ok(false);
+        };
+        *current = Arc::new(next);
+        Ok(true)
     }
 
     fn replace_policy(&self, mut policy: Policy) {
@@ -209,6 +218,21 @@ impl Core {
     pub fn reload(&self, text: &str) -> Result<(), InvalidLine> {
         self.apply_policy(Policy::compile(text)?);
         Ok(())
+    }
+
+    /// Established TCP tunnels keep their sockets. New requests use the new
+    /// choice and UDP paths are invalidated by the policy generation change.
+    pub fn select(&self, group: &str, member: &str) -> Result<bool, InvalidSelection> {
+        self.shared.select(group, member)
+    }
+
+    pub fn selected(&self, group: &str) -> Option<String> {
+        self.shared
+            .policy
+            .read()
+            .unwrap()
+            .selected(group)
+            .map(str::to_owned)
     }
 
     pub fn apply_policy(&self, mut policy: Policy) {

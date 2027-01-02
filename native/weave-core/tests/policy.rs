@@ -113,3 +113,61 @@ fn three_thousand_named_nodes_keep_their_rules() {
         );
     }
 }
+#[test]
+fn nested_selectors_resolve_forward_members_and_keep_rule_order() {
+    let cfg = "SOCKS5,北,127.0.0.1:2000\nHTTP,南,127.0.0.1:3000\nSELECT,总线,日常,备用,REJECT\nSELECT,备用,南,DIRECT\nSELECT,日常,北,备用\nDOMAIN,block.test,REJECT\nNETWORK,UDP,日常\nMATCH,总线";
+    let mut policy = Policy::compile(cfg).unwrap();
+    let route = |p: &Policy| p.route("example.test", 443).unwrap().to_owned();
+    assert_eq!(policy.selected("总线"), Some("日常"));
+    assert_eq!(route(&policy), "北");
+    assert!(policy.select("日常", "备用").unwrap());
+    assert_eq!(route(&policy), "南");
+    assert!(policy.select("备用", "DIRECT").unwrap());
+    assert_eq!(route(&policy), "DIRECT");
+    assert_eq!(policy.route("block.test", 443), Some("REJECT"));
+    assert!(!policy.select("备用", "DIRECT").unwrap());
+    assert!(policy.select("总线", "DIRECT").is_err());
+    assert!(policy.select("北", "南").is_err());
+    assert_eq!(route(&policy), "DIRECT");
+    assert!(policy.select("总线", "REJECT").unwrap());
+    assert_eq!(route(&policy), "REJECT");
+    assert_eq!(
+        policy.route_network("example.test", 53, weave_core::Network::Udp),
+        Some("DIRECT")
+    );
+}
+
+#[test]
+fn invalid_group_graphs_are_rejected_before_activation() {
+    for bad in [
+        "SELECT,x",
+        "SELECT,,DIRECT",
+        "SELECT,x,DIRECT,",
+        "SELECT,x,x",
+        "SELECT,x,missing",
+        "SELECT,x,DIRECT,DIRECT",
+        "SELECT,x,DIRECT,y\nSELECT,y,REJECT,x",
+        "SELECT,x,DIRECT\nSELECT,x,REJECT",
+        "SOCKS5,x,127.0.0.1:88\nSELECT,x,DIRECT",
+        "SELECT,DIRECT,REJECT",
+        "DOMAIN,x.test,DIRECT\nSELECT,x,DIRECT",
+    ] {
+        assert!(
+            Policy::compile(&format!("{bad}\nMATCH,DIRECT")).is_err(),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn deep_groups_are_compiled_iteratively() {
+    let mut cfg = String::new();
+    for i in 0..8192 {
+        cfg.push_str(&format!("SELECT,g{i},g{}\n", i + 1));
+    }
+    cfg.push_str("SELECT,g8192,REJECT,DIRECT\nMATCH,g0");
+    let mut p = Policy::compile(&cfg).unwrap();
+    assert_eq!(p.route("first.test", 1), Some("REJECT"));
+    assert!(p.select("g8192", "DIRECT").unwrap());
+    assert_eq!(p.route("second.test", 1), Some("DIRECT"));
+}

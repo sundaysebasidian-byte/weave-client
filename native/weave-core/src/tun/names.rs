@@ -3,7 +3,7 @@
 use super::dial::{Dialers, Job, Work};
 use super::packet::Flow;
 use crate::dns::{LocalAnswer, LocalKey, Question};
-use crate::{policy::Host, Network, Policy, Shared};
+use crate::{policy::Host, Network, Shared};
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::Arc;
@@ -513,7 +513,7 @@ impl Dns<'_> {
 pub(super) struct Resolved {
     pub query: Real,
     pub answer: Option<LocalAnswer>,
-    pub generation: std::sync::Weak<Policy>,
+    pub generation: std::sync::Weak<crate::policy::Rules>,
 }
 
 #[cfg(test)]

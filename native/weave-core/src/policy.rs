@@ -1,5 +1,9 @@
+mod groups;
+pub use groups::InvalidSelection;
+use groups::{Choice, Definition, Groups};
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
+use std::sync::Arc;
 
 pub(crate) enum Exit {
     Direct,
@@ -87,6 +91,12 @@ struct PortRule {
 
 pub struct Policy {
     pub(crate) sockets: crate::sockets::Sockets,
+    pub(crate) rules: Arc<Rules>,
+    choices: Vec<Choice>,
+}
+
+pub(crate) struct Rules {
+    groups: Groups,
     resolver: Option<crate::Resolver>,
     exits: Vec<(String, Exit)>,
     exact: HashMap<String, Hit>,
@@ -141,8 +151,14 @@ impl Host {
 }
 
 impl Policy {
+    // Only pre-publication setup mutates the resolver. Active routing
+    // snapshots share immutable rule and transport configuration.
+    fn resolver_mut(&mut self) -> Option<&mut crate::Resolver> {
+        Arc::get_mut(&mut self.rules).unwrap().resolver.as_mut()
+    }
+
     pub(crate) fn install_sockets(&mut self, sockets: crate::sockets::Sockets) {
-        if let Some(resolver) = &mut self.resolver {
+        if let Some(resolver) = self.resolver_mut() {
             resolver.install_sockets(sockets.clone());
         }
         self.sockets = sockets;
@@ -151,7 +167,7 @@ impl Policy {
     pub(crate) fn recompile(&self, text: &str) -> Result<Self, InvalidLine> {
         let previous = self.resolver();
         let mut next = Self::compile_with_tls(text, previous.and_then(crate::Resolver::provider))?;
-        if let (Some(new), Some(old)) = (&mut next.resolver, previous) {
+        if let (Some(new), Some(old)) = (next.resolver_mut(), previous) {
             new.inherit_connections(old);
         }
         Ok(next)
@@ -168,8 +184,9 @@ impl Policy {
         if text.len() > 8 * 1024 * 1024 {
             return Err(InvalidLine(0));
         }
-        let mut policy = Self {
-            sockets: crate::sockets::Sockets::default(),
+        let mut definitions = Vec::new();
+        let mut policy = Rules {
+            groups: Groups::default(),
             resolver: None,
             exits: vec![
                 ("DIRECT".into(), Exit::Direct),
@@ -259,7 +276,21 @@ impl Policy {
                 policy.exits.push((name.to_string(), exit));
                 continue;
             }
-            in_rules = true;
+            if parts[0] == "SELECT" {
+                if in_rules || parts.len() < 3 || parts[1].is_empty() {
+                    return Err(bad);
+                }
+                definitions.push(Definition {
+                    name: parts[1],
+                    members: parts.into_iter().skip(2).collect(),
+                    line: bad,
+                });
+                continue;
+            }
+            if !in_rules {
+                policy.groups = Groups::compile(std::mem::take(&mut definitions), &mut labels)?;
+                in_rules = true;
+            }
             let mut network = None;
             let (kind, value, label) = match parts.as_slice() {
                 ["AND", "((NETWORK", proto, "(DST-PORT", ports, label] => {
@@ -330,26 +361,30 @@ impl Policy {
         if policy.default.line == usize::MAX || bootstrap.is_some() {
             return Err(InvalidLine(text.lines().count() + 1));
         }
-        Ok(policy)
+        Ok(Self {
+            sockets: crate::sockets::Sockets::default(),
+            choices: policy.initial(),
+            rules: Arc::new(policy),
+        })
     }
 
     pub(crate) fn lookup(&self, host: &Host, port: u16, protocol: Network) -> &(String, Exit) {
         // The earliest rule wins even across indices. A longer suffix need not win.
-        let mut best = self.default;
+        let mut best = self.rules.default;
         match host {
-            Host::Ip(ip) if ip.is_ipv4() => self.v4.lookup(*ip, &mut best),
-            Host::Ip(ip) => self.v6.lookup(*ip, &mut best),
+            Host::Ip(ip) if ip.is_ipv4() => self.rules.v4.lookup(*ip, &mut best),
+            Host::Ip(ip) => self.rules.v6.lookup(*ip, &mut best),
             Host::Name(name) => {
-                best.consider(self.exact.get(name));
+                best.consider(self.rules.exact.get(name));
                 let mut tail = name.as_str();
                 loop {
-                    best.consider(self.suffix.get(tail));
+                    best.consider(self.rules.suffix.get(tail));
                     let Some((_, next)) = tail.split_once('.') else {
                         break;
                     };
                     tail = next;
                 }
-                for (keyword, hit) in &self.keywords {
+                for (keyword, hit) in &self.rules.keywords {
                     if hit.line >= best.line {
                         break;
                     }
@@ -365,7 +400,7 @@ impl Policy {
             hi,
             network,
             hit,
-        } in &self.ports
+        } in &self.rules.ports
         {
             if hit.line >= best.line {
                 break;
@@ -375,17 +410,17 @@ impl Policy {
                 break;
             }
         }
-        &self.exits[best.exit]
+        &self.rules.exits[self.rules.terminal(best.exit, &self.choices)]
     }
 
     pub(crate) fn watch_idle(&mut self, wake: &crate::ready::Waker) {
-        if let Some(resolver) = &mut self.resolver {
+        if let Some(resolver) = self.resolver_mut() {
             resolver.watch_idle(wake);
         }
     }
 
     pub fn resolver(&self) -> Option<&crate::Resolver> {
-        self.resolver.as_ref()
+        self.rules.resolver.as_ref()
     }
 
     pub fn route(&self, host: &str, port: u16) -> Option<&str> {

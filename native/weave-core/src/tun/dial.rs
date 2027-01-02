@@ -72,7 +72,7 @@ impl Requests {
                     if let Some(group) = first.group(resolver) {
                         while more.len() + 1 < group.1
                             && jobs.front().is_some_and(|job| {
-                                Arc::ptr_eq(&first.policy, &job.policy)
+                                Arc::ptr_eq(&first.policy.rules, &job.policy.rules)
                                     && job.group(resolver) == Some(group)
                             })
                         {
@@ -117,21 +117,22 @@ impl Job {
         done: &mpsc::Sender<Completion>,
         notify: &TunWaker,
     ) -> bool {
-        let mut batch =
-            if !more.is_empty() && Arc::ptr_eq(&self.policy, &shared.policy.read().unwrap()) {
-                let questions: Vec<_> = std::iter::once(&self)
-                    .chain(&more)
-                    .map(Job::question)
-                    .collect();
-                // Successive arrivals have nondecreasing absolute deadlines.
-                self.policy
-                    .resolver()
-                    .unwrap()
-                    .lookup_group(&questions, self.until)
-                    .map(Vec::into_iter)
-            } else {
-                None
-            };
+        let mut batch = if !more.is_empty()
+            && Arc::ptr_eq(&self.policy.rules, &shared.policy.read().unwrap().rules)
+        {
+            let questions: Vec<_> = std::iter::once(&self)
+                .chain(&more)
+                .map(Job::question)
+                .collect();
+            // Successive arrivals have nondecreasing absolute deadlines.
+            self.policy
+                .resolver()
+                .unwrap()
+                .lookup_group(&questions, self.until)
+                .map(Vec::into_iter)
+        } else {
+            None
+        };
         let mut jobs = std::iter::once(self).chain(more).peekable();
         while let Some(job) = jobs.next() {
             let (key, ticket) = (job.key, job.ticket);
@@ -142,7 +143,7 @@ impl Job {
                 Ok(Connected::Dns(Resolved {
                     query,
                     answer: results.next().unwrap(),
-                    generation: Arc::downgrade(&job.policy),
+                    generation: Arc::downgrade(&job.policy.rules),
                 }))
             } else {
                 job.connect(shared)
@@ -167,8 +168,15 @@ impl Job {
     }
 
     fn connect(self, shared: &Shared) -> io::Result<Connected> {
-        let valid = Instant::now() < self.until
-            && Arc::ptr_eq(&self.policy, &shared.policy.read().unwrap());
+        let valid = Instant::now() < self.until && {
+            let live = shared.policy.read().unwrap();
+            // Manual selection only changes the exit for new flows.
+            if matches!(self.work, Work::Resolve(_)) {
+                Arc::ptr_eq(&self.policy.rules, &live.rules)
+            } else {
+                Arc::ptr_eq(&self.policy, &live)
+            }
+        };
         let target = match self.work {
             Work::Resolve(query) => {
                 let answer = if valid {
@@ -183,7 +191,7 @@ impl Job {
                 return Ok(Connected::Dns(Resolved {
                     query,
                     answer,
-                    generation: Arc::downgrade(&self.policy),
+                    generation: Arc::downgrade(&self.policy.rules),
                 }));
             }
             Work::Refresh(udp) if valid => {

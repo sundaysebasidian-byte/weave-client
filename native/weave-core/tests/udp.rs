@@ -356,3 +356,25 @@ fn reload_during_upstream_handshake_cancels_the_pending_datagram() {
     empty(&relay);
     empty(&dest);
 }
+
+#[test]
+fn selecting_a_different_exit_retires_udp_paths() {
+    let c = run("SELECT,出口,DIRECT,REJECT\nMATCH,出口");
+    let (_ctrl, s) = association(&c, false);
+    let dest = socket();
+    let msg = packet(dest.local_addr().unwrap(), b"one");
+    s.send(&msg).unwrap();
+    let old = recv(&dest, b"one");
+    assert!(!c.select("出口", "DIRECT").unwrap());
+    assert!(c.select("出口", "missing").is_err());
+    dest.send_to(b"one", old).unwrap();
+    recv(&s, &msg);
+    assert!(c.select("出口", "REJECT").unwrap());
+    dest.send_to(b"late", old).unwrap();
+    s.send(&msg).unwrap();
+    until(|| c.stats().udp_dropped == 1);
+    empty(&s);
+    empty(&dest);
+    assert!(c.select("出口", "DIRECT").unwrap());
+    exchange(&s, &dest, b"next");
+}

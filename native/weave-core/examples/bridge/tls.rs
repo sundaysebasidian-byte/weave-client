@@ -128,14 +128,10 @@ fn proxy(port: u16) -> TcpStream {
     socket
 }
 
-fn connect(port: u16, dest: u16, host: &str, success: bool) {
+const OK: &str = "HTTP/1.1 200 Connection Established\r\n";
+fn connect(port: u16, dest: u16, host: &str, status: &str) {
     let mut socket = proxy(port);
     write!(socket, "CONNECT {host}:{dest} HTTP/1.1\r\n\r\n").unwrap();
-    let status = if success {
-        "HTTP/1.1 200 Connection Established\r\n"
-    } else {
-        "HTTP/1.1 502 Bad Gateway\r\n"
-    };
     let mut data = String::new();
     let mut stream = io::BufReader::new(socket);
     io::BufRead::read_line(&mut stream, &mut data).unwrap();
@@ -218,7 +214,7 @@ pub unsafe extern "C" fn weave_lab_probe_tls_v2(port: u16, tls: *const Callbacks
         for i in 0..names {
             let name = format!("item{cycle}-{i}.test");
             for _ in 0..2 {
-                connect(bound, dest, &name, true);
+                connect(bound, dest, &name, OK);
                 drop(listener.accept().unwrap());
             }
         }
@@ -301,14 +297,14 @@ pub unsafe extern "C" fn weave_lab_probe_tls_v2(port: u16, tls: *const Callbacks
             }
             continue;
         }
-        let cfg = format!("DNS,{}:{port},DUAL,{proto},resolver.test{path}\nDOMAIN,item{cycle}-0.test,DIRECT\nMATCH,REJECT",fixture_ip());
+        let cfg = format!("DNS,{}:{port},DUAL,{proto},resolver.test{path}\nSELECT,出口,DIRECT,REJECT\nDOMAIN,item{cycle}-0.test,出口\nMATCH,REJECT",fixture_ip());
         let start = Instant::now();
         assert_eq!(
             unsafe { super::weave_lab_reload_rules_v1(cfg.as_ptr(), cfg.len()) },
             0
         );
         assert_eq!(stats().entries, 0);
-        connect(bound, dest, &format!("item{cycle}-0.test"), true);
+        connect(bound, dest, &format!("item{cycle}-0.test"), OK);
         drop(listener.accept().unwrap());
         let s = stats();
         assert_eq!(
@@ -319,6 +315,24 @@ pub unsafe extern "C" fn weave_lab_probe_tls_v2(port: u16, tls: *const Callbacks
             "TLS_RELOAD {proto} host=mixed opened=0 reused=1 queries=2 total_us={}",
             start.elapsed().as_micros()
         );
+        let group = "出口";
+        let choose = |name: &str| unsafe {
+            super::weave_lab_select_v1(group.as_ptr(), group.len(), name.as_ptr(), name.len())
+        };
+        assert_eq!(choose("DIRECT"), 0);
+        assert_eq!(choose("missing"), -1);
+        assert_eq!(choose("REJECT"), 1);
+        let host = format!("item{cycle}-0.test");
+        connect(bound, dest, &host, "HTTP/1.1 403 Forbidden\r\n");
+        assert_eq!(choose("DIRECT"), 1);
+        connect(bound, dest, &host, OK);
+        drop(listener.accept().unwrap());
+        let selected = stats();
+        assert_eq!(
+            (selected.tls_idle, selected.entries, selected.hits),
+            (1, 1, 1)
+        );
+        println!("TLS_SELECTION {proto} host=mixed idle=1 hits=1 changed=2");
         assert_eq!(super::weave_lab_trim_memory_v1(), 0);
         let after = stats();
         assert_eq!((after.entries, after.tls_idle, after.errors), (0, 0, 0));
@@ -331,7 +345,7 @@ pub unsafe extern "C" fn weave_lab_probe_tls_v2(port: u16, tls: *const Callbacks
         for identity in ["127.0.0.1", "::1"] {
             assert_eq!(apply(identity, "A"), bound);
             for name in ["ip-first.test", "ip-second.test"] {
-                connect(bound, dest, name, true);
+                connect(bound, dest, name, OK);
                 drop(listener.accept().unwrap());
             }
             let s = stats();
@@ -343,7 +357,7 @@ pub unsafe extern "C" fn weave_lab_probe_tls_v2(port: u16, tls: *const Callbacks
         for name in ["wrong.test", "untrusted.test", "127.0.0.2", "stall.test"] {
             assert_eq!(apply(name, "A"), bound);
             let start = Instant::now();
-            connect(bound, dest, "item.test", false);
+            connect(bound, dest, "item.test", "HTTP/1.1 502 Bad Gateway\r\n");
             let s = stats();
             assert_eq!(
                 (s.errors, s.entries, s.udp_queries, s.tcp_queries),
@@ -475,7 +489,7 @@ fn shared_query(tun: &mut weave_core::Tun, proto: &str) {
 
 fn encrypted_tunnel(tls: Callbacks, port: u16, proto: &str, path: &str) {
     let ip = fixture_ip();
-    let cfg = format!("DNS,{ip}:{port},DUAL,{proto},resolver.test{path}\nDNS-REAL,+.real.test\nDNS-REAL,four.test\nDNS-REAL,ipv6.test\nDNS-POLICY,four.test,{ip}:{port},A,{proto},resolver.test{path}\nDNS-POLICY,ipv6.test,{ip}:{port},AAAA,{proto},resolver.test{path}\nDOMAIN-SUFFIX,test,DIRECT\nMATCH,REJECT");
+    let cfg = format!("DNS,{ip}:{port},DUAL,{proto},resolver.test{path}\nDNS-REAL,+.real.test\nDNS-REAL,four.test\nDNS-REAL,ipv6.test\nDNS-POLICY,four.test,{ip}:{port},A,{proto},resolver.test{path}\nDNS-POLICY,ipv6.test,{ip}:{port},AAAA,{proto},resolver.test{path}\nSELECT,出口,DIRECT,REJECT\nDOMAIN-SUFFIX,test,出口\nMATCH,REJECT");
     let policy =
         weave_core::Policy::compile_with_tls(&cfg, Some(std::sync::Arc::new(tls))).unwrap();
     let mut tun = weave_core::Tun::new(policy, 1500, 16).unwrap();
@@ -588,6 +602,25 @@ fn encrypted_tunnel(tls: Callbacks, port: u16, proto: &str, path: &str) {
         ),
         (12, 12, 143, 0, 0)
     );
+    let choose = |tun: &mut weave_core::Tun, name: &str| unsafe {
+        let group = "出口";
+        super::adapter::weave_lab_tun_select_v1(
+            tun,
+            group.as_ptr(),
+            group.len(),
+            name.as_ptr(),
+            name.len(),
+        )
+    };
+    assert_eq!(choose(&mut tun, "DIRECT"), 0);
+    assert_eq!(choose(&mut tun, "missing"), -1);
+    assert_eq!(tun.stats().active_udp, 12);
+    assert_eq!(choose(&mut tun, "REJECT"), 1);
+    assert_eq!(tun.stats().active_udp, 0);
+    let selected = tun.dns_stats().unwrap();
+    assert_eq!((selected.tls_idle, selected.entries), (1, s.entries));
+    assert_eq!(choose(&mut tun, "DIRECT"), 1);
+    println!("TLS_SELECTION {proto} host=tun idle=1 udp_retired=12 changed=2");
     let before = Instant::now();
     assert_eq!(
         unsafe { super::adapter::weave_lab_tun_reload_rules_v1(&mut tun, cfg.as_ptr(), cfg.len()) },

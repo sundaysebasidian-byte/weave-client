@@ -583,6 +583,8 @@ fn measure(
     udp_measure(addr, udp, pid, round, label);
 }
 
+#[path = "compare/select.rs"]
+mod select;
 #[path = "compare/soak.rs"]
 mod soak;
 
@@ -607,11 +609,16 @@ fn main() {
             return;
         }
     }
+    if args.get(1).is_some_and(|flag| flag == "--select") {
+        select::run();
+        return;
+    }
     assert_eq!(
         args.len(),
         5,
         "compare WEAVE_BIN MIHOMO_BIN PREVIOUS_WEAVE_BIN EMPTY_SCRATCH_DIR"
     );
+    select::run();
     let dir = Path::new(&args[4]);
     assert!(dir.is_absolute());
     fs::create_dir(dir).unwrap();

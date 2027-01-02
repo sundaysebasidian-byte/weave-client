@@ -26,6 +26,10 @@ int32_t weave_lab_apply_tls_v2(const uint8_t *bytes, size_t length, const weave_
 // Use full apply instead if network or TLS trust changes. Same callback lifetime.
 // Returns 0, -1 for invalid input or -2 when not running.
 int32_t weave_lab_reload_rules_v1(const uint8_t *bytes, size_t length);
+// Set an immediate SELECT member by UTF-8 name. Both byte slices are borrowed.
+// 1 changed, 0 already selected, -1 invalid input or choice, -2 listener stopped.
+// Keeps established TCP and DNS state. A change retires old UDP paths.
+int32_t weave_lab_select_v1(const uint8_t *group, size_t group_len, const uint8_t *member, size_t member_len);
 // On host memory pressure, release answers and idle TLS. Returns 0 or -2
 // if stopped. TLS callbacks may run synchronously and must not re-enter.
 int32_t weave_lab_trim_memory_v1(void);
@@ -57,6 +61,8 @@ int32_t weave_lab_tun_set_addresses_v1(weave_tun *, const weave_tun_addresses *,
 int32_t weave_lab_tun_apply_v2(weave_tun *, const uint8_t *, size_t, const weave_tls_callbacks *);
 // Same trust and network constraints as weave_lab_reload_rules_v1. Returns 0 or -1.
 int32_t weave_lab_tun_reload_rules_v1(weave_tun *, const uint8_t *, size_t);
+// Same selection semantics. Packet owner only. A null handle returns -1.
+int32_t weave_lab_tun_select_v1(weave_tun *, const uint8_t *group, size_t group_len, const uint8_t *member, size_t member_len);
 // Packet owner only. Also frees unused queue capacity. Returns 0 or -1.
 int32_t weave_lab_tun_trim_memory_v1(weave_tun *);
 // One packet and zero timeout, or NULL, 0 and a poll timeout in milliseconds.

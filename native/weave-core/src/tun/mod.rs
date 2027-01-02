@@ -271,11 +271,33 @@ impl Tun {
     /// Invalidate unfinished dials and datagram paths immediately. Live TCP
     /// sessions retain their established sockets, including during a policy swap.
     pub fn apply_policy(&mut self, policy: Policy) {
+        self.engine.shared.replace_policy(policy);
+        self.engine.names.reload();
+        self.reset_paths();
+    }
+
+    pub fn select(&mut self, group: &str, member: &str) -> Result<bool, crate::InvalidSelection> {
+        let changed = self.engine.shared.select(group, member)?;
+        if changed {
+            self.reset_paths();
+        }
+        Ok(changed)
+    }
+
+    pub fn selected(&self, group: &str) -> Option<String> {
+        self.engine
+            .shared
+            .policy
+            .read()
+            .unwrap()
+            .selected(group)
+            .map(str::to_owned)
+    }
+
+    fn reset_paths(&mut self) {
         let e = &mut self.engine;
-        e.shared.replace_policy(policy);
         e.pending.clear();
         e.backlog.clear();
-        e.names.reload();
         e.queued_bytes = 0;
         e.fragments = fragment::Groups::default();
         e.udp = datagrams::Table::default();
@@ -688,7 +710,7 @@ impl Engine {
             let id = done.key;
             if let Ok(Connected::Dns(resolved)) = done.result {
                 let live = resolved.generation.as_ptr()
-                    == Arc::as_ptr(&self.shared.policy.read().unwrap());
+                    == Arc::as_ptr(&self.shared.policy.read().unwrap().rules);
                 let answer = resolved.answer.as_ref().filter(|_| live);
                 let first = Client {
                     flow: id.0,

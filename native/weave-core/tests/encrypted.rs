@@ -1364,3 +1364,45 @@ fn failed_bootstrap_never_resolves_client_names_in_plaintext() {
         ErrorKind::WouldBlock
     );
 }
+
+#[test]
+fn selection_keeps_in_flight_tun_dns_and_its_cached_answer() {
+    for protocol in [DOT, DOH] {
+        let (opened, started) = mpsc::channel();
+        let provider = Arc::new(Held {
+            mode: "combined",
+            opened,
+            released: Mutex::new(false),
+            ready: Condvar::new(),
+        });
+        let cfg = format!("DNS,127.0.0.1:9443,A,{protocol}\nDNS-MODE,redir-host\nSELECT,出口,DIRECT,REJECT\nMATCH,出口");
+        let policy = Policy::compile_with_tls(&cfg, Some(provider.clone())).unwrap();
+        let mut tun = weave_core::Tun::new(policy, 1500, 16).unwrap();
+        let packet = tun_question(b'a');
+        tun.input(&packet, |_| panic!()).unwrap();
+        started.recv_timeout(Duration::from_secs(1)).unwrap();
+        assert!(tun.select("出口", "REJECT").unwrap());
+        assert_eq!(tun.selected("出口").as_deref(), Some("REJECT"));
+        *provider.released.lock().unwrap() = true;
+        provider.ready.notify_all();
+        let mut answers = Vec::new();
+        let until = Instant::now() + Duration::from_secs(2);
+        while answers.is_empty() {
+            assert!(Instant::now() < until);
+            tun.poll(Duration::from_millis(20), |frame| {
+                answers.push((frame[29], frame[31] & 15, frame[35]))
+            })
+            .unwrap();
+        }
+        assert_eq!(answers, [(b'a', 0, 1)]);
+        assert!(tun.select("出口", "DIRECT").unwrap());
+        tun.input(&packet, |frame| {
+            answers.push((frame[29], frame[31] & 15, frame[35]))
+        })
+        .unwrap();
+        assert_eq!(answers, [(b'a', 0, 1); 2]);
+        let s = tun.dns_stats().unwrap();
+        assert_eq!((s.tls_opened, s.tls_idle, s.entries), (1, 1, 1));
+        assert!(started.try_recv().is_err());
+    }
+}

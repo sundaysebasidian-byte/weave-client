@@ -635,3 +635,30 @@ fn connect_header_limit_ignores_early_payload_and_rejects_one_extra_byte() {
         );
     }
 }
+
+#[test]
+fn selecting_an_exit_changes_new_dials_and_keeps_established_tcp() {
+    let (addr, worker) = fixture(listener(), |mut s| {
+        let mut data = Vec::new();
+        s.read_to_end(&mut data).unwrap();
+        assert_eq!(data, b"beforeafter");
+        s.write_all(b"done").unwrap();
+    });
+    let c = core("SELECT,入口,出口\nSELECT,出口,DIRECT,REJECT\nMATCH,入口");
+    let mut client = open(&c);
+    let request = format!("CONNECT {addr} HTTP/1.1\r\n\r\n");
+    write!(client, "{request}before").unwrap();
+    expect(&client, OK);
+    assert!(c.select("出口", "REJECT").unwrap());
+    assert!(c.select("出口", "入口").is_err());
+    assert_eq!(c.selected("入口").as_deref(), Some("出口"));
+    assert_eq!(c.selected("出口").as_deref(), Some("REJECT"));
+    let mut second = open(&c);
+    second.write_all(request.as_bytes()).unwrap();
+    expect(&second, b"HTTP/1.1 403 ");
+    client.write_all(b"after").unwrap();
+    client.shutdown(Shutdown::Write).unwrap();
+    expect(&client, b"done");
+    worker.join().unwrap();
+    c.stop().unwrap();
+}

@@ -115,6 +115,26 @@ pub unsafe extern "C" fn weave_lab_tun_reload_rules_v1(
 }
 
 /// # Safety
+/// Exclusive packet owner. Both names must be readable for this call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weave_lab_tun_select_v1(
+    handle: *mut Tun,
+    group: *const u8,
+    group_len: usize,
+    member: *const u8,
+    member_len: usize,
+) -> i32 {
+    let (Some(tun), Some(group), Some(member)) = (
+        unsafe { handle.as_mut() },
+        unsafe { super::configuration(group, group_len) },
+        unsafe { super::configuration(member, member_len) },
+    ) else {
+        return -1;
+    };
+    tun.select(group, member).map_or(-1, i32::from)
+}
+
+/// # Safety
 /// The packet owner must hold the live handle exclusively for this call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weave_lab_tun_trim_memory_v1(handle: *mut Tun) -> i32 {
