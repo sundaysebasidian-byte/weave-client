@@ -25,11 +25,22 @@ extension PageHeader where Trailing == EmptyView {
 
 /// A page that scrolls, at most as wide as is comfortable to scan.
 struct WeavePage<Content: View>: View {
+    // Only explicitly opted-in pages defer below-viewport groups. The
+    // ordinary page remains the existing eager stack, with identical spacing.
+    var lazyContent = false
     @ViewBuilder var content: () -> Content
+
+    @ViewBuilder private var pageContent: some View {
+        if lazyContent {
+            LazyVStack(alignment: .leading, spacing: 20) { content() }
+        } else {
+            VStack(alignment: .leading, spacing: 20) { content() }
+        }
+    }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) { content() }
+            pageContent
                 .frame(maxWidth: 780, alignment: .leading)
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 36)
