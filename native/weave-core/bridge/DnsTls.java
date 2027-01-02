@@ -66,7 +66,11 @@ public final class DnsTls {
         Socket raw = new Socket();
         try {
             Predicate<Socket> check = protectTls;
-            if (check != null && !check.test(raw)) throw new IOException("TLS socket protection failed");
+            if (check != null) {
+                // A new Android Socket can still lack a native descriptor.
+                raw.bind(null);
+                if (!check.test(raw)) throw new IOException("TLS socket protection failed");
+            }
             raw.setTcpNoDelay(true);
             raw.connect(new InetSocketAddress(InetAddress.getByName(ip), port), remaining(deadline));
             SSLSocket tls = (SSLSocket) factory.createSocket(raw, host, port, true);

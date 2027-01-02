@@ -147,8 +147,11 @@ public final class VpnProbe extends Activity {
                             approved.incrementAndGet();
                             return true;
                         }, socket -> {
-                            require(!socket.isConnected(), "late TLS protection");
-                            if (!protect(socket)) return false;
+                            require(socket.isBound() && !socket.isConnected(), "TLS protection phase");
+                            if (!protect(socket)) {
+                                Log.e(TAG, "TUN_PROTECTION_REFUSED TLS");
+                                return false;
+                            }
                             secure.incrementAndGet();
                             return true;
                         });
@@ -156,8 +159,8 @@ public final class VpnProbe extends Activity {
                             test(device.getFd(), waitForAdapter(), port);
                         } finally {
                             DnsTls.protection(null, null);
+                            Log.i(TAG, "TUN_PROTECTED sockets=" + approved.get() + " tls=" + secure.get());
                         }
-                        Log.i(TAG, "TUN_PROTECTED sockets=" + approved.get() + " tls=" + secure.get());
                         require(secure.get() == 2, "expected one protected socket per encrypted upstream");
                         require(approved.get() == 6, "TCP, UDP and DNS protection");
                     }
@@ -256,7 +259,8 @@ public final class VpnProbe extends Activity {
         require(reply.length == base + 12 + address.length && reply[0] == q[0] && reply[1] == q[1]
             && (reply[3] & 15) == 0 && reply[7] == 1 && reply[base + 3] == q[base - 3]
             && Arrays.equals(Arrays.copyOfRange(reply, 12, base), Arrays.copyOfRange(q, 12, base))
-            && Arrays.equals(Arrays.copyOfRange(reply, base + 12, reply.length), address), "TLS answer");
+            && Arrays.equals(Arrays.copyOfRange(reply, base + 12, reply.length), address),
+            "TLS answer length=" + reply.length + " rcode=" + (reply[3] & 15));
     }
 
     private static long encrypted(Network net, boolean http) throws IOException {
