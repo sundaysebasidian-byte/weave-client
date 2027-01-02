@@ -245,7 +245,7 @@ jobs:
           Stop-Process -Id $app.Id
       - name: Validate actual authored policy group journey
         shell: pwsh
-        run: ./windows/tests/Test-NamedGroupJourney.ps1 -AppPath windows/artifacts/x64/Weave.Windows.exe -OutputDirectory windows/artifacts/named-group-journey
+        run: ./windows/tests/Test-NamedGroupJourney.ps1 -AppPath windows/artifacts/x64/Weave.Windows.exe -OutputDirectory windows/artifacts/named-group-journey -ExpectedVersion $env:WEAVE_QA_CANDIDATE_VERSION
       - name: Preserve actual authored group evidence
         if: always()
         uses: actions/upload-artifact@v4
