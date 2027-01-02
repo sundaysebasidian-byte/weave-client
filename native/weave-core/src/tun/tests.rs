@@ -1292,3 +1292,75 @@ fn redir_host_returns_real_addresses_without_relabeling_traffic_to_shared_ips() 
         .reload_rules("DNS-MODE,redir-host\nMATCH,DIRECT")
         .is_err());
 }
+
+#[test]
+fn udp_events_survive_reuse_expiry_and_socks_control_close() {
+    let echo = UdpSocket::bind((LOCAL, 0)).unwrap();
+    echo.set_read_timeout(Some(WAIT)).unwrap();
+    let dest = echo.local_addr().unwrap();
+    let service = Core::bind(0, Policy::compile("MATCH,DIRECT").unwrap(), 48).unwrap();
+    let proxy = format!("SOCKS5,local,{}\nMATCH,local", service.addr());
+    let mut tun = Tun::new(Policy::compile("MATCH,DIRECT").unwrap(), 1500, 48).unwrap();
+    const N: usize = 24;
+    let task = thread::spawn(move || {
+        let mut data = [0; 128];
+        for _ in 0..4 * N {
+            let (n, src) = echo.recv_from(&mut data).unwrap();
+            echo.send_to(&data[..n], src).unwrap();
+        }
+    });
+    for pass in 0..4 {
+        if pass == 2 {
+            tun.apply_policy(Policy::compile(&proxy).unwrap());
+            assert_eq!(tun.stats().active_udp, 0);
+        }
+        for j in 0..N {
+            let index = (j * 17) % N;
+            let mut key = from_client(dest);
+            key.remote.set_port(9000 + index as u16);
+            let bytes = [pass, index as u8, 255];
+            let mut frame = Vec::new();
+            key.udp(&mut frame, &bytes);
+            tun.input(&frame, |_| panic!()).unwrap();
+            let reply = pump(&mut tun);
+            let (flow, Transport::Udp(payload)) = packet::parse(&reply).unwrap() else {
+                panic!()
+            };
+            assert_eq!((flow, payload), (key, &bytes[..]));
+        }
+        assert_eq!(tun.stats().active_udp, N);
+        tun.trim_memory();
+        if pass == 0 {
+            // A refresh can return the very same socket. Re-register it, then
+            // expire another idle peer without waiting a minute for the clock.
+            let table = &mut tun.engine.udp;
+            let keys: Vec<_> = table.peers.keys().copied().take(2).collect();
+            for (i, key) in keys.into_iter().enumerate() {
+                let mut peer = table.remove(&key).unwrap().unwrap();
+                if i == 1 {
+                    peer.until = Instant::now();
+                }
+                table.insert(key, *peer).unwrap();
+            }
+            tun.poll(Duration::ZERO, |_| panic!()).unwrap();
+            assert_eq!(tun.stats().active_udp, N - 1);
+        }
+    }
+    task.join().unwrap();
+    service.stop().unwrap();
+    let start = Instant::now();
+    while tun.stats().active_udp != 0 {
+        assert!(start.elapsed() < WAIT, "{:?}", tun.stats());
+        tun.poll(Duration::from_millis(25), |_| panic!()).unwrap();
+    }
+    let stats = tun.stats();
+    assert_eq!(
+        (
+            stats.udp_sent,
+            stats.udp_received,
+            stats.failed,
+            stats.udp_dropped
+        ),
+        (96, 96, 0, 0)
+    );
+}

@@ -55,7 +55,7 @@ impl Queue {
         }
         Ok(Self(unsafe { OwnedFd::from_raw_fd(fd) }))
     }
-    pub(crate) fn interest(&self, socket: &TcpStream, old: u8, mask: u8) -> io::Result<()> {
+    pub(crate) fn interest(&self, socket: &impl AsRawFd, old: u8, mask: u8) -> io::Result<()> {
         let mut changes = [Event::default(); 2];
         let mut count = 0;
         for (bit, filter) in [(1, READ), (4, WRITE)] {

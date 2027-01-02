@@ -1,5 +1,6 @@
 //! A single owner pumps raw IP frames. Route selection, TLS and upstream
 //! protocols are the same as on the mixed listener. No system routes are changed.
+mod datagrams;
 mod dial;
 mod fragment;
 mod names;
@@ -135,7 +136,7 @@ struct Engine {
     queued_bytes: usize,
     fragments: fragment::Groups,
     fragment_id: u32,
-    udp: HashMap<Flow, Datagram>,
+    udp: datagrams::Table,
     tcp: tcp::Table,
     ready: Ready,
     buffer: Vec<u8>,
@@ -180,7 +181,7 @@ impl Tun {
                 queued_bytes: 0,
                 fragments: fragment::Groups::default(),
                 fragment_id: u32::from_ne_bytes(crate::random::bytes()?),
-                udp: HashMap::new(),
+                udp: datagrams::Table::default(),
                 tcp: tcp::Table::default(),
                 ready: Ready::default(),
                 buffer: vec![0; 65535],
@@ -211,7 +212,7 @@ impl Tun {
     pub fn stats(&self) -> TunStats {
         TunStats {
             active_tcp: self.engine.tcp.len(),
-            active_udp: self.engine.udp.len(),
+            active_udp: self.engine.udp.peers.len(),
             connecting: self.engine.pending.len(),
             overloaded: self.stats.overloaded + self.engine.names.overloaded,
             ..self.stats
@@ -268,7 +269,7 @@ impl Tun {
         e.names.reload();
         e.queued_bytes = 0;
         e.fragments = fragment::Groups::default();
-        e.udp.clear();
+        e.udp = datagrams::Table::default();
     }
 
     /// Submit one packet. The callback may receive multiple frames, all borrowed.
@@ -312,14 +313,14 @@ impl Tun {
                         if let Some((flow, data)) =
                             packet::udp_packet(packet, key.client.ip(), key.remote.ip(), &bytes)
                         {
-                            engine.datagram(flow, data, now, &mut out);
+                            engine.datagram(flow, data, now, &mut out)?;
                         } else {
                             out.stats.invalid += 1;
                         }
                     }
                 }
             }
-            Transport::Udp(data) => self.engine.datagram(key, data, now, &mut out),
+            Transport::Udp(data) => self.engine.datagram(key, data, now, &mut out)?,
             Transport::Tcp(seg) => self.engine.segment(key, seg, now, &mut out)?,
         }
         Ok(())
@@ -440,7 +441,7 @@ impl Drop for Tun {
 
 impl Engine {
     fn full(&self) -> bool {
-        self.pending.len() + self.udp.len() + self.tcp.len() >= self.limit
+        self.pending.len() + self.udp.peers.len() + self.tcp.len() >= self.limit
     }
 
     fn open(
@@ -509,10 +510,16 @@ impl Engine {
         true
     }
 
-    fn datagram(&mut self, key: Flow, data: &[u8], now: Instant, out: &mut Output<'_>) {
+    fn datagram(
+        &mut self,
+        key: Flow,
+        data: &[u8],
+        now: Instant,
+        out: &mut Output<'_>,
+    ) -> io::Result<()> {
         if self.names.addresses.broadcast(key.remote.ip()) {
             out.stats.link_control += 1;
-            return;
+            return Ok(());
         }
         if key.remote.port() == 53 {
             let mut dns = Dns {
@@ -528,21 +535,21 @@ impl Engine {
                 Some(Response::Waiting(_)) => (),
                 None => out.stats.invalid += 1,
             }
-            return;
+            return Ok(());
         }
-        if let Some(datagram) = self.udp.get_mut(&key) {
+        if let Some(datagram) = self.udp.peers.get_mut(&key) {
             if now >= datagram.until {
-                self.udp.remove(&key);
+                self.udp.remove(&key)?;
             } else if !datagram.path.needs_refresh(now) {
                 if !datagram.send(data, &mut self.buffer, now, out) {
-                    self.udp.remove(&key);
+                    self.udp.remove(&key)?;
                 }
-                return;
+                return Ok(());
             }
         }
         if self.queued_bytes + data.len() > PENDING_BYTES {
             out.stats.udp_dropped += 1;
-            return;
+            return Ok(());
         }
         let id = (key, Network::Udp);
         if let Some(pending) = self.pending.get_mut(&id) {
@@ -555,22 +562,16 @@ impl Engine {
                 self.queued_bytes += data.len();
                 messages.push(data.into());
             }
-            return;
+            return Ok(());
         }
         let first = First::Udp(vec![data.into()]);
-        if let Some(expired) = self.udp.remove(&key) {
+        if let Some(expired) = self.udp.remove(&key)? {
             let policy = self.shared.policy.read().unwrap().clone();
-            self.start(
-                id,
-                first,
-                policy,
-                Work::Refresh(Box::new(expired)),
-                now,
-                out,
-            );
+            self.start(id, first, policy, Work::Refresh(expired), now, out);
         } else {
             self.open(id, first, now, out);
         }
+        Ok(())
     }
 
     fn segment(
@@ -704,7 +705,7 @@ impl Engine {
                         .iter()
                         .all(|data| udp.send(data, &mut self.buffer, now, out))
                     {
-                        self.udp.insert(key, udp);
+                        self.udp.insert(key, udp)?;
                     }
                 }
                 (first, Err(_)) => {
@@ -745,10 +746,7 @@ impl Engine {
         for pending in self.pending.values() {
             end = end.min(pending.until);
         }
-        for udp in self.udp.values_mut() {
-            udp.path.watch(ready)?;
-            end = end.min(udp.until);
-        }
+        end = self.udp.watch(ready, end)?;
         end = self.tcp.watch(ready, start, end)?;
         let left = end.saturating_duration_since(Instant::now());
         let millis = left.as_nanos().div_ceil(1_000_000);
@@ -776,19 +774,11 @@ impl Engine {
             out.stats.failed += 1;
             false
         });
-        self.udp.retain(|key, udp| {
-            if now >= udp.until {
-                return false;
-            }
-            match udp.path.signaled(ready) {
-                Ok(false) => return true,
-                Err(_) => return false,
-                Ok(true) => (),
-            }
+        self.udp.poll(ready, now, |key, udp| {
             match udp.path.tunnel_recv(&udp.target, &mut self.buffer) {
                 Ok(data) if data.len() <= if key.client.is_ipv4() { 65507 } else { 65527 } => {
                     if data.len() + 8 + key.ip_len() <= self.udp_reply_limit {
-                        out.udp(*key, data);
+                        out.udp(key, data);
                     } else {
                         self.fragment_id = self.fragment_id.wrapping_add(1);
                         key.split_udp(out.frame, data, self.mtu, self.fragment_id, |frame| {
@@ -808,7 +798,7 @@ impl Engine {
                 }
             }
             true
-        });
+        })?;
         let mut dns = Dns {
             names: &mut self.names,
             shared: &self.shared,

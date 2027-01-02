@@ -43,7 +43,7 @@ impl Queue {
         Ok(Self(unsafe { OwnedFd::from_raw_fd(fd) }))
     }
 
-    pub(crate) fn interest(&self, socket: &TcpStream, old: u8, mask: u8) -> io::Result<()> {
+    pub(crate) fn interest(&self, socket: &impl AsRawFd, old: u8, mask: u8) -> io::Result<()> {
         self.change(
             socket,
             socket.as_raw_fd() as u64,

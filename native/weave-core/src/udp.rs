@@ -197,19 +197,24 @@ impl Path {
         })
     }
 
+    pub(crate) fn sockets(&self) -> (&UdpSocket, Option<&TcpStream>) {
+        let control = match &self.via {
+            Via::Socks { control, .. } => Some(control.as_ref()),
+            Via::Direct { .. } => None,
+        };
+        (&self.socket, control)
+    }
+
     pub(crate) fn watch(&mut self, ready: &mut Ready) -> io::Result<()> {
         #[cfg(windows)]
         if !self.registered {
-            let control = match &self.via {
-                Via::Socks { control, .. } => Some(control.as_ref()),
-                Via::Direct { .. } => None,
-            };
-            self.registered = ready.watch_path(&self.socket, control)?;
+            let (data, control) = self.sockets();
+            self.registered = ready.watch_path(data, control)?;
         }
-        self.data_index = ready.watch(&self.socket);
-        if let Via::Socks { control, .. } = &self.via {
-            self.control_index = Some(ready.watch(control.as_ref()));
-        }
+        let (data, control) = self.sockets();
+        let read = ready.watch(data);
+        self.control_index = control.map(|socket| ready.watch(socket));
+        self.data_index = read;
         Ok(())
     }
 
