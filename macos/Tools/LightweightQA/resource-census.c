@@ -30,6 +30,13 @@ static int path_under_fixture(const char *expected, const char *root, const char
     const char *suffix = strchr(tail, '/');
     return suffix && strcmp(suffix, "/Weave.app/Contents/MacOS/WeaveMac") == 0;
 }
+static int exact_host_baseline(const char *expected) {
+    const char *root = getenv("RUNNER_TEMP");
+    char base[PATH_MAX], resolved[PATH_MAX];
+    if (!root || !env_is("WEAVE_MAIN_HOST_COMPARISON", "1")) return 0;
+    const int n = snprintf(base, sizeof(base), "%s/weave-main-host-baseline/package.053/Weave.app/Contents/MacOS/WeaveMac", root);
+    return n > 0 && (size_t)n < sizeof(base) && realpath(base, resolved) && strcmp(expected, resolved) == 0;
+}
 static int exact_owned_executable(int pid, const char *expected) {
     char observed[PROC_PIDPATHINFO_MAXSIZE] = {0}, resolved[PATH_MAX];
     if (proc_pidpath(pid, observed, (uint32_t)sizeof(observed)) <= 0 ||
@@ -55,7 +62,8 @@ int main(int argc, char **argv) {
     char expected[PATH_MAX];
     if (!realpath(argv[2], expected) ||
         !(path_under_fixture(expected, getenv("GITHUB_WORKSPACE"), "macos/build") ||
-          path_under_fixture(expected, getenv("RUNNER_TEMP"), "weave-trial"))) return 64;
+          path_under_fixture(expected, getenv("RUNNER_TEMP"), "weave-trial") ||
+          exact_host_baseline(expected))) return 64;
     errno = 0;
     const int before = exact_owned_executable(pid, expected);
     if (before < 0) return unavailable(errno);
@@ -70,7 +78,9 @@ int main(int argc, char **argv) {
     if (after != 1) return 64;
     if (result != 0) return unavailable(error);
     if (!data.ri_resident_size || !data.ri_phys_footprint) return unavailable(0);
-    printf("{\"ok\":true,\"residentBytes\":%" PRIu64 ",\"physicalBytes\":%" PRIu64 "}\n",
-           (uint64_t)data.ri_resident_size, (uint64_t)data.ri_phys_footprint);
+    printf("{\"ok\":true,\"residentBytes\":%" PRIu64 ",\"physicalBytes\":%" PRIu64
+           ",\"cpuUserNanoseconds\":%" PRIu64 ",\"cpuSystemNanoseconds\":%" PRIu64 "}\n",
+           (uint64_t)data.ri_resident_size, (uint64_t)data.ri_phys_footprint,
+           (uint64_t)data.ri_user_time, (uint64_t)data.ri_system_time);
     return 0;
 }

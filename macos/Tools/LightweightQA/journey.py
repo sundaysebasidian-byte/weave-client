@@ -450,20 +450,7 @@ class Journey:
     def seed(self, mode="full"):
         command([self.probe, "seed", self.work / "fixture.key", self.vault, mode])
 
-    def setup(self):
-        self.begin("setup-fresh-baseline")
-        idle_product()
-        check(not self.saved_state.exists() and not self.saved_state.is_symlink(), "non-fresh saved state; refuse fixture")
-        if self.support.exists():
-            check(self.support.is_dir() and not self.support.is_symlink() and not any(self.support.iterdir()),
-                  "non-fresh user data; refuse fixture")
-            self.preexisting_empty_support = True
-        check(not self.support.is_symlink(), "non-fresh support path; refuse fixture")
-        self.prior_prefs = prefs()
-        check(not self.prior_prefs or (OPT not in self.prior_prefs and QUAL not in self.prior_prefs),
-              "preexisting lightweight preference; refuse fixture")
-        self.prior_default, self.prior_search = self.key_state()
-        self.proxy = hashlib.sha256(command(["scutil", "--proxy"]).stdout).hexdigest()
+    def verify_packages(self):
         self.begin("setup-package-identity")
         self.preview_sha = sha(self.preview / "Contents/MacOS/WeaveMac")
         self.trial_sha = sha(self.trial / "Contents/MacOS/WeaveMac")
@@ -483,6 +470,22 @@ class Journey:
             command(["codesign", "--verify", "--deep", "--strict", app])
         self.event("package-identity", sourceCommit=source_sha, previewExecutableSHA256=self.preview_sha,
                    trialExecutableSHA256=self.trial_sha, differentExecutable=True)
+
+    def setup(self):
+        self.begin("setup-fresh-baseline")
+        idle_product()
+        check(not self.saved_state.exists() and not self.saved_state.is_symlink(), "non-fresh saved state; refuse fixture")
+        if self.support.exists():
+            check(self.support.is_dir() and not self.support.is_symlink() and not any(self.support.iterdir()),
+                  "non-fresh user data; refuse fixture")
+            self.preexisting_empty_support = True
+        check(not self.support.is_symlink(), "non-fresh support path; refuse fixture")
+        self.prior_prefs = prefs()
+        check(not self.prior_prefs or (OPT not in self.prior_prefs and QUAL not in self.prior_prefs),
+              "preexisting lightweight preference; refuse fixture")
+        self.prior_default, self.prior_search = self.key_state()
+        self.proxy = hashlib.sha256(command(["scutil", "--proxy"]).stdout).hexdigest()
+        self.verify_packages()
         self.begin("setup-observer-build")
         command(["swiftc", Path(__file__).with_name("probe.swift"), "-o", self.probe], timeout=60)
         try:

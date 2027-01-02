@@ -181,7 +181,7 @@ struct LightweightMacApp: App {
 @available(macOS 15, *)
 private struct LightweightMainContent: View {
     @ObservedObject var delegate: LightweightAppDelegate
-    @ObservedObject var model: AppModel
+    let model: AppModel
 
     var body: some View {
         if delegate.mainRequested {
@@ -198,7 +198,7 @@ private struct LightweightMainContent: View {
 @available(macOS 15, *)
 private struct LightweightMiniContent: View {
     @ObservedObject var delegate: LightweightAppDelegate
-    @ObservedObject var model: AppModel
+    let model: AppModel
     var body: some View {
         if delegate.mainPresented {
             MiniStatus(model: model)
@@ -212,7 +212,7 @@ private struct LightweightMiniContent: View {
 @available(macOS 15, *)
 private struct LightweightMenuContent: View {
     @ObservedObject var delegate: LightweightAppDelegate
-    @ObservedObject var model: AppModel
+    let model: AppModel
 
     var body: some View {
         MenuBarMenu(model: model, lightweight: !delegate.mainPresented,
@@ -232,7 +232,7 @@ final class LightweightAppDelegate: WeaveAppDelegate, ObservableObject {
     var mainPresented: Bool { presentation.mainPresented }
     private var mainOpener: (() -> Void)?
     private var startup: Task<Void, Never>?
-    private var modelChanges: AnyCancellable?
+    private var sceneChanges: AnyCancellable?
     private static var preparedStartup: LightweightPreparedStartup?
 
     static func installPreparedStartup(_ startup: LightweightPreparedStartup) {
@@ -253,7 +253,11 @@ final class LightweightAppDelegate: WeaveAppDelegate, ObservableObject {
         model = applicationModel
         Localization.current = applicationModel.preferences.language
         WeavePalette.current = applicationModel.preferences.palette
-        modelChanges = applicationModel.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
+        // The lazy content views observe the model themselves. Only scene preferences
+        // and the published presentation lifecycle can invalidate this outer scene.
+        sceneChanges = ScenePreferenceSnapshot.publisher(applicationModel.preferences).dropFirst().sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }
         return applicationModel
     }()
 
@@ -383,7 +387,7 @@ private struct MainPresentationWitness: NSViewRepresentable {
 @available(macOS 15, *)
 private struct LightweightMenuLabel: View {
     @ObservedObject var delegate: LightweightAppDelegate
-    @ObservedObject var model: AppModel
+    let model: AppModel
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {

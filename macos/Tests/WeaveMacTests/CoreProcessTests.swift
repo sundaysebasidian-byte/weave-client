@@ -5,6 +5,19 @@ import WeaveCoreRuntime
 
 @Suite("Shared core process ownership", .serialized)
 struct CoreProcessTests {
+    @Test func shutdownPollsDoNotExtendEitherGraceAfterDelayedScheduling() {
+        let start = ContinuousClock.now
+        for grace in [Duration.milliseconds(1_500), .seconds(1)] {
+            let deadline = start + grace
+            #expect(CoreProcess.nextShutdownPoll(now: start, deadline: deadline) == start + .milliseconds(50))
+            #expect(CoreProcess.nextShutdownPoll(now: start + .milliseconds(175), deadline: deadline)
+                == start + .milliseconds(225))
+            #expect(CoreProcess.nextShutdownPoll(now: deadline - .milliseconds(7), deadline: deadline) == deadline)
+            #expect(CoreProcess.nextShutdownPoll(now: deadline, deadline: deadline) == nil)
+            #expect(CoreProcess.nextShutdownPoll(now: deadline + .seconds(3), deadline: deadline) == nil)
+        }
+    }
+
     @Test func cancelledConcurrentStopsEscalateAndRetainTheLeaseUntilExit() async throws {
         let root = temporaryRoot()
         let runtime = try CoreRuntime.prepare(provider: provider, selectedNodeName: "Fixture", enableTun: false, root: root)

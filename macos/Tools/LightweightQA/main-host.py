@@ -1,0 +1,284 @@
+#!/usr/bin/env python3
+"""Supplemental same-host comparison: public 0.5.3 versus current trial, offline main UI only.
+No production key, user device, proxy change, traffic, or whole-app/core aggregate.
+The original LightweightQA and ordinary launch gates still run in full.
+"""
+from pathlib import Path
+import json
+import math
+import os
+import plistlib
+import re
+import shutil
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+import zipfile
+
+from journey import (Journey, DOMAIN, OPT, QUAL, check, command, exists_process,
+                     idle_product, native_pass, physical_ledger, prefs, privacy_preflight,
+                     scalar, sha)
+
+BASE_COMMIT = "72c14d1a9f50d11ad772ed91bf48d35ef84d76f7"
+BASE_URL = "https://github.com/sundaysebasidian-byte/weave-client/releases/download/macos-v0.5.3/Weave-macOS-0.5.3-arm64.zip"
+BASE_SHA = "c766a66f62248f8188a42e3d3f278f9cd6af41250c2166c26aaa3114f8df53b1"
+BASE_BYTES = 25438548
+ORIGINAL_LEAF = "B084291FCB0CB32612587DAE7C7F4E21B7AEF099"
+PAGES = ("routes", "subscriptions", "transfer", "diagnostics", "settings", "connection")
+TOUR = PAGES * 4
+RETIRE_SECONDS = 48
+STAGES = ("ordinary-home", "post-tour-home", "retired-home", "legacy-menu-idle", "cold-idle")
+
+def finite_timing(value):
+    return type(value) in (float, int) and math.isfinite(value) and 0 <= value <= 30_000
+
+def parse_proc(result):
+    footprint, error = physical_ledger(result)
+    if footprint is None:
+        return None, None, error
+    row = json.loads(result.stdout.decode())
+    keys = ("cpuUserNanoseconds", "cpuSystemNanoseconds")
+    check(all(type(row.get(k)) is int and 0 <= row[k] < 2**63 for k in keys),
+          "invalid main process CPU counters")
+    return footprint, sum(row[k] for k in keys), 0
+
+def resource_summary(rows):
+    check(len(rows) == 4 and len({r["pid"] for r in rows}) == 1,
+          "incomplete or mixed main process resource samples")
+    footprint = [r["physicalMiB"] for r in rows if r["physicalMiB"] is not None]
+    cpu = [r["cpuNanoseconds"] for r in rows if r["cpuNanoseconds"] is not None]
+    elapsed = (rows[-1]["monotonicNs"] - rows[0]["monotonicNs"]) / 1e9
+    check(elapsed > 0, "resource sample chronology invalid")
+    if len(cpu) == len(rows):
+        check(cpu == sorted(cpu), "main CPU counter reversed")
+    return {"samples": len(rows), "rssKiBMedian": statistics.median(r["rssKiB"] for r in rows),
+            "physicalSamples": len(footprint),
+            "physicalMiBMedian": statistics.median(footprint) if len(footprint) == len(rows) else None,
+            "cpuSamples": len(cpu), "sampleElapsedSeconds": elapsed,
+            "cpuCorePercentOverSample": (cpu[-1]-cpu[0]) / 1e7 / elapsed if len(cpu) == len(rows) else None}
+
+def prepare_old(root):
+    archive = root/"0.5.3.zip"
+    command(["curl","--fail","--silent","--show-error","--location","--proto","=https","--proto-redir","=https",
+             "--max-time","90","--output",archive,BASE_URL], timeout=100)
+    check(archive.stat().st_size == BASE_BYTES and sha(archive) == BASE_SHA,
+          "exact admitted public baseline archive mismatch")
+    with zipfile.ZipFile(archive) as z:
+        names = z.namelist()
+        check(len(names) == len(set(names)) and all(
+            (n.startswith("Weave.app/") or n.startswith("__MACOSX/")) and not n.startswith("/") and
+            ".." not in Path(n).parts and "\\" not in n for n in names), "unexpected baseline archive paths")
+        check(z.testzip() is None, "baseline ZIP CRC failed")
+    package = root/"package.053"
+    package.mkdir(mode=0o700)
+    command(["ditto","-x","-k",archive,package],timeout=30)
+    return package/"Weave.app"
+
+class HostJourney(Journey):
+    def verify_packages(self):
+        self.begin("setup-package-identity")
+        self.preview_sha = sha(self.preview/"Contents/MacOS/WeaveMac")
+        self.trial_sha = sha(self.trial/"Contents/MacOS/WeaveMac")
+        check(self.preview_sha != self.trial_sha, "baseline and candidate executables are identical")
+        source = os.environ.get("GITHUB_SHA","")
+        check(re.fullmatch("[0-9a-f]{40}", source), "missing exact candidate checkout")
+        root = Path(__file__).resolve().parents[3]
+        check(scalar(["git","-C",root,"rev-parse","HEAD"]) == source, "candidate checkout differs")
+        old = json.loads((self.preview/"Contents/Resources/build-info.json").read_text())
+        info = plistlib.loads((self.preview/"Contents/Info.plist").read_bytes())
+        check(old.get("commit") == BASE_COMMIT and old.get("dirty") is False and old.get("architecture") == "arm64"
+              and info.get("CFBundleShortVersionString") == "0.5.3", "actual baseline signed source mismatch")
+        command(["codesign","--verify","--deep","--strict","-R",
+                 '=identifier "io.weave.client.macos" and certificate leaf = H"'+ORIGINAL_LEAF+'"',self.preview])
+        candidate = json.loads((self.trial/"Contents/Resources/build-info.json").read_text())
+        manifest = json.loads((self.trial.parent/"manifest.json").read_text())
+        check(candidate.get("commit") == manifest.get("source_commit") == source and
+              candidate.get("dirty") is False and manifest.get("source_dirty") is False and
+              candidate.get("architecture") == manifest.get("architecture") == "arm64" and
+              manifest.get("signing") == "identity-signed" and manifest.get("notarized") is False,
+              "not exact current non-production candidate trial")
+        command(["codesign","--verify","--deep","--strict",self.trial])
+        self.event("host-package-identity", baselineSource=BASE_COMMIT, baselineArchiveSHA256=BASE_SHA,
+                   baselineExecutableSHA256=self.preview_sha, originalLeafVerified=True,
+                   candidateSource=source, candidateExecutableSHA256=self.trial_sha)
+
+    def own_sample(self, stage):
+        check(not any(exists_process(n) for n in ("mihomo","WeaveCoreServiceHost")),
+              "offline resource fixture unexpectedly started a core or service")
+        check(self.native("pid",self.current,self.pid).get("pid") == self.pid, "main resource PID lost")
+        rss = int(scalar(["ps","-o","rss=","-p",str(self.pid)]))
+        check(rss > 0, "main RSS unavailable")
+        footprint, cpu, error, native_exit = None, None, None, self.resource_compile_exit
+        if self.resource_compiled:
+            try:
+                result = command([self.resource_probe,str(self.pid),self.current/"Contents/MacOS/WeaveMac"],
+                                 timeout=8,allow_error=True)
+                native_exit = result.returncode
+                footprint, cpu, error = parse_proc(result)
+            except subprocess.TimeoutExpired:
+                native_exit = 124
+            except OSError:
+                native_exit = 127
+        check(self.native("pid",self.current,self.pid).get("pid") == self.pid, "main resource PID lost")
+        check(not any(exists_process(n) for n in ("mihomo","WeaveCoreServiceHost")),
+              "offline resource fixture unexpectedly started a core or service")
+        return {"stage":stage,"pid":self.pid,"rssKiB":rss,"physicalMiB":footprint,
+                "cpuNanoseconds":cpu,"nativeExit":native_exit,"osError":error,
+                "monotonicNs":time.monotonic_ns(),"coreAndHostCount":0}
+
+    def sample(self, stage):
+        self.begin(stage)
+        rows = []
+        for _ in range(4):
+            row = self.own_sample(stage)
+            rows.append(row)
+            self.memory.append(row)
+            self.save()
+            time.sleep(.5)
+        summary = resource_summary(rows)
+        self.event("host-resource-summary", resourceStage=stage, **summary)
+        print("WEAVE_MAIN_HOST "+json.dumps({"stage":stage,**summary},sort_keys=True),flush=True)
+
+    def nav(self, page, label):
+        check(page in PAGES, "unknown bounded resource page")
+        row = self.native("host-rail-"+page,self.current,self.pid,allowed_failure=True,timeout=8)
+        check(native_pass(row) and row.get("pid") == self.pid and row.get("page") == page and
+              row.get("singlePress") is True and row.get("semanticObserved") is True and
+              finite_timing(row.get("dispatchMs")) and finite_timing(row.get("semanticMs")) and
+              row["semanticMs"] >= row["dispatchMs"], "native resource rail did not establish page")
+        self.event("host-nav", arm=label, page=page, singlePress=True, axResult=row.get("axResult"),
+                   dispatchMs=row["dispatchMs"], semanticMs=row["semanticMs"])
+        time.sleep(.30)
+        return row["semanticMs"]
+
+    def reset_modes(self):
+        # setup proved this is our disposable data; both opt-in/qualification are
+        # created solely by the genuine UI journeys in the two measurement arms.
+        idle_product()
+        for name in (OPT,QUAL):
+            if name in (prefs() or {}):
+                command(["defaults","delete",DOMAIN,name])
+        check(OPT not in (prefs() or {}) and QUAL not in (prefs() or {}), "fixture mode reset failed")
+        if self.saved_state.exists():
+            check(self.saved_state.is_dir() and not self.saved_state.is_symlink(), "fixture saved-state path changed")
+            shutil.rmtree(self.saved_state)
+        check(not self.saved_state.exists() and not self.saved_state.is_symlink(), "fixture saved-state reset failed")
+        self.verify_vault(self.good_sha)
+
+    def arm(self, app, label, executable_sha):
+        self.reset_modes()
+        self.launch(app,label+"-ordinary")
+        self.observe(label+"-library","ready-main","readyMain")
+        self.nav("connection",label+"-initial")
+        self.sample(label+"-ordinary-home")
+        before = self.own_sample(label+"-tour-begin")
+        times = [self.nav(page,label) for page in TOUR]
+        after = self.own_sample(label+"-tour-end")
+        check(before["pid"] == after["pid"], "main PID changed during UI action sequence")
+        self.memory.extend([before,after])
+        elapsed = (after["monotonicNs"]-before["monotonicNs"])/1e9
+        cpu = None
+        if before["cpuNanoseconds"] is not None and after["cpuNanoseconds"] is not None:
+            check(after["cpuNanoseconds"] >= before["cpuNanoseconds"], "main CPU counter reversed")
+            cpu = (after["cpuNanoseconds"]-before["cpuNanoseconds"])/1e9
+        check(elapsed > 0, "invalid tour chronology")
+        summary = {"arm":label,"visits":len(times),"semanticMedianMs":statistics.median(times),
+                   "semanticMaxMs":max(times),"tourWallSeconds":elapsed,"tourMainCPUSeconds":cpu}
+        self.event("host-tour-summary",**summary)
+        print("WEAVE_MAIN_HOST "+json.dumps({"stage":"tour",**summary},sort_keys=True),flush=True)
+        self.sample(label+"-post-tour-home")
+        time.sleep(RETIRE_SECONDS)
+        self.observe(label+"-retained-home-ready","ready-main","readyMain")
+        self.sample(label+"-retired-home")
+        self.close_to_menu_and_sample(label)
+        reopened = self.native("menu-open-main",self.current,self.pid)
+        check(reopened.get("pid") == self.pid and reopened.get("singlePress") is True,
+              "real owned menu reopen was not established")
+        self.observe(label+"-reopened","ready-main","readyMain")
+        self.nav("settings",label+"-opt-in")
+        enabled = self.native("enable",self.current,self.pid)
+        check(enabled.get("pid") == self.pid and enabled.get("singlePress") is True,
+              "actual owned cold opt-in missing")
+        self.qualify(executable_sha,label+"-qualified")
+        self.quit(label+"-ordinary-exit")
+        self.verify_vault(self.good_sha)
+        self.launch(app,label+"-fresh-cold",cold=True)
+        self.sample(label+"-cold-idle")
+        reopened = self.native("menu-open-main",self.current,self.pid)
+        check(reopened.get("pid") == self.pid and reopened.get("singlePress") is True,
+              "real cold menu reopen not established")
+        self.observe(label+"-cold-reopened","ready-main","readyMain")
+        self.quit(label+"-cold-exit")
+        self.verify_vault(self.good_sha)
+
+    def run(self):
+        self.arm(self.preview,"baseline",self.preview_sha)
+        self.arm(self.trial,"candidate",self.trial_sha)
+        stages = {r["resourceStage"] for r in self.rows if r.get("stage") == "host-resource-summary"}
+        check(stages == {a+"-"+s for a in ("baseline","candidate") for s in STAGES},
+              "missing paired host resource stages")
+
+def main():
+    privacy_preflight()
+    check(len(sys.argv) == 3, "usage: main-host.py candidate.app evidence")
+    runner = Path(os.environ["RUNNER_TEMP"]).resolve()
+    trial,out = [Path(x).resolve() for x in sys.argv[1:]]
+    check(trial.parent.parent == runner/"weave-trial" and trial.name == "Weave.app" and
+          trial.parent.name.startswith("package.") and out == runner/"weave-launch"/"main-host",
+          "not exact owned candidate/evidence paths")
+    idle_product()
+    out.mkdir(exist_ok=False,parents=True)
+    baseline = runner/"weave-main-host-baseline"
+    check(not baseline.exists() and not baseline.is_symlink(), "baseline fixture already exists")
+    baseline.mkdir(mode=0o700, exist_ok=False)
+    os.environ["WEAVE_MAIN_HOST_COMPARISON"] = "1"
+    j = None
+    work = None
+    error = None
+    safe = False
+    try:
+        old = prepare_old(baseline)
+        work = Path(tempfile.mkdtemp(prefix="weave-main-host-fixture.",dir=runner))
+        j = HostJourney(old,trial,out,work)
+        j.setup()
+        j.run()
+    except Exception as exc:
+        error = type(exc).__name__
+        if j is not None:
+            j.event("host-observation-hold", reason=str(exc) if type(exc) is RuntimeError else error)
+            j.report_failure("journey-hold",exc)
+        else:
+            # No fixture prefs, data or keychain touched before HostJourney.setup.
+            print("WEAVE_MAIN_HOST "+json.dumps({"stage":"preflight-hold","error":error}),flush=True)
+    finally:
+        if j is not None:
+            try:
+                j.retire()
+                safe = all(j.cleanup.values())
+            except Exception as exc:
+                j.report_failure("cleanup-hold",exc)
+                error = error or "cleanup-hold"
+            j.save()
+        else:
+            idle_product()
+            safe = True
+        (out/"terminal.json").write_text(json.dumps({"actualComparisonComplete":error is None and safe,
+              "safeToContinue":safe,"error":error,"fixture":"offline-150-node-main-app-only",
+              "hardwareClaim":False,"baselineOrder":"first","candidateOrder":"second"},sort_keys=True)+"\n")
+        if safe:
+            if work is not None:
+                shutil.rmtree(work)
+            if baseline.exists():
+                shutil.rmtree(baseline)
+    print("WEAVE_MAIN_HOST "+json.dumps({"stage":"terminal","complete":error is None and safe,
+              "safeToContinue":safe,"error":error}),flush=True)
+    return 0 if error is None and safe else 2
+
+if __name__=="__main__":
+    try:
+        sys.exit(main())
+    except (RuntimeError,ValueError,OSError,subprocess.TimeoutExpired):
+        print("WEAVE_MAIN_HOST HOLD: exact preflight or fixture retirement unavailable",file=sys.stderr)
+        sys.exit(2)
