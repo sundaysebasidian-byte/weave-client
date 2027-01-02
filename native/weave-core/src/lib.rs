@@ -118,7 +118,11 @@ impl Core {
         limit: usize,
         relay_threads: usize,
     ) -> io::Result<Self> {
-        let max_sessions = if cfg!(windows) { 512 } else { 256 };
+        let max_sessions = if cfg!(any(windows, target_os = "macos")) {
+            512
+        } else {
+            256
+        };
         if !(1..=max_sessions).contains(&limit) || !(1..=8.min(limit)).contains(&relay_threads) {
             return Err(ErrorKind::InvalidInput.into());
         }
@@ -240,7 +244,7 @@ fn accept_loop(
     limit: usize,
     senders: Vec<Arc<relay::Sender>>,
 ) -> io::Result<()> {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     let idle = Arc::new(Mutex::new(Vec::<std::sync::mpsc::Sender<Handshake>>::new()));
     for id in 0.. {
         let (stream, _) = listener.accept()?;
@@ -270,7 +274,7 @@ fn accept_loop(
             client,
             relay,
         };
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         let started = {
             let ready = idle.lock().unwrap().pop();
             if let Some(worker) = ready {
@@ -300,7 +304,7 @@ fn accept_loop(
                     .is_ok()
             }
         };
-        #[cfg(unix)]
+        #[cfg(all(unix, not(target_os = "macos")))]
         let started = worker().spawn(move || job.run()).is_ok();
         if !started {
             shared.finish(id, Outcome::Failed);

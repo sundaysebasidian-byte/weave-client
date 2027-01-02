@@ -1,5 +1,13 @@
 //! A fixed set of poll loops owns established tunnels. Only blocked writes retain data.
-use crate::{ready::Ready, Outcome, Shared};
+#[cfg(not(target_os = "macos"))]
+use crate::ready::Ready;
+use crate::{Outcome, Shared};
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+#[path = "kqueue.rs"]
+mod kqueue;
+#[cfg(target_os = "macos")]
+use kqueue::run;
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::os::unix::net::UnixStream as Signal;
@@ -59,7 +67,9 @@ impl Sender {
             remote,
             upload: Flow::new(up),
             download: Flow::new(down),
+            #[cfg(not(target_os = "macos"))]
             left: None,
+            #[cfg(not(target_os = "macos"))]
             right: None,
         });
         Ok(())
@@ -152,10 +162,13 @@ struct Tunnel {
     remote: Arc<TcpStream>,
     upload: Flow,
     download: Flow,
+    #[cfg(not(target_os = "macos"))]
     left: Option<usize>,
+    #[cfg(not(target_os = "macos"))]
     right: Option<usize>,
 }
 
+#[cfg(not(target_os = "macos"))]
 impl Tunnel {
     fn watch(&mut self, ready: &mut Ready) {
         self.left = ready.interest(
@@ -184,6 +197,7 @@ impl Tunnel {
     }
 }
 
+#[cfg(not(target_os = "macos"))]
 fn run(
     shared: &Shared,
     mut signal: Signal,

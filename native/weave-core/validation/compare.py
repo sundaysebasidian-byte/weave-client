@@ -49,7 +49,7 @@ def run(directory, os_name):
     target = Path("target/x86_64-linux-android" if android else "target") / "release"
     if sys.argv[1:] in (["--scale"], ["--sweep"]):
         target = target.resolve()
-        subprocess.run([target / "examples/compare.exe", sys.argv[1], target / "weave-core.exe",
+        subprocess.run([target / ("examples/compare" + suffix), sys.argv[1], target / ("weave-core" + suffix),
                         reference, directory / "data"], check=True, timeout=360)
         return
     previous = (Path("../../.weave-previous/native/weave-core") / target / ("weave-core" + suffix)).resolve(strict=True)

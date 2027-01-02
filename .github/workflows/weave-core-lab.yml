@@ -41,6 +41,21 @@ jobs:
             cargo build --offline --locked --release --example compare --bin weave-core
             target/release/examples/compare --soak target/release/weave-core target/soak 1800
           fi
+  mac-profiles:
+    if: contains(github.event.head_commit.message, '[mac]')
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: native/weave-core
+      - name: Compare macOS relay counts and high concurrency
+        run: |
+          ulimit -n 4096
+          cargo build --offline --locked --release --example compare --bin weave-core
+          python3 validation/compare.py --sweep
+          python3 validation/compare.py --scale
   sweep:
     if: contains(github.event.head_commit.message, '[sweep]') || contains(github.event.head_commit.message, '[wide]')
     runs-on: windows-2025
@@ -87,7 +102,7 @@ jobs:
       - name: Check out the previous TCP engine for same-run comparison
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: f669618bffb4235a78b7ef0eaad6d43fdef0fec8
+          ref: 06486b72bf763a0782d1c99df50d2366bd095936
           path: .weave-previous
           persist-credentials: false
           sparse-checkout: native/weave-core
@@ -155,7 +170,7 @@ jobs:
       - name: Check out the previous TCP engine for same-run comparison
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: f669618bffb4235a78b7ef0eaad6d43fdef0fec8
+          ref: 06486b72bf763a0782d1c99df50d2366bd095936
           path: .weave-previous
           persist-credentials: false
           sparse-checkout: native/weave-core
