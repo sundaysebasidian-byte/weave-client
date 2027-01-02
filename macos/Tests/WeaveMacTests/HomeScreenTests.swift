@@ -727,3 +727,73 @@ struct HomeScreenTests {
         print("WEAVE_QR_NATIVE_HOST generation_calls=2 visible_dark_samples=\(first) hidden_dark_samples=\(hidden) reopened_dark_samples=\(restored)")
     }
 }
+
+
+/// Actual Foundation localized query behavior and the production display-name
+/// normalization, with the former exact matcher as an independent oracle.
+@Suite("Home node search") @MainActor
+struct HomeNodeSearchTests {
+    private func previous(_ nodes: [String], aliases: [String: String], query: String,
+                          displayLabel: (String) -> String = ClashNodeNames.display) -> [String] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nodes }
+        return nodes.filter { node in
+            (aliases[node] ?? displayLabel(node)).localizedCaseInsensitiveContains(trimmed)
+                || displayLabel(node).localizedCaseInsensitiveContains(trimmed)
+        }
+    }
+
+    @Test func actualLocalizedQueryPreservesAliasOriginalNamesOrderAndRawIDs() {
+        let nodes = ["🇯🇵 東京 Alpha", "  Beta  ", "\\u1F1EFGamma", "🇺🇸 Café", "Istanbul", "", "dup", "dup"]
+        let maps: [[String: String]] = [
+            [:],
+            [nodes[0]: "备用", nodes[1]: "", nodes[2]: "Alias Gamma", "dup": "重复"],
+            [nodes[3]: "Café别名", nodes[4]: "İstanbul", "missing": "irrelevant", "": "空"]
+        ]
+        let queries = ["", " \n ", "東京", "alpha", " ALPHA ", "备用", "beta", "gamma", "alias",
+                       "CAFÉ", "cafe", "istanbul", "İstanbul", "未命名节点", "空", "dup", "重复", "no match"]
+        var cases = 0
+        for roster in [nodes, Array(nodes.reversed()), []] {
+            for aliases in maps {
+                for query in queries {
+                    #expect(HomeNodeSearch.matching(roster, aliases: aliases, query: query) ==
+                            previous(roster, aliases: aliases, query: query))
+                    for name in roster {
+                        #expect(HomeNodeSearch.label(name, aliases: aliases) == (aliases[name] ?? ClashNodeNames.display(name)))
+                    }
+                    cases += 1
+                }
+            }
+        }
+        #expect(HomeNodeSearch.matching(nodes, aliases: maps[1], query: "重复") == ["dup", "dup"])
+        #expect(HomeNodeSearch.matching(nodes, aliases: maps[1], query: "alpha") == [nodes[0]])
+        #expect(HomeNodeSearch.matching(nodes, aliases: maps[1], query: "备用") == [nodes[0]])
+        #expect(cases == 162)
+        print("WEAVE_HOME_QUERY_EQUIVALENT cases=\(cases) native-localized-alias-original-order-raw-id")
+    }
+
+    @Test func actualLabelWorkIsNotRepeatedOrCached() {
+        let names = (0..<600).map { "🇯🇵 Synthetic node \($0)" }
+        var oldCalls = 0, newCalls = 0
+        func oldLabel(_ value: String) -> String { oldCalls += 1; return ClashNodeNames.display(value) }
+        func newLabel(_ value: String) -> String { newCalls += 1; return ClashNodeNames.display(value) }
+        let miss = "no matching result"
+        #expect(previous(names, aliases: [:], query: miss, displayLabel: oldLabel).isEmpty)
+        #expect(HomeNodeSearch.matching(names, aliases: [:], query: miss, displayLabel: newLabel).isEmpty)
+        #expect(oldCalls == 1200 && newCalls == 600)
+        let missOld = oldCalls, missNew = newCalls
+        let aliases = Dictionary(uniqueKeysWithValues: names.prefix(200).map { ($0, "Match") } +
+            names.dropFirst(200).prefix(200).map { ($0, "Other") })
+        oldCalls = 0; newCalls = 0
+        let before = previous(names, aliases: aliases, query: "match", displayLabel: oldLabel)
+        let after = HomeNodeSearch.matching(names, aliases: aliases, query: "match", displayLabel: newLabel)
+        #expect(after == before && after == Array(names.prefix(200)))
+        #expect(oldCalls == 600 && newCalls == 400)
+        let mixedOld = oldCalls, mixedNew = newCalls
+        oldCalls = 0; newCalls = 0
+        #expect(previous(names, aliases: aliases, query: " \n", displayLabel: oldLabel) == names)
+        #expect(HomeNodeSearch.matching(names, aliases: aliases, query: " \n", displayLabel: newLabel) == names)
+        #expect(oldCalls == 0 && newCalls == 0)
+        print("WEAVE_HOME_QUERY_LABEL_WORK names=600 missOld=\(missOld) missNew=\(missNew) mixedOld=\(mixedOld) mixedNew=\(mixedNew) empty=\(newCalls)")
+    }
+}
