@@ -82,7 +82,7 @@ fn options(mut data: &[u8]) -> Option<Option<u16>> {
     Some(mss)
 }
 
-fn unicast(ip: IpAddr) -> bool {
+pub(super) fn unicast(ip: IpAddr) -> bool {
     !ip.is_unspecified()
         && !ip.is_multicast()
         && match ip {

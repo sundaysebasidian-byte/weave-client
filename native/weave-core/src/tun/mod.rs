@@ -14,6 +14,7 @@ use crate::{
     Network, Policy, Shared,
 };
 use dial::{Connected, Dialers, Job, Work};
+pub use names::TunAddresses;
 use names::{Dns, Names, Response};
 use packet::{Flow, Segment, Transport, ACK, RST, SYN};
 use std::collections::HashMap;
@@ -192,6 +193,15 @@ impl Tun {
         })
     }
 
+    /// Call before handing the first IP packet to the owner. A live mapping
+    /// must never be reinterpreted in another address range during reload.
+    pub fn set_addresses(&mut self, addresses: TunAddresses) -> io::Result<()> {
+        if self.stats.received != 0 {
+            return Err(ErrorKind::AlreadyExists.into());
+        }
+        self.engine.names.configure(addresses)
+    }
+
     pub fn waker(&self) -> TunWaker {
         TunWaker(self.engine.dialers.notify.clone())
     }
@@ -269,6 +279,10 @@ impl Tun {
             self.stats.invalid += 1;
             return Ok(());
         };
+        if !self.engine.names.addresses.enabled(key.client.is_ipv4()) {
+            self.stats.rejected += 1;
+            return Ok(());
+        }
         let mut out = Output {
             frame: &mut self.frame,
             stats: &mut self.stats,
@@ -278,7 +292,7 @@ impl Tun {
         match transport {
             Transport::LinkControl => out.stats.link_control += 1,
             Transport::LocalGroup => out.stats.ignored_multicast += 1,
-            Transport::Echo(data) if names::gateway(key.remote.ip()) => {
+            Transport::Echo(data) if self.engine.names.gateway(key.remote.ip()) => {
                 key.echo(out.frame, data);
                 out.stats.echo_replies += 1;
                 out.send();

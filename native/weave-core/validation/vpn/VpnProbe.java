@@ -40,7 +40,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
-// Test-only APK. Only this app's two synthetic prefixes enter the VPN.
+// Test-only APK. Only this app's synthetic prefixes enter the VPN.
 public final class VpnProbe extends Activity {
     private static final String TAG = "WeaveTunTest";
     private static final int WAIT = 8000;
@@ -129,9 +129,10 @@ public final class VpnProbe extends Activity {
                     System.loadLibrary("probe");
                     try (ParcelFileDescriptor device = new Builder()
                         .setSession("WeaveLab").addAllowedApplication(getPackageName())
-                        .setMtu(1500).setBlocking(false)
-                        .addAddress("198.18.0.1", 16).addRoute("198.18.0.0", 16)
-                        .addAddress("fdfe:dcba:9876:1::1", 112).addRoute("fdfe:dcba:9876:1::", 112)
+                        .setMtu(9000).setBlocking(false)
+                        .addAddress("172.19.0.1", 30).addRoute("172.19.0.2", 32).addRoute("198.18.0.0", 16)
+                        .addAddress("fdfe:dcba:9876::1", 126).addRoute("fdfe:dcba:9876::2", 128)
+                        .addRoute("fdfe:dcba:9876:1::", 112)
                         .establish()) {
                         require(device != null, "VPN not established");
                         int port, seconds;
@@ -205,13 +206,13 @@ public final class VpnProbe extends Activity {
 
     private static byte[] exchange(DatagramSocket socket, byte[] data) throws IOException {
         socket.send(new DatagramPacket(data, data.length));
-        DatagramPacket reply = new DatagramPacket(new byte[8192], 8192);
+        DatagramPacket reply = new DatagramPacket(new byte[16384], 16384);
         socket.receive(reply);
         return Arrays.copyOf(reply.getData(), reply.getLength());
     }
 
     private static InetAddress traffic(Network net, boolean v6, int tcp, int udp) throws IOException {
-        InetAddress dns = InetAddress.getByName(v6 ? "fdfe:dcba:9876:1::2" : "198.18.0.2");
+        InetAddress dns = InetAddress.getByName(v6 ? "fdfe:dcba:9876::2" : "172.19.0.2");
         byte[] q = {1,2,1,0,0,1,0,0,0,0,0,0,4,'i','t','e','m',4,'t','e','s','t',0,0,1,0,1};
         if (v6) q[24] = 28;
         byte[] response;
@@ -251,7 +252,7 @@ public final class VpnProbe extends Activity {
             net.bindSocket(socket);
             socket.setSoTimeout(WAIT);
             socket.connect(mapped, udp);
-            for (int n : new int[]{1, 128, 1451, 1024, 17, 4096, 6153}) {
+            for (int n : new int[]{1, 128, 1451, 1024, 17, 4096, 12345}) {
                 byte[] data = new byte[n];
                 for (int i = 0; i < n; ++i) data[i] = (byte)(i % 251);
                 require(Arrays.equals(exchange(socket, data), data), "UDP content");
@@ -268,7 +269,7 @@ public final class VpnProbe extends Activity {
             require(Arrays.equals(payload, reply), "TCP content");
             require(in.read() == 99 && in.read() == -1, "TCP half close");
         }
-        Log.i(TAG, "TUN_TRAFFIC v" + (v6 ? 6 : 4) + " tcp_bytes=" + SIZE + " udp=7 max_udp=6153 half_close=ok");
+        Log.i(TAG, "TUN_TRAFFIC v" + (v6 ? 6 : 4) + " tcp_bytes=" + SIZE + " mtu=9000 udp=7 max_udp=12345 half_close=ok");
         return mapped;
     }
 
@@ -299,7 +300,7 @@ public final class VpnProbe extends Activity {
 
         Encrypted(Network net, boolean http) throws IOException {
             this.http = http;
-            InetAddress gateway = InetAddress.getByName(http ? "198.18.0.2" : "fdfe:dcba:9876:1::2");
+            InetAddress gateway = InetAddress.getByName(http ? "172.19.0.2" : "fdfe:dcba:9876::2");
             udp = datagram(net, gateway, 53);
             tcp = connect(net, gateway, 53);
             tcp.setTcpNoDelay(true);
@@ -398,7 +399,7 @@ public final class VpnProbe extends Activity {
                 data[0] = (byte)i;
                 data[1] = (byte)(i >> 8);
                 byte[] small = Arrays.copyOf(data, 1280);
-                byte[] large = Arrays.copyOf(data, 6153);
+                byte[] large = Arrays.copyOf(data, 12345);
                 byte[] first = (i & 1) == 0 ? small : large;
                 byte[] second = (i & 1) == 0 ? large : small;
                 require(Arrays.equals(first, exchange(a, first)), "live UDP v4");
@@ -457,7 +458,7 @@ public final class VpnProbe extends Activity {
             });
             Future<?> datagrams = tasks.submit(() -> {
                 for (int i = 0; i < 14 + seconds * 2; ++i) {
-                    DatagramPacket packet = new DatagramPacket(new byte[8192], 8192);
+                    DatagramPacket packet = new DatagramPacket(new byte[16384], 16384);
                     udp.receive(packet);
                     udp.send(packet);
                 }

@@ -18,7 +18,7 @@ mod relay;
 #[path = "iocp.rs"]
 mod relay;
 mod tun;
-pub use tun::{Tun, TunStats, TunWaker};
+pub use tun::{Tun, TunAddresses, TunStats, TunWaker};
 mod udp;
 mod wire;
 

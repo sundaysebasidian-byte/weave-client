@@ -151,6 +151,8 @@ JNIEXPORT jint JNICALL Java_WeaveProbe_probeTls(JNIEnv *env, jclass cls, jint po
 }
 
 
+enum { WEAVE_VPN_MTU = 9000 };
+
 // Android's nonblocking VpnService descriptor stays owned by ParcelFileDescriptor.
 static int32_t protect_socket(int fd) {
     JNIEnv *env = enter();
@@ -171,15 +173,26 @@ JNIEXPORT jlong JNICALL Java_io_weave_lab_VpnProbe_open(JNIEnv *env, jclass cls,
     jsize n = (*env)->GetArrayLength(env, input);
     jbyte *bytes = (*env)->GetByteArrayElements(env, input, NULL);
     if (!bytes) return 0;
-    weave_tun *t = weave_lab_tun_open_protected_v2((const uint8_t *)bytes, (size_t)n, &tls, 1500, 128, protect_socket);
+    weave_tun *t = weave_lab_tun_open_protected_v2((const uint8_t *)bytes, (size_t)n, &tls, WEAVE_VPN_MTU, 128, protect_socket);
     (*env)->ReleaseByteArrayElements(env, input, bytes, JNI_ABORT);
+    const weave_tun_addresses addresses = {
+        .dns_v4 = {172, 19, 0, 2},
+        .dns_v6 = {0xfd, 0xfe, 0xdc, 0xba, 0x98, 0x76, [15] = 2},
+        .pool_v4 = {198, 18, 0, 0},
+        .pool_v6 = {0xfd, 0xfe, 0xdc, 0xba, 0x98, 0x76, 0, 1},
+        .prefix_v4 = 16,
+    };
+    if (t && weave_lab_tun_set_addresses_v1(t, &addresses, sizeof(addresses)) != 0) {
+        weave_lab_tun_close(t);
+        return 0;
+    }
     return (jlong)(intptr_t)t;
 }
 
 JNIEXPORT jint JNICALL Java_io_weave_lab_VpnProbe_step(JNIEnv *env, jclass cls, jlong handle, jint descriptor) {
     weave_tun *t = (weave_tun *)(intptr_t)handle;
     int fd = descriptor;
-    uint8_t data[1500];
+    uint8_t data[WEAVE_VPN_MTU];
     int count = 0;
     for (; count < 32; ++count) {
         ssize_t n = read(fd, data, sizeof(data));

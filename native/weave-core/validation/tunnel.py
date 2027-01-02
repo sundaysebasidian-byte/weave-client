@@ -19,6 +19,10 @@ SIZE = c.c_size_t
 U32 = c.c_uint32
 V4 = "198.18.0.2"
 V6 = "fdfe:dcba:9876:1::2"
+# Desktop smoke uses the application's addresses. Linux repeats Windows slot 2.
+APP_V4 = V4 if platform.system() == "Darwin" else "198.19.128.2"
+APP_V6 = "fdfe:dcba:9876::2" if platform.system() == "Darwin" else "fd57:6561:7665:2::2"
+APP_POOL = ipaddress.ip_network("198.18.0.0/16" if platform.system() == "Darwin" else "198.19.128.0/18")
 LOCAL = ("127.0.0.1", 0)
 LIMIT = 8
 SAMPLES = 128
@@ -39,6 +43,7 @@ class Engine:
         lib = self.lib = c.CDLL(str(Path("target/release/examples", name[platform.system()]).resolve()))
         lib.weave_lab_tun_open_v2.argtypes = [PTR, SIZE, PTR, SIZE, SIZE]
         lib.weave_lab_tun_open_v2.restype = PTR
+        lib.weave_lab_tun_set_addresses_v1.argtypes = [PTR, PTR, SIZE]
         lib.weave_lab_tun_apply_v2.argtypes = [PTR, PTR, SIZE, PTR]
         lib.weave_lab_tun_step.argtypes = [PTR, PTR, SIZE, U32, WRITE, PTR]
         if platform.system() != "Windows":
@@ -53,6 +58,12 @@ class Engine:
         lib.weave_lab_tun_close.restype = None
         self.handle = lib.weave_lab_tun_open_v2(rules, len(rules), callbacks, 1500, 128)
         assert self.handle
+
+    def addresses(self):
+        packed = b"".join(ipaddress.ip_address(ip).packed for ip in
+                          (APP_V4, APP_V6, APP_POOL.network_address, "fdfe:dcba:9876:1::"))
+        packed += bytes([APP_POOL.prefixlen])
+        return self.lib.weave_lab_tun_set_addresses_v1(self.handle, packed, len(packed))
 
     def apply(self, rules, callbacks=None):
         return self.lib.weave_lab_tun_apply_v2(self.handle, rules, len(rules), callbacks)
@@ -108,7 +119,7 @@ def fixture(kind, handler):
 
 
 @contextmanager
-def linux():
+def linux(app=False):
     import fcntl
 
     def ip(*args):
@@ -122,7 +133,9 @@ def linux():
     try:
         fcntl.ioctl(fd, 0x400454CA, struct.pack("16sH", device.encode(), 0x1001))
         ip("link", "set", device, "mtu", "1500", "up")
-        ip("addr", "add", "198.18.0.1/16", "dev", device)
+        ip("addr", "add", "198.19.128.1/18" if app else "198.18.0.1/16", "dev", device)
+        if app:
+            ip("-6", "addr", "add", "fd57:6561:7665:2::1/126", "dev", device, "nodad")
         ip("-6", "addr", "add", "fdfe:dcba:9876:1::1/112", "dev", device, "nodad")
         yield lambda: os.read(fd, 65535), lambda data: os.write(fd, data) == len(data), fd
     finally:
@@ -130,16 +143,17 @@ def linux():
 
 
 @contextmanager
-def macos(extra=()):
+def macos(extra=(), app=False):
     # PF_SYSTEM kernel control. Closing the socket also removes the utun.
     with socket.socket(socket.PF_SYSTEM, socket.SOCK_DGRAM, socket.SYSPROTO_CONTROL) as dev:
         dev.connect("com.apple.net.utun_control")
         name = dev.getsockopt(socket.SYSPROTO_CONTROL, 2, 64).split(b"\0")[0].decode()
         assert name.startswith("utun") and name[4:].isdigit()
         subprocess.run(["ifconfig", name, "inet", "198.18.0.1", V4, "mtu", "1500", "up"], check=True)
-        subprocess.run(["ifconfig", name, "inet6", "fdfe:dcba:9876:1::1", "prefixlen", "112", "alias"], check=True)
+        ipv6, prefix = ("fdfe:dcba:9876::1", "126") if app else ("fdfe:dcba:9876:1::1", "112")
+        subprocess.run(["ifconfig", name, "inet6", ipv6, "prefixlen", prefix, "alias"], check=True)
         # No default route, resolver changes or access to other interfaces.
-        for family, dest in [("-inet", "198.18.0.4"), ("-inet6", V6), ("-inet6", "fdfe:dcba:9876:1::4"), *extra]:
+        for family, dest in [("-inet", "198.18.0.4"), ("-inet6", APP_V6 if app else V6), ("-inet6", "fdfe:dcba:9876:1::4"), *extra]:
             query = ["route", "-n", "get", family, dest]
             current = subprocess.run(query, text=True, capture_output=True)
             if "interface: " + name not in current.stdout:
@@ -177,20 +191,26 @@ def wintun(path):
         path.write_bytes(src.read("wintun/bin/amd64/wintun.dll"))
 
 
-def windows_addresses(name):
+def windows_addresses(name, app=False):
     subprocess.run(["powershell.exe", "-NoProfile", "-Command", """
             $ErrorActionPreference='Stop'
             $index=(Get-NetAdapter -Name @ADAPTER@).ifIndex
             foreach ($family in 'IPv4','IPv6') {
                 Set-NetIPInterface -InterfaceIndex $index -AddressFamily $family -NlMtuBytes 1500 -DadTransmits 0 -PolicyStore ActiveStore
             }
-            New-NetIPAddress -InterfaceIndex $index -IPAddress '198.18.0.1' -PrefixLength 16 -PolicyStore ActiveStore | Out-Null
-            New-NetIPAddress -InterfaceIndex $index -IPAddress 'fdfe:dcba:9876:1::1' -PrefixLength 112 -PolicyStore ActiveStore | Out-Null
-        """.replace("@ADAPTER@", name)], check=True, timeout=45)
+            if (@APP@) {
+                New-NetIPAddress -InterfaceIndex $index -IPAddress '198.19.128.1' -PrefixLength 18 -PolicyStore ActiveStore | Out-Null
+                New-NetIPAddress -InterfaceIndex $index -IPAddress 'fd57:6561:7665:2::1' -PrefixLength 126 -PolicyStore ActiveStore | Out-Null
+                New-NetRoute -InterfaceIndex $index -DestinationPrefix 'fdfe:dcba:9876:1::/112' -PolicyStore ActiveStore | Out-Null
+            } else {
+                New-NetIPAddress -InterfaceIndex $index -IPAddress '198.18.0.1' -PrefixLength 16 -PolicyStore ActiveStore | Out-Null
+                New-NetIPAddress -InterfaceIndex $index -IPAddress 'fdfe:dcba:9876:1::1' -PrefixLength 112 -PolicyStore ActiveStore | Out-Null
+            }
+        """.replace("@ADAPTER@", name).replace("@APP@", "$true" if app else "$false")], check=True, timeout=45)
 
 
 @contextmanager
-def windows():
+def windows(app=False):
     path = Path(os.environ["RUNNER_TEMP"], "wintun.dll")
     wintun(path)
     lib = c.WinDLL(str(path), use_last_error=True)
@@ -216,7 +236,7 @@ def windows():
         if not session:
             raise c.WinError(c.get_last_error())
         stack.callback(api("EndSession", None, PTR), session)
-        windows_addresses("WeaveLab")
+        windows_addresses("WeaveLab", app)
 
         def read():
             size = U32()
@@ -380,8 +400,8 @@ def measure(kind, version, send, recv):
 
 
 def traffic(version, tcp_port, udp_port):
-    family, dns, qtype, width = ((socket.AF_INET, V4, 1, 4) if version == 4 else
-                                (socket.AF_INET6, V6, 28, 16))
+    family, dns, qtype, width = ((socket.AF_INET, APP_V4, 1, 4) if version == 4 else
+                                (socket.AF_INET6, APP_V6, 28, 16))
     q = b"\xa5\x5a\1\0\0\1" + bytes(6) + b"\4item\4test\0" + struct.pack("!HH", qtype, 1)
     with socket.socket(family, socket.SOCK_DGRAM) as client:
         client.settimeout(LIMIT)
@@ -390,7 +410,8 @@ def traffic(version, tcp_port, udp_port):
         reply = client.recv(512)
     assert reply[:2] == q[:2] and reply[2:8] == b"\x81\x80\0\1\0\1" and reply[12:len(q)] == q[12:]
     addr = str(ipaddress.ip_address(reply[-width:]))
-    print(f"TUN_DNS v{version} {addr}", flush=True)
+    assert addr == (str(APP_POOL[4]) if version == 4 else "fdfe:dcba:9876:1::4")
+    print(f"TUN_DNS v{version} {addr} via={dns}", flush=True)
     real = q[:13] + b"real" + q[17:-4] + b"\0\1\0\1"
     with socket.socket(family, socket.SOCK_DGRAM) as client:
         client.settimeout(LIMIT)
@@ -437,7 +458,7 @@ def main():
         system = platform.system()
         if system != "Linux" and os.environ.get("GITHUB_ACTIONS") != "true":
             raise RuntimeError("desktop device test requires a disposable runner")
-        adapter = stack.enter_context({"Linux": linux, "Darwin": macos, "Windows": windows}[system]())
+        adapter = stack.enter_context({"Linux": linux, "Darwin": macos, "Windows": windows}[system](app=True))
         dns = stack.enter_context(fixture(socketserver.UDPServer, Dns))
         other = stack.enter_context(fixture(socketserver.UDPServer, Dns))
         dns.label, other.label = b"\4item", b"\4real"
@@ -446,6 +467,7 @@ def main():
         rules = f"DNS,127.0.0.1:{dns.server_address[1]},A\nDNS-REAL,+.real.test\nDNS-POLICY,real.test,127.0.0.1:{other.server_address[1]},A\nDOMAIN,item.test,DIRECT\nMATCH,REJECT".encode()
         engine = Engine(rules)
         stack.callback(engine.close)
+        assert engine.addresses() == 0
         assert engine.apply(b"MATCH,bad") == -1
         try:
             with pump(engine, adapter):
@@ -458,6 +480,7 @@ def main():
         assert stats.tcp_uploaded == count + 4 * 29 and stats.tcp_downloaded == count + 12*BURSTS
         assert stats.udp_sent == stats.udp_received == 14+2*SAMPLES and stats.udp_dropped == 0
         assert stats.dns_questions == 8 and dns.names == other.names == 1
+        assert engine.addresses() == -1
         assert engine.apply(b"MATCH,REJECT") == 0
         assert engine.stats().active_udp == 0
         print("TUN_DEVICE_OK", platform.system(), "ipv4 ipv6 dns tcp udp reload")

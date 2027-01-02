@@ -2,7 +2,7 @@
 use super::{compile, tls::Callbacks};
 use std::ffi::c_void;
 use std::time::Duration;
-use weave_core::{Tun, TunStats, TunWaker};
+use weave_core::{Tun, TunAddresses, TunStats, TunWaker};
 
 type Writer = unsafe extern "C" fn(*mut c_void, *const u8, usize) -> i32;
 
@@ -59,6 +59,24 @@ fn start(policy: weave_core::Policy, mtu: usize, limit: usize) -> *mut Tun {
         Ok(tun) => Box::into_raw(Box::new(tun)),
         Err(_) => std::ptr::null_mut(),
     }
+}
+
+/// # Safety
+/// The owner supplies a live handle and readable network-order address bytes
+/// for this call only. Changes after packet processing has begun are rejected.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weave_lab_tun_set_addresses_v1(
+    handle: *mut Tun,
+    addresses: *const TunAddresses,
+    size: usize,
+) -> i32 {
+    if addresses.is_null() || size != std::mem::size_of::<TunAddresses>() {
+        return -1;
+    }
+    let Some(tun) = (unsafe { handle.as_mut() }) else {
+        return -1;
+    };
+    tun.set_addresses(unsafe { *addresses }).map_or(-1, |_| 0)
 }
 
 /// # Safety

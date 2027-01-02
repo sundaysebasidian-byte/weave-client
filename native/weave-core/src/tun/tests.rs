@@ -796,3 +796,125 @@ fn remote_receive_credit_tracks_pressure_without_retracting_accepted_bytes() {
     assert_eq!(segment(&reply[0]).window, u16::MAX);
     assert_eq!(tun.stats().active_tcp, 1);
 }
+
+#[test]
+fn app_address_ranges_are_isolated_and_survive_rule_changes() {
+    for slot in 0..4 {
+        let mut tun = Tun::new(Policy::compile("MATCH,REJECT").unwrap(), 1500, 4).unwrap();
+        let addresses = TunAddresses {
+            dns_v4: [198, 19, slot * 64, 2],
+            pool_v4: [198, 19, slot * 64, 0],
+            prefix_v4: 18,
+            dns_v6: [
+                0xfd, 0x57, 0x65, 0x61, 0x76, 0x65, 0, slot, 0, 0, 0, 0, 0, 0, 0, 2,
+            ],
+            ..TunAddresses::default()
+        };
+        tun.set_addresses(addresses).unwrap();
+        let response = local_lookup(&mut tun, "item.test", 1).unwrap();
+        let addr = [198, 19, slot * 64, 4];
+        assert!(response.ends_with(&addr));
+        tun.reload_rules("MATCH,REJECT").unwrap();
+        tun.trim_memory();
+        assert!(tun.set_addresses(TunAddresses::default()).is_err());
+        let names = &mut tun.engine.names;
+        let now = Instant::now();
+        assert!(matches!(names.host(addr.into(), now), Some(Host::Name(v)) if v == "item.test"));
+        assert!(names.host([198, 19, slot * 64, 5].into(), now).is_none());
+        assert!(matches!(
+            names.host([198, 19, (slot ^ 1) * 64, 4].into(), now),
+            Some(Host::Ip(_))
+        ));
+        assert!(names.gateway(addresses.dns_v6.into()));
+    }
+}
+
+#[test]
+fn disabled_families_get_no_address_even_for_static_hosts() {
+    for ipv4 in [true, false] {
+        let policy =
+            Policy::compile("DNS,127.0.0.1:53,DUAL\nDNS-HOST,pin.test,127.0.0.1,::1\nMATCH,REJECT")
+                .unwrap();
+        let mut tun = Tun::new(policy, 9000, 4).unwrap();
+        let mut addresses = TunAddresses::default();
+        if ipv4 {
+            addresses.dns_v4 = [172, 19, 0, 2];
+            addresses.dns_v6 = [0; 16];
+        } else {
+            addresses.dns_v6 = "fdfe:dcba:9876::2"
+                .parse::<std::net::Ipv6Addr>()
+                .unwrap()
+                .octets();
+            addresses.dns_v4 = [0; 4];
+        }
+        tun.set_addresses(addresses).unwrap();
+        for name in ["pin.test", "item.test"] {
+            for kind in [1, 28] {
+                let key = if ipv4 {
+                    from_client("172.19.0.2:53".parse().unwrap())
+                } else {
+                    Flow {
+                        client: "[fdfe:dcba:9876::2]:53".parse().unwrap(),
+                        remote: "[fdfe:dcba:9876::1]:1234".parse().unwrap(),
+                    }
+                };
+                let mut packet = Vec::new();
+                key.udp(&mut packet, &dns_frame(name, kind));
+                let mut seen = false;
+                tun.input(&packet, |frame| {
+                    let (_, Transport::Udp(answer)) = packet::parse(frame).unwrap() else {
+                        panic!()
+                    };
+                    assert_eq!(answer[3], 0x80);
+                    assert_eq!(answer[7], u8::from((kind == 1) == ipv4));
+                    seen = true;
+                })
+                .unwrap();
+                assert!(seen);
+            }
+        }
+        assert_eq!(tun.dns_stats().unwrap().udp_queries, 0);
+    }
+}
+
+#[test]
+fn invalid_tunnel_layouts_never_replace_the_default() {
+    let mut tun = Tun::new(Policy::compile("MATCH,REJECT").unwrap(), 1500, 1).unwrap();
+    let base = TunAddresses::default();
+    for layout in [
+        TunAddresses {
+            dns_v4: [0; 4],
+            dns_v6: [0; 16],
+            ..base
+        },
+        TunAddresses {
+            prefix_v4: 15,
+            ..base
+        },
+        TunAddresses {
+            prefix_v4: 31,
+            ..base
+        },
+        TunAddresses {
+            pool_v4: [198, 18, 64, 0],
+            ..base
+        },
+        TunAddresses {
+            pool_v6: base.dns_v6,
+            ..base
+        },
+        TunAddresses {
+            dns_v4: [224, 0, 0, 1],
+            ..base
+        },
+        TunAddresses {
+            dns_v4: [198, 18, 0, 4],
+            ..base
+        },
+    ] {
+        assert!(tun.set_addresses(layout).is_err());
+    }
+    assert!(local_lookup(&mut tun, "example.test", 1)
+        .unwrap()
+        .ends_with(&[198, 18, 0, 4]));
+}

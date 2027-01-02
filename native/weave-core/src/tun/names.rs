@@ -16,10 +16,80 @@ const FIRST: u16 = 4;
 const V4: u32 = u32::from_be_bytes([198, 18, 0, 0]);
 const V6: u128 = 0xfdfe_dcba_9876_0001_0000_0000_0000_0000;
 
-pub(super) fn gateway(address: IpAddr) -> bool {
-    match address {
-        IpAddr::V4(ip) => u32::from(ip) == V4 | 2,
-        IpAddr::V6(ip) => u128::from(ip) == V6 | 2,
+/// Network-order bytes. A zero DNS address disables that IP family. Pools
+/// are network bases. IDs 0 through 3 are reserved for the host and gateway.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct TunAddresses {
+    pub dns_v4: [u8; 4],
+    pub dns_v6: [u8; 16],
+    pub pool_v4: [u8; 4],
+    pub pool_v6: [u8; 16],
+    pub prefix_v4: u8,
+}
+
+impl Default for TunAddresses {
+    fn default() -> Self {
+        Self {
+            dns_v4: (V4 | 2).to_be_bytes(),
+            dns_v6: (V6 | 2).to_be_bytes(),
+            pool_v4: V4.to_be_bytes(),
+            pool_v6: V6.to_be_bytes(),
+            prefix_v4: 16,
+        }
+    }
+}
+
+impl TunAddresses {
+    pub(super) fn enabled(&self, v4: bool) -> bool {
+        if v4 {
+            self.dns_v4 != [0; 4]
+        } else {
+            self.dns_v6 != [0; 16]
+        }
+    }
+
+    fn valid(&self) -> bool {
+        let v4 = self.enabled(true);
+        let v6 = self.enabled(false);
+        let valid = super::packet::unicast;
+        if !v4 && !v6 {
+            return false;
+        }
+        if v4 {
+            if !(16..=29).contains(&self.prefix_v4)
+                || !valid(self.dns_v4.into())
+                || !valid(self.pool_v4.into())
+            {
+                return false;
+            }
+            let mask = u32::from(self.end());
+            let base = u32::from_be_bytes(self.pool_v4);
+            let dns = u32::from_be_bytes(self.dns_v4);
+            if base & mask != 0 || (dns & !mask == base && dns & mask >= u32::from(FIRST)) {
+                return false;
+            }
+        }
+        if v6 {
+            let base = u128::from_be_bytes(self.pool_v6);
+            let dns = u128::from_be_bytes(self.dns_v6);
+            if !valid(self.dns_v6.into())
+                || !valid(self.pool_v6.into())
+                || base & 65535 != 0
+                || (dns & !65535 == base && dns & 65535 >= u128::from(FIRST))
+            {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn end(&self) -> u16 {
+        if self.enabled(true) {
+            u16::MAX >> (self.prefix_v4 - 16)
+        } else {
+            u16::MAX
+        }
     }
 }
 
@@ -29,6 +99,7 @@ struct Lease {
 }
 
 pub(super) struct Names {
+    pub addresses: TunAddresses,
     next: u16,
     request_id: u64,
     hosts: HashMap<Arc<str>, u16>,
@@ -37,10 +108,26 @@ pub(super) struct Names {
 impl Names {
     pub fn new() -> Self {
         Self {
+            addresses: TunAddresses::default(),
             next: FIRST,
             request_id: 0,
             hosts: HashMap::new(),
             leases: HashMap::new(),
+        }
+    }
+
+    pub fn configure(&mut self, addresses: TunAddresses) -> std::io::Result<()> {
+        if !addresses.valid() {
+            return Err(std::io::ErrorKind::InvalidInput.into());
+        }
+        self.addresses = addresses;
+        Ok(())
+    }
+
+    pub fn gateway(&self, address: IpAddr) -> bool {
+        match address {
+            IpAddr::V4(ip) => ip.octets() == self.addresses.dns_v4,
+            IpAddr::V6(ip) => ip.octets() == self.addresses.dns_v6,
         }
     }
 
@@ -50,19 +137,17 @@ impl Names {
             self.leases.get_mut(&id).unwrap().until = until;
             return Some(id);
         }
-        if self.hosts.len() == LIMIT {
+        let end = self.addresses.end();
+        let limit = LIMIT.min(usize::from(end - FIRST));
+        if self.hosts.len() == limit {
             self.expire(now);
-            if self.hosts.len() == LIMIT {
+            if self.hosts.len() == limit {
                 return None;
             }
         }
         let id = loop {
             let next = self.next;
-            self.next = if next == u16::MAX - 1 {
-                FIRST
-            } else {
-                next + 1
-            };
+            self.next = if next == end - 1 { FIRST } else { next + 1 };
             if !self.leases.contains_key(&next) {
                 break next;
             }
@@ -90,9 +175,23 @@ impl Names {
     }
 
     pub fn host(&mut self, ip: IpAddr, now: Instant) -> Option<Host> {
+        if self.gateway(ip) {
+            return None;
+        }
         let id = match ip {
-            IpAddr::V4(v) if u32::from(v) & !65535 == V4 => u32::from(v) as u16,
-            IpAddr::V6(v) if u128::from(v) & !65535 == V6 => u128::from(v) as u16,
+            IpAddr::V4(v) => {
+                let mask = u32::from(self.addresses.end());
+                let addr = u32::from(v);
+                if addr & !mask != u32::from_be_bytes(self.addresses.pool_v4) {
+                    return Some(Host::Ip(ip));
+                }
+                (addr & mask) as u16
+            }
+            IpAddr::V6(v)
+                if u128::from(v) & !65535 == u128::from_be_bytes(self.addresses.pool_v6) =>
+            {
+                u128::from(v) as u16
+            }
             _ => return Some(Host::Ip(ip)),
         };
         let lease = self.leases.get_mut(&id)?;
@@ -117,10 +216,18 @@ impl Names {
                 out.extend(TTL.to_be_bytes());
                 if q.kind == 1 {
                     out.extend([0, 4]);
-                    out.extend(Ipv4Addr::from(V4 | u32::from(id)).octets());
+                    out.extend(
+                        Ipv4Addr::from(u32::from_be_bytes(self.addresses.pool_v4) | u32::from(id))
+                            .octets(),
+                    );
                 } else {
                     out.extend([0, 16]);
-                    out.extend(Ipv6Addr::from(V6 | u128::from(id)).octets());
+                    out.extend(
+                        Ipv6Addr::from(
+                            u128::from_be_bytes(self.addresses.pool_v6) | u128::from(id),
+                        )
+                        .octets(),
+                    );
                 }
             } else {
                 out[3] |= 2; // SERVFAIL rather than evicting a live mapping.
@@ -230,6 +337,9 @@ impl Dns<'_> {
         now: Instant,
     ) -> Option<Response> {
         let q = crate::dns::local_question(message)?;
+        if matches!(q.kind, 1 | 28) && !self.names.addresses.enabled(q.kind == 1) {
+            return Some(Response::Ready(extension(header(q.wire), q.opt)));
+        }
         let policy = self.shared.policy.read().unwrap();
         let resolver = policy
             .resolver()
@@ -299,6 +409,28 @@ mod tests {
         for n in 0..q.len() {
             assert!(names.reply(&q[..n], now).is_none());
         }
+    }
+
+    #[test]
+    fn small_ipv4_range_reserves_the_broadcast_and_wraps_only_after_expiry() {
+        let mut names = Names::new();
+        names
+            .configure(TunAddresses {
+                prefix_v4: 29,
+                ..TunAddresses::default()
+            })
+            .unwrap();
+        let now = Instant::now();
+        for i in 4..7 {
+            assert_eq!(names.assign(format!("s{i}.test"), now), Some(i));
+        }
+        assert!(names.assign("full.test".into(), now).is_none());
+        assert!(names.host("198.18.0.7".parse().unwrap(), now).is_none());
+        assert!(matches!(
+            names.host("198.18.0.8".parse().unwrap(), now),
+            Some(Host::Ip(_))
+        ));
+        assert_eq!(names.assign("new.test".into(), now + LEASE), Some(4));
     }
 
     #[test]

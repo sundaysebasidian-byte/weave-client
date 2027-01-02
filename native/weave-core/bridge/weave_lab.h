@@ -46,6 +46,13 @@ weave_tun *weave_lab_tun_open_v2(const uint8_t *, size_t, const weave_tls_callba
 weave_tun *weave_lab_tun_open_protected_v2(const uint8_t *, size_t, const weave_tls_callbacks *,
                                            size_t mtu, size_t limit, int32_t (*protect_fd)(int));
 #endif
+// Call before the first packet. Network order, all-zero DNS disables that
+// family. Supply IPv4 network base (/16 through /29) and IPv6 /112 base.
+// The host reserves and routes these ranges. Returns 0 or -1.
+typedef struct {
+    uint8_t dns_v4[4], dns_v6[16], pool_v4[4], pool_v6[16], prefix_v4;
+} weave_tun_addresses;
+int32_t weave_lab_tun_set_addresses_v1(weave_tun *, const weave_tun_addresses *, size_t size);
 int32_t weave_lab_tun_apply_v2(weave_tun *, const uint8_t *, size_t, const weave_tls_callbacks *);
 // Same trust and network constraints as weave_lab_reload_rules_v1. Returns 0 or -1.
 int32_t weave_lab_tun_reload_rules_v1(weave_tun *, const uint8_t *, size_t);
