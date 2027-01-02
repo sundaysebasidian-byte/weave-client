@@ -1,6 +1,6 @@
 //! Only combine DoT queries that were already waiting for a busy endpoint.
 //! The first waiter owns the write. Other callers never share its TLS handle.
-use super::{invalid, packet, read_dot, remaining, Permit, Reply, Secure, MAX_ACTIVE};
+use super::{invalid, packet, read_frame, remaining, stream, Permit, Reply, Secure, MAX_ACTIVE};
 use std::io::{self, ErrorKind};
 use std::net::SocketAddr;
 use std::sync::mpsc;
@@ -134,14 +134,13 @@ impl Secure {
         let first = u16::from_be_bytes(crate::random::bytes()?);
         for (index, &(host, qtype)) in questions.iter().enumerate() {
             let id = first.wrapping_add(index as u16).to_be_bytes();
-            request.extend((packet::question_len(host) as u16).to_be_bytes());
-            packet::push_question(&mut request, id, host, qtype);
+            stream::push(&mut request, id, host, qtype);
         }
         let mut session = self.start(server, &request, deadline)?;
         let mut replies: Vec<Option<Reply>> = (0..questions.len()).map(|_| None).collect();
         for _ in 0..questions.len() {
             remaining(deadline)?;
-            read_dot(&mut session.reader, |frame| {
+            read_frame(&mut session.reader, |frame| {
                 let id = [frame[0], frame[1]];
                 let index = u16::from_be_bytes(id).wrapping_sub(first) as usize;
                 let &(host, qtype) = questions.get(index).ok_or_else(invalid)?;

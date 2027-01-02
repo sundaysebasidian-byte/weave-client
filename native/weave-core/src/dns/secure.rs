@@ -2,8 +2,9 @@
 mod batch;
 use super::packet::{self, Reply};
 use super::remaining;
+use super::stream::{self, invalid, read_body, read_frame, Pair};
 use batch::Admission;
-use std::io::{self, BufRead, BufReader, ErrorKind, Read};
+use std::io::{self, BufRead, BufReader, Read};
 use std::net::SocketAddr;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -147,22 +148,9 @@ impl Secure {
                 .get_mut()
                 .send_next(request, deadline)
                 .and_then(|_| item.reader.fill_buf().map(|data| !data.is_empty()));
-            match ready {
-                Ok(true) => {
-                    self.pool.lock().unwrap().reused += 1;
-                    return Ok(Some(item));
-                }
-                // Idle peers may close before the next query. Only retry before
-                // receiving any response byte, once, on the original deadline.
-                Ok(false) => (),
-                Err(e)
-                    if matches!(
-                        e.kind(),
-                        ErrorKind::BrokenPipe
-                            | ErrorKind::ConnectionReset
-                            | ErrorKind::UnexpectedEof
-                    ) => {}
-                Err(e) => return Err(e),
+            if stream::reply_started(ready)? {
+                self.pool.lock().unwrap().reused += 1;
+                return Ok(Some(item));
             }
             self.pool.lock().unwrap().reconnected += 1;
         }
@@ -199,50 +187,11 @@ impl Secure {
         if let Some(path) = &self.path {
             return self.http_pair(server, path, name, deadline);
         }
-        let [a, b, c, d] = crate::random::bytes()?;
-        let id4 = [a, b];
-        let mut id6 = [c, d];
-        if id4 == id6 {
-            id6[1] ^= 1;
-        }
-        let mut request = Vec::with_capacity((packet::question_len(name) + 2) * 2);
-        for (id, kind) in [(id4, packet::A), (id6, packet::AAAA)] {
-            let offset = request.len();
-            request.extend([0, 0]);
-            packet::push_question(&mut request, id, name, kind);
-            let len = (request.len() - offset - 2) as u16;
-            request[offset..offset + 2].copy_from_slice(&len.to_be_bytes());
-        }
-        let mut session = self.start(server, &request, deadline)?;
-        // RFC 7858 §3.3: replies can arrive in either order. Decode verifies
-        // each question's name, type and class as well as its distinct ID.
-        let (one, reverse) = read_dot(&mut session.reader, |first| {
-            let reverse = first[..2] == id6;
-            let (id, kind) = if reverse {
-                (id6, packet::AAAA)
-            } else {
-                (id4, packet::A)
-            };
-            Ok((packet::decode(first, id, name, kind)?, reverse))
-        })?;
-        if matches!(one, Reply::Truncated) {
-            return Err(invalid());
-        }
-        remaining(deadline)?;
-        let (id, kind) = if reverse {
-            (id4, packet::A)
-        } else {
-            (id6, packet::AAAA)
-        };
-        let two = read_dot(&mut session.reader, |data| {
-            packet::decode(data, id, name, kind)
-        })?;
-        if matches!(two, Reply::Truncated) {
-            return Err(invalid());
-        }
-        remaining(deadline)?;
+        let pair = Pair::new(name)?;
+        let mut session = self.start(server, &pair.request, deadline)?;
+        let replies = pair.read(&mut session.reader, deadline)?;
         self.finish(session, true)?;
-        Ok(if reverse { [two, one] } else { [one, two] })
+        Ok(replies)
     }
 
     fn push_http(&self, out: &mut Vec<u8>, path: &str, port: u16, name: &str, kind: u16) {
@@ -317,21 +266,16 @@ impl Secure {
             request.reserve(160 + path.len() + self.name.len() + name.len());
             self.push_http(&mut request, path, server.port(), name, kind);
         } else {
-            request.reserve(packet::question_len(name) + 2);
-            request.extend((packet::question_len(name) as u16).to_be_bytes());
-            packet::push_question(&mut request, id, name, kind);
+            stream::push(&mut request, id, name, kind);
         }
         let mut session = self.start(server, &request, deadline)?;
         let (reply, keep) = if self.path.is_some() {
             http_answer(&mut session, name, kind)?
         } else {
-            let reply = read_dot(&mut session.reader, |data| {
-                packet::decode(data, id, name, kind)
-            })?;
-            if matches!(reply, Reply::Truncated) {
-                return Err(invalid());
-            }
-            (reply, true)
+            (
+                stream::read_reply(&mut session.reader, id, name, kind)?,
+                true,
+            )
         };
         remaining(deadline)?;
         self.finish(session, keep)?;
@@ -351,40 +295,6 @@ impl Secure {
         }
         Ok(())
     }
-}
-
-fn read_dot<T>(
-    stream: &mut impl BufRead,
-    decode: impl FnOnce(&[u8]) -> io::Result<T>,
-) -> io::Result<T> {
-    let mut size = [0; 2];
-    stream.read_exact(&mut size)?;
-    read_body(stream, u16::from_be_bytes(size) as usize, decode)
-}
-
-fn invalid() -> io::Error {
-    ErrorKind::InvalidData.into()
-}
-
-fn read_body<T>(
-    reader: &mut impl BufRead,
-    n: usize,
-    decode: impl FnOnce(&[u8]) -> io::Result<T>,
-) -> io::Result<T> {
-    if !(12..=65535).contains(&n) {
-        return Err(invalid());
-    }
-    // One TLS read often contains the complete response and part of the
-    // next one. Borrow only this message and leave the next frame intact.
-    let bytes = reader.fill_buf()?;
-    if bytes.len() >= n {
-        let value = decode(&bytes[..n])?;
-        reader.consume(n);
-        return Ok(value);
-    }
-    let mut data = vec![0; n];
-    reader.read_exact(&mut data)?;
-    decode(&data)
 }
 
 fn line<'a>(

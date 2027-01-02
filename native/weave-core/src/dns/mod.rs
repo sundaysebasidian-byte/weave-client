@@ -5,11 +5,13 @@ use cache::State;
 pub(crate) use packet::{local_question, Question};
 mod routes;
 mod secure;
+mod stream;
+mod tcp;
 use packet::{Reply, A, AAAA};
 pub use secure::{DnsTls, TlsStream};
 use std::collections::HashMap;
-use std::io::{self, ErrorKind, Read, Write};
-use std::net::{IpAddr, SocketAddr, TcpStream};
+use std::io::{self, ErrorKind};
+use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -24,6 +26,9 @@ pub struct DnsStats {
     pub errors: u64,
     pub udp_queries: u64,
     pub tcp_queries: u64,
+    pub tcp_opened: u64,
+    pub tcp_reused: u64,
+    pub tcp_pipelined: u64,
     pub dot_queries: u64,
     /// Additional queries sent in a single DoT write, separate from connection reuse.
     pub dot_pipelined: u64,
@@ -53,7 +58,13 @@ type Flight = OnceLock<Result<Answer, ErrorKind>>;
 
 struct Upstream {
     server: SocketAddr,
-    secure: Option<secure::Secure>,
+    protocol: Protocol,
+}
+
+enum Protocol {
+    Udp,
+    Tcp(tcp::Idle),
+    Encrypted(Box<secure::Secure>),
 }
 
 // Address family is a query property. It must not split an authenticated pool.
@@ -86,18 +97,21 @@ impl Upstream {
         }
         Some(Self {
             server,
-            secure: if options.is_empty() {
-                None
-            } else {
-                Some(secure::Secure::parse(options, tls?)?)
+            protocol: match options {
+                [] | ["UDP"] => Protocol::Udp,
+                ["TCP"] => Protocol::Tcp(tcp::Idle::default()),
+                _ => Protocol::Encrypted(Box::new(secure::Secure::parse(options, tls?)?)),
             },
         })
     }
 
     fn same(&self, other: &Self) -> bool {
         self.server == other.server
-            && self.secure.as_ref().map(secure::Secure::identity)
-                == other.secure.as_ref().map(secure::Secure::identity)
+            && match (&self.protocol, &other.protocol) {
+                (Protocol::Udp, Protocol::Udp) | (Protocol::Tcp(_), Protocol::Tcp(_)) => true,
+                (Protocol::Encrypted(a), Protocol::Encrypted(b)) => a.identity() == b.identity(),
+                _ => false,
+            }
     }
 }
 
@@ -130,28 +144,33 @@ impl Resolver {
     }
 
     pub(crate) fn provider(&self) -> Option<Arc<dyn DnsTls>> {
-        self.upstreams
-            .iter()
-            .find_map(|u| u.secure.as_ref().map(|s| s.tls.clone()))
+        self.upstreams.iter().find_map(|u| match &u.protocol {
+            Protocol::Encrypted(s) => Some(s.tls.clone()),
+            _ => None,
+        })
     }
 
     pub(crate) fn inherit_idle(&mut self, from: &Self) {
         for next in &mut self.upstreams {
             if let Some(previous) = from.upstreams.iter().find(|old| old.same(next)) {
-                if let (Some(new), Some(old)) = (&mut next.secure, &previous.secure) {
+                if let (Protocol::Encrypted(new), Protocol::Encrypted(old)) =
+                    (&mut next.protocol, &previous.protocol)
+                {
                     new.inherit_idle(old);
                 }
             }
         }
     }
 
-    /// Release cached answers and idle TLS streams on a host memory warning.
+    /// Release cached answers and idle streams on a host memory warning.
     /// Static host overrides, active queries and counters survive.
     pub fn trim_memory(&self) {
         self.state.lock().unwrap().trim_memory();
         for upstream in &self.upstreams {
-            if let Some(secure) = &upstream.secure {
-                secure.trim_memory();
+            match &upstream.protocol {
+                Protocol::Encrypted(secure) => secure.trim_memory(),
+                Protocol::Tcp(idle) => idle.trim(),
+                Protocol::Udp => (),
             }
         }
     }
@@ -165,7 +184,7 @@ impl Resolver {
         };
         drop(state);
         for endpoint in &self.upstreams {
-            if let Some(secure) = &endpoint.secure {
+            if let Protocol::Encrypted(secure) = &endpoint.protocol {
                 secure.stats(&mut stats);
             }
         }
@@ -254,27 +273,32 @@ impl Query<'_> {
         let (ips, ttl, nxdomain) = if let Some(kind) = kind {
             self.family(name, kind, deadline)?
         } else {
-            let (v4, v6) = if let Some(secure) = &self.upstream.secure {
-                {
-                    let mut state = self.state.lock().unwrap();
-                    if secure.path.is_some() {
-                        state.stats.doh_queries += 2;
-                    } else {
-                        state.stats.dot_queries += 2;
-                        state.stats.dot_pipelined += 1;
-                    }
+            let (v4, v6) = match &self.upstream.protocol {
+                Protocol::Tcp(idle) => {
+                    let [a, b] = self.tcp_pair(idle, name, deadline)?;
+                    (self.follow(a, A, deadline), self.follow(b, AAAA, deadline))
                 }
-                let [a, b] = secure.pair(self.upstream.server, name, deadline)?;
-                (self.follow(a, A, deadline), self.follow(b, AAAA, deadline))
-            } else {
-                std::thread::scope(|scope| {
+                Protocol::Encrypted(secure) => {
+                    {
+                        let mut state = self.state.lock().unwrap();
+                        if secure.path.is_some() {
+                            state.stats.doh_queries += 2;
+                        } else {
+                            state.stats.dot_queries += 2;
+                            state.stats.dot_pipelined += 1;
+                        }
+                    }
+                    let [a, b] = secure.pair(self.upstream.server, name, deadline)?;
+                    (self.follow(a, A, deadline), self.follow(b, AAAA, deadline))
+                }
+                Protocol::Udp => std::thread::scope(|scope| {
                     let v6 = std::thread::Builder::new()
                         .name("weave-aaaa".into())
                         .stack_size(256 * 1024)
                         .spawn_scoped(scope, || self.family(name, AAAA, deadline))?;
                     let v4 = self.family(name, A, deadline);
                     Ok::<_, io::Error>((v4, v6.join().unwrap()))
-                })?
+                })?,
             };
             match (v4, v6) {
                 (Ok((mut a, t, n4)), Ok((b, u, n6))) => {
@@ -328,15 +352,21 @@ impl Query<'_> {
     }
 
     fn exchange(&self, name: &str, kind: u16, deadline: Instant) -> io::Result<Reply> {
-        if let Some(secure) = &self.upstream.secure {
-            let id = if secure.path.is_some() {
-                self.state.lock().unwrap().stats.doh_queries += 1;
-                [0, 0]
-            } else {
-                self.state.lock().unwrap().stats.dot_queries += 1;
-                crate::random::bytes()?
-            };
-            return secure.exchange(self.upstream.server, id, name, kind, deadline);
+        match &self.upstream.protocol {
+            Protocol::Tcp(idle) => {
+                return self.tcp_query(Some(idle), crate::random::bytes()?, name, kind, deadline)
+            }
+            Protocol::Encrypted(secure) => {
+                let id = if secure.path.is_some() {
+                    self.state.lock().unwrap().stats.doh_queries += 1;
+                    [0, 0]
+                } else {
+                    self.state.lock().unwrap().stats.dot_queries += 1;
+                    crate::random::bytes()?
+                };
+                return secure.exchange(self.upstream.server, id, name, kind, deadline);
+            }
+            Protocol::Udp => (),
         }
         let id = crate::random::bytes()?;
         let q = packet::question(id, name, kind);
@@ -360,23 +390,7 @@ impl Query<'_> {
             }
             break;
         }
-        self.state.lock().unwrap().stats.tcp_queries += 1;
-        let mut tcp = self
-            .sockets
-            .tcp(self.upstream.server, remaining(deadline)?)?;
-        tcp.set_write_timeout(Some(remaining(deadline)?))?;
-        let mut framed = (q.len() as u16).to_be_bytes().to_vec();
-        framed.extend(q);
-        tcp.write_all(&framed)?;
-        let mut size = [0; 2];
-        read_until(&mut tcp, &mut size, deadline)?;
-        let mut data = vec![0; u16::from_be_bytes(size) as usize];
-        read_until(&mut tcp, &mut data, deadline)?;
-        let reply = packet::decode(&data, id, name, kind)?;
-        if matches!(reply, Reply::Truncated) {
-            return Err(ErrorKind::InvalidData.into());
-        }
-        Ok(reply)
+        self.tcp_query(None, id, name, kind, deadline)
     }
 }
 
@@ -394,16 +408,4 @@ fn remaining(deadline: Instant) -> io::Result<Duration> {
         return Err(ErrorKind::TimedOut.into());
     }
     Ok(left)
-}
-
-fn read_until(stream: &mut TcpStream, mut data: &mut [u8], deadline: Instant) -> io::Result<()> {
-    while !data.is_empty() {
-        stream.set_read_timeout(Some(remaining(deadline)?))?;
-        let n = stream.read(data)?;
-        if n == 0 {
-            return Err(ErrorKind::UnexpectedEof.into());
-        }
-        data = &mut data[n..];
-    }
-    Ok(())
 }

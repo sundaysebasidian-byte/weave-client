@@ -645,3 +645,129 @@ fn invalid_dns_selectors_cannot_change_resolution() {
     }
     assert!(Policy::compile("DNS-REAL,+.example\nMATCH,REJECT").is_err());
 }
+
+fn framed_query(stream: &mut TcpStream) -> Vec<u8> {
+    let mut n = [0; 2];
+    stream.read_exact(&mut n).unwrap();
+    let mut q = vec![0; u16::from_be_bytes(n) as usize];
+    stream.read_exact(&mut q).unwrap();
+    assert_eq!(&q[2..12], &[1, 0, 0, 1, 0, 0, 0, 0, 0, 0]);
+    q
+}
+
+fn framed_reply(stream: &mut TcpStream, q: &[u8]) {
+    let data = positive(q, 5);
+    let mut framed = (data.len() as u16).to_be_bytes().to_vec();
+    framed.extend(data);
+    stream.write_all(&framed).unwrap();
+}
+
+#[test]
+fn tcp_split_reuses_a_stream_across_families_and_accepts_reordered_replies() {
+    let tcp = TcpListener::bind((LOCAL, 0)).unwrap();
+    let address = tcp.local_addr().unwrap();
+    let p = Policy::compile(&format!(
+        "DNS,{address},A,UDP\nDNS-POLICY,+.test,{address},DUAL,TCP\nDNS-POLICY,other.test,{address},AAAA,TCP\nMATCH,REJECT"
+    )).unwrap();
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    let guards = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    let p = p.with_socket_protector({
+        let guards = guards.clone();
+        move |_| {
+            guards.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }
+    });
+    let r = p.resolver().unwrap();
+    thread::scope(|jobs| {
+        jobs.spawn(|| {
+            let mut stream = accept(&tcp);
+            let a = framed_query(&mut stream);
+            let aaaa = framed_query(&mut stream);
+            assert_ne!(&a[..2], &aaaa[..2]);
+            assert_eq!((a[a.len() - 3], aaaa[aaaa.len() - 3]), (1, 28));
+            framed_reply(&mut stream, &aaaa);
+            framed_reply(&mut stream, &a);
+            let next = framed_query(&mut stream);
+            assert_eq!(next[next.len() - 3], 28);
+            framed_reply(&mut stream, &next);
+            assert_eq!(stream.read(&mut [0]).unwrap(), 0);
+        });
+        assert_eq!(
+            r.resolve(NAME).unwrap().as_ref(),
+            &[IpAddr::V4(LOCAL), IpAddr::V6(Ipv6Addr::LOCALHOST)]
+        );
+        assert_eq!(
+            r.resolve("other.test").unwrap().as_ref(),
+            &[IpAddr::V6(Ipv6Addr::LOCALHOST)]
+        );
+        let s = r.stats();
+        assert_eq!(
+            (s.udp_queries, s.tcp_queries, s.tls_opened, s.tls_reused),
+            (0, 3, 0, 0)
+        );
+        assert_eq!((s.tcp_opened, s.tcp_reused, s.tcp_pipelined), (1, 1, 1));
+        r.trim_memory();
+    });
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    assert_eq!(guards.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+#[test]
+fn tcp_only_does_not_retry_partial_or_invalid_replies_over_other_transports() {
+    let tcp = TcpListener::bind((LOCAL, 0)).unwrap();
+    let p = Policy::compile(&format!(
+        "DNS,{},A,TCP\nMATCH,REJECT",
+        tcp.local_addr().unwrap()
+    ))
+    .unwrap();
+    let r = p.resolver().unwrap();
+    thread::scope(|jobs| {
+        jobs.spawn(|| {
+            for partial in [true, false] {
+                let mut stream = accept(&tcp);
+                let mut q = framed_query(&mut stream);
+                if partial {
+                    stream.write_all(&[0]).unwrap();
+                } else {
+                    q[0] ^= 1;
+                    framed_reply(&mut stream, &q);
+                }
+            }
+        });
+        for kind in [ErrorKind::UnexpectedEof, ErrorKind::InvalidData] {
+            assert_eq!(r.resolve(NAME).unwrap_err().kind(), kind);
+        }
+    });
+    let s = r.stats();
+    assert_eq!(
+        (s.errors, s.udp_queries, s.tcp_queries, s.entries),
+        (2, 0, 2, 0)
+    );
+}
+
+#[test]
+fn tcp_only_handles_clean_idle_close_before_a_new_reply() {
+    let tcp = TcpListener::bind((LOCAL, 0)).unwrap();
+    let p = Policy::compile(&format!(
+        "DNS,{},A,TCP\nMATCH,REJECT",
+        tcp.local_addr().unwrap()
+    ))
+    .unwrap();
+    let r = p.resolver().unwrap();
+    thread::scope(|jobs| {
+        jobs.spawn(|| {
+            for _ in 0..2 {
+                let mut stream = accept(&tcp);
+                let q = framed_query(&mut stream);
+                framed_reply(&mut stream, &q);
+                stream.shutdown(std::net::Shutdown::Write).unwrap();
+            }
+        });
+        for host in [NAME, "other.test"] {
+            assert_eq!(r.resolve(host).unwrap().as_ref(), &[IpAddr::V4(LOCAL)]);
+        }
+    });
+    assert_eq!((r.stats().udp_queries, r.stats().tcp_queries), (0, 2));
+}
