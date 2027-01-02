@@ -36,7 +36,7 @@ static int exact_host_baseline(const char *expected) {
     const char *root = getenv("RUNNER_TEMP");
     char base[PATH_MAX], resolved[PATH_MAX];
     if (!root || !env_is("WEAVE_MAIN_HOST_COMPARISON", "1")) return 0;
-    const int n = snprintf(base, sizeof(base), "%s/weave-main-host-baseline/package.053/Weave.app/Contents/MacOS/WeaveMac", root);
+    const int n = snprintf(base, sizeof(base), "%s/weave-main-host-baseline/package.054/Weave.app/Contents/MacOS/WeaveMac", root);
     return n > 0 && (size_t)n < sizeof(base) && realpath(base, resolved) && strcmp(expected, resolved) == 0;
 }
 static int exact_owned_executable(int pid, const char *expected) {
