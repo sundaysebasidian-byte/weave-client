@@ -182,6 +182,132 @@ def wait_stage():
     window('checked')
     raise RuntimeError('The running client has not staged the new bundle')
 
+# These observations are limited to this disposable runner's two verified
+# app locations, the old owned PID, and the app-created recovery cache.
+# They do not alter the updater, request TCC permissions or press again.
+def slot_version(app):
+    if not app.exists(): return 'absent'
+    if app.is_symlink(): return 'unexpected'
+    try:
+        version=plistlib.loads((app/'Contents/Info.plist').read_bytes())['CFBundleShortVersionString']
+        return 'old' if version==previous else 'new' if version==expected else 'unexpected'
+    except (OSError, ValueError, KeyError, TypeError):
+        return 'transitional'
+
+def owned_census():
+    try:
+        proc=subprocess.run([str(w/'window'),'owned-census'],capture_output=True,text=True,timeout=5)
+        data=json.loads(proc.stdout)
+        if proc.returncode==0 and set(data)=={'matchingCount','ownedPIDs'} and type(data['matchingCount']) is int and isinstance(data['ownedPIDs'],list) and all(type(x) is int and x>0 for x in data['ownedPIDs']):
+            return data
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        pass
+    return None
+
+def old_pid_exists(before):
+    try:
+        os.kill(int(before),0) # signal zero: existence check only, never signal/terminate
+        return True
+    except ProcessLookupError: return False
+    except PermissionError: return None
+
+def exact_owned_helper(command, before, owned_path):
+    return ('while kill -0 "$1"' in command and 'exec /usr/bin/open "$2"' in command
+            and str(before) in command and str(owned_path) in command)
+
+tracked_helpers=set()
+def helper_census(before, running):
+    # Read command lines only for children of the independently witnessed
+    # exact owned app PID and previously recorded exact helper PIDs.
+    if running and int(before) in running['ownedPIDs']:
+        proc=subprocess.run(['pgrep','-P',before],capture_output=True,text=True,timeout=5)
+        if proc.returncode==0:
+            for child in proc.stdout.splitlines():
+                if child.isdigit():
+                    raw=cmd('ps','-ww','-p',child,'-o','command=',check=False,timeout=5)
+                    if exact_owned_helper(raw,before,old):tracked_helpers.add(child)
+    alive=0
+    for child in tracked_helpers:
+        raw=cmd('ps','-ww','-p',child,'-o','command=',check=False,timeout=5)
+        alive+=int(exact_owned_helper(raw,before,old))
+    return len(tracked_helpers),alive
+
+def recovery_slots():
+    # The exact AppUpdater.previousFolder and own adjacent replacement backups.
+    previous_dir=root.parent/'previous'
+    named=[old.parent/p.name for p in old.parent.glob('.Weave-previous-*.app')]
+    if previous_dir.is_dir() and not previous_dir.is_symlink():
+        named += [previous_dir/f'Weave-{version}.app' for version in (previous,expected)]
+    return [p for p in named if p.exists() and not p.is_symlink()]
+
+def install_probe(before, label, elapsed, old_hash, new_hash, old_manifest, new_manifest, final=False):
+    running=owned_census()
+    try: helper_seen,helper_alive=helper_census(before,running)
+    except (OSError, subprocess.TimeoutExpired): helper_seen,helper_alive=None,None
+    version=slot_version(old)
+    stage=slot_version(staged)
+    pref_value=cmd('defaults','read',bid,'weave.macos.update-staged',check=False)
+    saved_pref='old' if pref_value==previous else 'new' if pref_value==expected else 'absent' if not pref_value else 'unexpected'
+    paths=recovery_slots()
+    exact='not-checked';recovery_exact=None;data_preserved=None
+    if final:
+        exact='neither'
+        try:
+            if version=='old' and validate(old,previous)==old_hash and bundle_manifest(old)==old_manifest:exact='old'
+            elif version=='new' and validate(old,expected)==new_hash and bundle_manifest(old)==new_manifest:exact='new'
+        except Exception: exact='unverified'
+        recovery_exact=0
+        for path in paths[:4]:
+            try:
+                if slot_version(path)=='old' and validate(path,previous)==old_hash and bundle_manifest(path)==old_manifest:recovery_exact+=1
+            except Exception: pass
+        try:preserved();data_preserved=True
+        except Exception:data_preserved=False
+    result=dict(label=label,elapsed=round(elapsed,3),currentVersionSlot=version,installedBundleExact=exact,
+        stagedVersionSlot=stage,stagedPreference=saved_pref,oldPIDExists=old_pid_exists(before),
+        matchingCount=running['matchingCount'] if running is not None else None,
+        ownedPIDs=running['ownedPIDs'] if running is not None else None,
+        matchingExactHelperEverSeen=helper_seen,matchingExactHelperStillAlive=helper_alive,
+        replacementRecoverySlots=len(paths),matchingOldRecoverySlots=recovery_exact,originalDataPreserved=data_preserved)
+    receipt('install-progress',**result)
+    return result
+
+def may_request_manual_recovery(snapshot):
+    # Never count a user/fixture open as successful automatic relaunch.
+    # Only request it if the old PID is gone and the exact signed replacement
+    # is installed, with no matching app process and unchanged fixture data.
+    return (snapshot['installedBundleExact']=='new' and snapshot['oldPIDExists'] is False
+            and snapshot['matchingCount']==0 and snapshot['ownedPIDs']==[]
+            and snapshot['originalDataPreserved'] is True)
+
+def wait_automatic_restart(before, old_hash, new_hash, old_manifest, new_manifest):
+    start=now();intervals=[0,1,3,8,15,30]
+    while now()-start<45:
+        elapsed=now()-start
+        if intervals and elapsed>=intervals[0]:
+            intervals.pop(0)
+            install_probe(before,'automatic-wait',elapsed,old_hash,new_hash,old_manifest,new_manifest)
+        current=pid()
+        if current and current!=before:
+            install_probe(before,'automatic-process',now()-start,old_hash,new_hash,old_manifest,new_manifest)
+            return current,True
+        time.sleep(.5)
+    snapshot=install_probe(before,'automatic-timeout',now()-start,old_hash,new_hash,old_manifest,new_manifest,final=True)
+    receipt('automatic-relaunch-timeout',manualRecoveryEligible=may_request_manual_recovery(snapshot))
+    if not may_request_manual_recovery(snapshot):raise TimeoutError('automatic new owned process')
+    # Do not use -n: a late LaunchServices launch could race. Recheck exact
+    # no running app/PID; one ordinary same-path open is distinct diagnostic.
+    census=owned_census()
+    if census!={'matchingCount':0,'ownedPIDs':[]} or pid() or old_pid_exists(before) is not False:
+        raise RuntimeError('Manual recovery retired: application appeared after the automatic deadline')
+    receipt('manual-recovery-request',automaticTimeout=True,ordinarySamePathOpen=True)
+    cmd('open',old)
+    def new_pid():
+        current=pid()
+        return current if current and current!=before else ''
+    after=condition(new_pid,30)
+    return after,False
+
 def install():
     assert not pid() and not (root/'update.zip').exists()
     old_hash=validate(old,previous)
@@ -216,12 +342,10 @@ def install():
         raise RuntimeError('Existing accessibility permission unavailable. Do not approve or request it.')
     navigate_about()
     assert window('ready')  # actual About update page before single install dispatch
+    install_probe(before,'before-dispatch',0,old_hash,new_hash,old_manifest,new_manifest)
     result=press()
     receipt('installation-button',dispatchedOnce=result['once'],returnedSuccess=result['returnedSuccess'],axResult=result['axResult'])
-    def new_pid():
-        current=pid()
-        return current if current.isdigit() and current!=before else ''
-    after=condition(new_pid,45)
+    after,automatic=wait_automatic_restart(before,old_hash,new_hash,old_manifest,new_manifest)
     time.sleep(4)
     assert pid()==after and after.isdigit() and before!=after
     assert validate(old,expected)==new_hash
@@ -229,7 +353,7 @@ def install():
     assert installed_manifest==new_manifest
     assert window('restarted')
     preserved()
-    receipt('client-restarted',version=expected,leaf=leaf,samePath=True,newProcess=True,binary=new_hash,
+    receipt('client-restarted' if automatic else 'manual-new-launch',version=expected,leaf=leaf,samePath=True,newProcess=True,binary=new_hash,automaticRestart=automatic,
             encryptedLibraryIdentical=True,settingsPreserved=True,
             sameCompletePublicBundle=True,bundleManifestSHA=hashlib.sha256(installed_manifest).hexdigest())
     cmd(w/'window','quit')
@@ -252,8 +376,9 @@ def install():
     condition(lambda:not pid(),20)
     trustedAfter=cmd(w/'window','trusted')
     assert trustedAfter==allowed=='true'
-    receipt('terminal', passed=True, ownedAppRetired=True, ordinaryPermissionUnchanged=True,
+    receipt('terminal', passed=automatic, automaticRestart=automatic, ownedAppRetired=True, ordinaryPermissionUnchanged=True,
             trustedBefore=allowed, trustedAfter=trustedAfter)
+    if not automatic:raise RuntimeError('Automatic restart failed; explicit same-path recovery/rollback only')
 for k,v in [('auto-update-app','true'),('connect-at-launch','false'),('tun-enabled','false')]:
     cmd('defaults','write',bid,'weave.macos.'+k,'-bool',v)
 beforeVault=digest(vault)
