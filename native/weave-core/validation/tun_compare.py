@@ -128,9 +128,11 @@ def measure(engine, tag, version):
                 client.terminate()
 
 
-def run_engine(directory, reference, weave, port, mode, index):
+def run_engine(directory, reference, weave, port, mode, index, queue=None):
     label = "weave" if mode == "weave" else f"mihomo-{mode}"
     tag = f"round={index} engine={label}"
+    if queue:
+        tag += f" rx_kib={queue[0]} depth={queue[1]}"
     path = directory / f"{mode}-{index}"
     path.mkdir()
     owned(path)
@@ -158,6 +160,9 @@ def run_engine(directory, reference, weave, port, mode, index):
                     windows_routes(name, mode == "weave")
                 if SYSTEM == "Darwin":
                     with socket.fromfd(fd, socket.PF_SYSTEM, socket.SOCK_DGRAM, socket.SYSPROTO_CONTROL) as dev:
+                        if queue:
+                            dev.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, queue[0]*1024)
+                            dev.setsockopt(socket.SYSPROTO_CONTROL, 16, queue[1])
                         pending = dev.getsockopt(socket.SYSPROTO_CONTROL, 16)
                         rxbuf = dev.getsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF)
                         print(f"UTUN_ACTIVE {tag} rxbuf={rxbuf} pending={pending}", flush=True)
@@ -183,7 +188,10 @@ def main(directory):
         raise RuntimeError("requires an isolated test runner")
     if SYSTEM == "Linux" and [name for _, name in socket.if_nameindex()] != ["lo"]:
         raise RuntimeError("start in a fresh network namespace")
-    reference = Path(os.environ["WEAVE_TEST_MIHOMO"]).resolve()
+    tune = sys.argv[1:] == ["--utun-queues"]
+    if tune and SYSTEM != "Darwin":
+        raise RuntimeError("utun queue comparison requires macOS")
+    reference = None if tune else Path(os.environ["WEAVE_TEST_MIHOMO"]).resolve()
     weave = BIN / ("tun_device" + SUFFIX)
     if SYSTEM == "Windows":
         tunnel.wintun(directory / "wintun.dll")
@@ -195,10 +203,19 @@ def main(directory):
             assert ready == "FIXTURE"
             engines = ["weave", "mixed", "gvisor"]
             losses = []
-            for index in range(1, 4):
-                for mode in engines:
-                    losses.extend(run_engine(directory, reference, weave, int(number), mode, index))
-                engines = engines[1:] + engines[:1]
+            if tune:
+                queues = [(512, 64), (6144, 64), (1024, 256), (2048, 512), (4096, 1024)]
+                index = 0
+                for _ in range(3):
+                    for queue in queues:
+                        index += 1
+                        losses.extend(run_engine(directory, None, weave, int(number), "weave", index, queue))
+                    queues = queues[2:] + queues[:2]
+            else:
+                for index in range(1, 4):
+                    for mode in engines:
+                        losses.extend(run_engine(directory, reference, weave, int(number), mode, index))
+                    engines = engines[1:] + engines[:1]
             assert not losses, f"UDP timeouts in {losses}"
         finally:
             echo.terminate()

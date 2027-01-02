@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: weave-core-lab-${{ contains(github.event.head_commit.message, '[vpn-only]') }}-${{ contains(github.event.head_commit.message, '[tun-only]') }}-${{ contains(github.event.head_commit.message, '[endurance]') }}-${{ github.ref }}-${{ contains(github.event.head_commit.message, '[soak]') }}-${{ contains(github.event.head_commit.message, '[wide]') }}
+  group: weave-core-lab-${{ contains(github.event.head_commit.message, '[utun]') }}-${{ contains(github.event.head_commit.message, '[vpn-only]') }}-${{ contains(github.event.head_commit.message, '[tun-only]') }}-${{ contains(github.event.head_commit.message, '[endurance]') }}-${{ github.ref }}-${{ contains(github.event.head_commit.message, '[soak]') }}-${{ contains(github.event.head_commit.message, '[wide]') }}
   cancel-in-progress: true
 defaults:
   run:
@@ -89,7 +89,7 @@ jobs:
         if: contains(github.event.head_commit.message, '[wide]')
         run: target/release/examples/compare --soak target/release/weave-core target/soak-default 900
   scale:
-    if: &standard "!contains(github.event.head_commit.message, '[endurance]') && !contains(github.event.head_commit.message, '[tun-only]') && !contains(github.event.head_commit.message, '[vpn-only]')"
+    if: &standard "!contains(github.event.head_commit.message, '[endurance]') && !contains(github.event.head_commit.message, '[tun-only]') && !contains(github.event.head_commit.message, '[vpn-only]') && !contains(github.event.head_commit.message, '[utun]')"
     runs-on: windows-2025
     timeout-minutes: 27
     steps:
@@ -199,6 +199,19 @@ jobs:
           cmdline-tools-version: '15859902'
       - name: Build ARM64 and exercise Android x86_64 on the emulator
         run: bash validation/android.sh
+  utun:
+    if: contains(github.event.head_commit.message, '[utun]')
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: native/weave-core
+      - name: Compare utun queue depths on synthetic destinations
+        run: |
+          cargo build --offline --locked --release --example tun_bench --example tun_device
+          sudo -n env GITHUB_ACTIONS=true "$(command -v python3)" validation/tun_compare.py --utun-queues
   tun-compare:
     if: contains(github.event.head_commit.message, '[tun-compare]')
     strategy:
