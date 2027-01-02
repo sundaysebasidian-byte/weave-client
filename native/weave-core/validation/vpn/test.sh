@@ -59,12 +59,15 @@ fi
     "$tools/apksigner" sign --ks "$RUNNER_TEMP/vpn-test.p12" --ks-pass pass:localtest --out probe.apk aligned.apk
 )
 adb install --no-incremental -t "$dst/probe.apk"
-adb shell appops set io.weave.lab ACTIVATE_VPN allow
-# A fresh API 35 AVD can still report "No operations" just after install.
-for attempt in 1 2 3 4 5; do
+# A fresh API 35 AVD can finish installing the APK before the package
+# callbacks run. One observed case still had no operation after five reads.
+for attempt in 1 2; do
+    adb shell pm wait-for-handler --timeout 10000
+    adb shell pm wait-for-background-handler --timeout 10000
+    adb shell appops set io.weave.lab ACTIVATE_VPN allow
     adb shell appops get io.weave.lab ACTIVATE_VPN | tee "$dst/vpn-approval.log"
-    grep -q 'No operations' "$dst/vpn-approval.log" || break
-    if ((attempt < 5)); then sleep 1; fi
+    grep -q '^No operations' "$dst/vpn-approval.log" || break
+    if ((attempt == 1)); then sleep 1; fi
 done
 grep -q 'ACTIVATE_VPN: allow' "$dst/vpn-approval.log" || {
     echo "AVD did not confirm ACTIVATE_VPN for the test package" >&2
