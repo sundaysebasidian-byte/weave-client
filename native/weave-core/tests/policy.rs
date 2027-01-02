@@ -594,7 +594,10 @@ fn detached_checked_manual_selection_snapshot() {
                     if let Some(staged) = result {
                         assert!(staged.with_checked_selections(&ordered).unwrap().is_none());
                     } else {
-                        assert!(original.with_checked_selections(&ordered).unwrap().is_none());
+                        assert!(original
+                            .with_checked_selections(&ordered)
+                            .unwrap()
+                            .is_none());
                     }
                 }
             }

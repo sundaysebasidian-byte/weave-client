@@ -772,7 +772,11 @@ impl Policy {
         if port == 0 {
             return None;
         }
-        Some(&self.lookup_with_choices(&Host::parse(host)?, port, network, choices).0)
+        Some(
+            &self
+                .lookup_with_choices(&Host::parse(host)?, port, network, choices)
+                .0,
+        )
     }
 
     pub(crate) fn exit(&self, host: &Host, port: u16) -> &Exit {
