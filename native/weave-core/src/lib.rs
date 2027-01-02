@@ -233,6 +233,8 @@ fn accept_loop(
     limit: usize,
     senders: Vec<Arc<relay::Sender>>,
 ) -> io::Result<()> {
+    #[cfg(windows)]
+    let idle = Arc::new(Mutex::new(Vec::<std::sync::mpsc::Sender<Handshake>>::new()));
     for id in 0.. {
         let (stream, _) = listener.accept()?;
         let client = Arc::new(stream);
@@ -255,17 +257,64 @@ fn accept_loop(
         }
         let context = shared.clone();
         let relay = senders[id as usize % senders.len()].clone();
-        if worker()
-            .spawn(move || {
-                let result = session(&context, id, &client, &relay);
-                context.finish(id, result.unwrap_or(Outcome::Failed));
-            })
-            .is_err()
-        {
+        let job = Handshake {
+            context,
+            id,
+            client,
+            relay,
+        };
+        #[cfg(windows)]
+        let started = {
+            let ready = idle.lock().unwrap().pop();
+            if let Some(worker) = ready {
+                worker.send(job).is_ok()
+            } else {
+                let pool = Arc::downgrade(&idle);
+                worker()
+                    .spawn(move || {
+                        let mut next = job;
+                        loop {
+                            next.run();
+                            let (tx, rx) = std::sync::mpsc::channel();
+                            // Idle workers hold neither sessions nor relay handles. Dropping
+                            // the listener closes all parked channels, including on stop.
+                            {
+                                let Some(pool) = pool.upgrade() else { break };
+                                let mut waiting = pool.lock().unwrap();
+                                if waiting.len() == 4 {
+                                    break;
+                                }
+                                waiting.push(tx);
+                            }
+                            let Ok(value) = rx.recv() else { break };
+                            next = value;
+                        }
+                    })
+                    .is_ok()
+            }
+        };
+        #[cfg(unix)]
+        let started = worker().spawn(move || job.run()).is_ok();
+        if !started {
             shared.finish(id, Outcome::Failed);
         }
     }
     unreachable!()
+}
+
+struct Handshake {
+    context: Arc<Shared>,
+    id: u64,
+    client: Arc<TcpStream>,
+    relay: Arc<relay::Sender>,
+}
+
+impl Handshake {
+    fn run(self) {
+        let outcome = session(&self.context, self.id, &self.client, &self.relay);
+        self.context
+            .finish(self.id, outcome.unwrap_or(Outcome::Failed));
+    }
 }
 
 fn session(

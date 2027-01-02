@@ -21,7 +21,8 @@ pub(super) struct Operation {
     overlapped: Overlapped,
     pub id: u64,
     pub side: usize,
-    pub pending: Vec<u8>,
+    pub data: Box<[u8]>,
+    pub pending: usize,
     pub offset: usize,
 }
 
@@ -31,7 +32,8 @@ impl Operation {
             overlapped: Overlapped::default(),
             id,
             side,
-            pending: Vec::new(),
+            data: vec![0; 65536].into_boxed_slice(),
+            pending: 0,
             offset: 0,
         })
     }
@@ -54,6 +56,7 @@ struct Buffer {
 
 #[link(name = "kernel32")]
 unsafe extern "system" {
+    fn SetFileCompletionNotificationModes(file: RawHandle, flags: u8) -> i32;
     fn CreateIoCompletionPort(
         file: RawHandle,
         port: RawHandle,
@@ -128,6 +131,13 @@ impl Port {
         if h.is_null() {
             return Err(io::Error::last_os_error());
         }
+        // FILE_SKIP_SET_EVENT_ON_HANDLE suppresses redundant handle signaling.
+        // Completions (including synchronous ones) still go to the port.
+        if unsafe { SetFileCompletionNotificationModes(stream.as_raw_socket() as RawHandle, 2) }
+            == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
         Ok(())
     }
     pub fn wake(&self, stop: bool) -> io::Result<()> {
@@ -147,14 +157,15 @@ impl Port {
     }
     pub fn submit(&self, socket: &TcpStream, mut op: Box<Operation>) -> io::Result<()> {
         op.overlapped = Overlapped::default();
-        let buf = &mut op.pending[op.offset..];
+        let writing = op.pending != 0;
+        let buf = if writing {
+            &mut op.data[op.offset..op.pending]
+        } else {
+            &mut op.data[..]
+        };
         let mut wsabuf = Buffer {
             len: buf.len() as u32,
-            data: if buf.is_empty() {
-                ptr::null_mut()
-            } else {
-                buf.as_mut_ptr()
-            },
+            data: buf.as_mut_ptr(),
         };
         let pointer = Box::into_raw(op);
         let mut flags = 0;
@@ -162,7 +173,7 @@ impl Port {
         // WSABUF during submission. The allocation and any payload remain owned
         // by this port until completion, including immediate success.
         let err = unsafe {
-            let result = if wsabuf.len == 0 {
+            let result = if !writing {
                 WSARecv(
                     socket.as_raw_socket(),
                     &mut wsabuf,

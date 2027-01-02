@@ -1,8 +1,8 @@
 //! Windows TCP. Each worker drains a private completion port in batches.
-//! A direction has one outstanding operation: a read notification or a pending send.
+//! A direction has one outstanding operation: a receive or a pending send.
 use crate::{Outcome, Shared};
 use std::collections::HashMap;
-use std::io::{self, ErrorKind, Read, Write};
+use std::io::{self, ErrorKind, Write};
 use std::net::{Shutdown, TcpStream};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -85,43 +85,35 @@ impl Drop for Sender {
 type Deadlines = HashMap<(u64, usize), Instant>;
 
 impl Tunnel {
-    fn advance(
-        &mut self,
-        op: &mut Operation,
-        bytes: usize,
-        scratch: &mut [u8],
-    ) -> io::Result<bool> {
+    fn advance(&mut self, op: &mut Operation, bytes: usize) -> io::Result<bool> {
         let side = op.side;
         let mut sink = self.sockets[1 - side].as_ref();
-        if !op.pending.is_empty() {
+        if op.pending != 0 {
             if bytes == 0 {
                 return Err(ErrorKind::WriteZero.into());
             }
             self.sent[side] += bytes as u64;
             op.offset += bytes;
-            if op.offset == op.pending.len() {
-                op.pending = Vec::new();
+            if op.offset == op.pending {
+                op.pending = 0;
                 op.offset = 0;
             }
             return Ok(false);
         }
-        // The zero-length notification itself cannot distinguish FIN from data.
-        let n = match self.sockets[side].as_ref().read(scratch) {
-            Err(e) if e.kind() == ErrorKind::WouldBlock => return Ok(false),
-            r => r?,
-        };
+        let n = bytes;
         if n == 0 {
             let _ = sink.shutdown(Shutdown::Write);
             return Ok(true);
         }
-        let sent = match sink.write(&scratch[..n]) {
+        let sent = match sink.write(&op.data[..n]) {
             Err(e) if e.kind() == ErrorKind::WouldBlock => 0,
             Ok(0) => return Err(ErrorKind::WriteZero.into()),
             r => r?,
         };
         self.sent[side] += sent as u64;
         if sent < n {
-            op.pending = scratch[sent..n].to_vec();
+            op.pending = n;
+            op.offset = sent;
         }
         Ok(false)
     }
@@ -133,7 +125,6 @@ fn run(
     incoming: &Mutex<Option<Vec<Tunnel>>>,
     sessions: &mut HashMap<u64, Tunnel>,
 ) -> io::Result<()> {
-    let mut scratch = Vec::new();
     let mut deadlines = Deadlines::new();
     let mut events = Vec::new();
     let mut outstanding = 0usize;
@@ -153,7 +144,6 @@ fn run(
         for event in events.drain(..) {
             match event {
                 Event::Incoming => {
-                    scratch.resize(128 * 1024, 0);
                     for t in incoming.lock().unwrap().as_mut().unwrap().drain(..) {
                         let mut ok = true;
                         for side in 0..2 {
@@ -188,16 +178,19 @@ fn run(
                     let Some(t) = sessions.get_mut(&id) else {
                         continue;
                     };
-                    let was_blocked = deadlines.remove(&(id, side)).is_some();
+                    let was_blocked = op.pending != 0;
+                    if was_blocked {
+                        deadlines.remove(&(id, side));
+                    }
                     let outcome = if success {
-                        match t.advance(&mut op, bytes, &mut scratch) {
+                        match t.advance(&mut op, bytes) {
                             Ok(true) if t.half_closed => Outcome::Complete(t.sent[0], t.sent[1]),
                             Ok(true) => {
                                 t.half_closed = true;
                                 continue;
                             }
                             Ok(false) => {
-                                let writing = !op.pending.is_empty();
+                                let writing = op.pending != 0;
                                 if writing {
                                     if !was_blocked {
                                         shared.state.lock().unwrap().stats.tcp_backpressure += 1;
