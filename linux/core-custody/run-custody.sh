@@ -37,6 +37,8 @@ if [[ "${1:-}" == user ]]; then
     wrong-architecture) expected=WrongArchitecture;;
   esac
   grep -Fxq "WEAVE_CORE_CUSTODY_NATIVE_UI_OK $expected read-only-no-execution" "$log"
+  grep -Fxq "WEAVE_SAVED_READINESS_NATIVE_OK $expected exact-template read-only-no-execution" "$log"
+  grep -Fxq "WEAVE_SAVED_READINESS_STALE_CLEARED exact-snapshot unchanged-by-check" "$log"
   mapfile -t windows < <(xdotool search --onlyvisible --name '^Weave Linux$')
   test "${#windows[@]}" = 1
   window="${windows[0]}"

@@ -169,6 +169,7 @@ impl Diagnostics {
     }
     fn check_core(&self) {
         if !self.core_check.is_sensitive() {return;}
+        self.templates.clear_preflight();
         self.core_state.set(None);
         self.core_status.set_text("正在校验固定本机核心…");
         self.core_check.set_sensitive(false);
@@ -194,6 +195,7 @@ impl Diagnostics {
         assert_eq!(self.core_state.get(),Some(expected));
         assert_eq!(self.core_status.text().as_str(),expected.text());
         assert!(self.report().contains(expected.text()));
+        self.templates.verify_readiness(expected);
         eprintln!("WEAVE_CORE_CUSTODY_NATIVE_UI_OK {:?} read-only-no-execution",expected);
     }
     fn render_fixture_preview(&self, bytes: &[u8]) -> bool {

@@ -27,6 +27,9 @@ pub struct Templates {
     list:gtk::ComboBoxText,
     delete:gtk::Button,
     apply:gtk::Button,
+    preflight:gtk::Button,
+    preflight_status:gtk::Label,
+    preflight_generation:Rc<Cell<u64>>,
     status:gtk::Label,
 }
 impl Templates {
@@ -48,13 +51,16 @@ impl Templates {
         actions.set_homogeneous(true);
         actions.append(&apply);actions.append(&delete);
         panel.append(&list);panel.append(&actions);
+        let preflight=gtk::Button::with_label("检查选中模板与本机核心");
+        let preflight_status=super::label("尚未联合检查。","muted");
+        panel.append(&preflight);panel.append(&preflight_status);
         panel.set_visible(false);body.append(&panel);
         let status=super::label("尚未保存；查看列表不会创建资料。","muted");
         body.append(&status);
         let h=Self{store,preview:Rc::new(Cell::new(None)),external_preview_busy:Rc::new(Cell::new(false)),
             applied_port:Rc::new(Cell::new(None)),on_preview:Rc::new(on_preview),busy:Rc::new(Cell::new(false)),
             writing:Rc::new(Cell::new(false)),close_after:Rc::new(Cell::new(false)),window:Rc::new(glib::WeakRef::new()),
-            snapshot:Rc::new(RefCell::new(None)),delete_review:Rc::new(Cell::new(None)),save,manage,panel,list,delete,apply,status};
+            snapshot:Rc::new(RefCell::new(None)),delete_review:Rc::new(Cell::new(None)),save,manage,panel,list,delete,apply,preflight,preflight_status,preflight_generation:Rc::new(Cell::new(0)),status};
         {
             let this=h.clone();h.save.connect_clicked(move |_|this.save());
         }
@@ -68,7 +74,11 @@ impl Templates {
             let this=h.clone();h.apply.connect_clicked(move |_|this.apply());
         }
         {
+            let this=h.clone();h.preflight.connect_clicked(move |_|this.preflight());
+        }
+        {
             let this=h.clone();h.list.connect_changed(move |_|{
+                this.clear_preflight();
                 this.delete_review.set(None);
                 this.delete.set_label("删除选中模板 (Alt+D)");
                 this.controls();
@@ -88,9 +98,11 @@ impl Templates {
         self.manage.set_sensitive(ready);
         self.delete.set_sensitive(ready&&self.panel.is_visible()&&self.selected().is_some());
         self.apply.set_sensitive(ready&&!self.external_preview_busy.get()&&self.panel.is_visible()&&self.selected().is_some());
+        self.preflight.set_sensitive(ready&&!self.external_preview_busy.get()&&self.panel.is_visible()&&self.selected().is_some());
         self.list.set_sensitive(ready);
     }
     pub fn set_preview(&self,value:Option<FixtureConfig>) {
+        self.clear_preflight();
         self.preview.set(value);
         self.applied_port.set(None);
         self.controls();
@@ -113,6 +125,7 @@ impl Templates {
         }
     }
     fn update_list(&self,snapshot:TemplateSnapshot) {
+        self.clear_preflight();
         let ports=snapshot.ports().to_vec();
         if self.applied_port.get().is_some_and(|port|!ports.contains(&port)){self.clear_applied();}
         *self.snapshot.borrow_mut()=Some(snapshot);
@@ -130,6 +143,7 @@ impl Templates {
         }
     }
     fn invalidate_list(&self){
+        self.clear_preflight();
         self.snapshot.borrow_mut().take();
         self.list.remove_all();
         self.delete_review.set(None);
@@ -186,6 +200,7 @@ impl Templates {
         });
     }
     fn apply(&self) {
+        self.clear_preflight();
         if self.busy.get() || self.external_preview_busy.get() || !self.apply.is_sensitive(){return;}
         let Some(port)=self.selected() else{return;};
         let Some(store)=self.store.clone() else{return;};
@@ -233,6 +248,100 @@ impl Templates {
             }
         });
     }
+    pub fn clear_preflight(&self){
+        self.preflight_generation.set(self.preflight_generation.get().wrapping_add(1));
+        self.preflight_status.set_text("尚未联合检查。");
+    }
+    fn preflight(&self){
+        if self.busy.get()||self.external_preview_busy.get()||!self.preflight.is_sensitive(){return;}
+        let Some(port)=self.selected() else{return;};
+        let Some(store)=self.store.clone() else{return;};
+        let Some(expected)=self.snapshot.borrow().clone() else{return;};
+        self.busy.set(true);
+        self.controls();
+        self.preflight_status.set_text("正在重新读取模板并检查固定本机核心…");
+        let generation=self.preflight_generation.get();
+        let h=self.clone();
+        glib::MainContext::default().spawn_local(async move {
+            let result=gio::spawn_blocking(move ||{
+                let template=store.reviewed_template(&expected,port)?;
+                let state=crate::core_custody::check_installed();
+                // Recheck the identical saved snapshot after the custody read;
+                // this is a point-in-time report, never a launch grant.
+                if store.reviewed_template(&expected,port)?!=template{return Err(LocalError::Io);}
+                Ok::<_,LocalError>(state)
+            }).await.unwrap_or(Err(LocalError::Io));
+            h.busy.set(false);
+            if h.preflight_generation.get()!=generation {
+                h.controls();return;
+            }
+            match result {
+                Ok(state)=>{
+                    h.preflight_status.set_text(&format!("本次检查：保存的直连模板 {port} 格式已核验。\n本机核心：{}\n未运行核心，未验证实际连接；模板或核心变化后须重新检查。",state.text()));
+                }
+                Err(error)=>{
+                    h.invalidate_list();
+                    h.clear_applied();
+                    h.preflight_status.set_text(&format!("所选模板无法确认：{}。请刷新列表；未运行核心。",error.message()));
+                }
+            }
+            h.controls();
+        });
+    }
+    // Guarded package smoke uses the same visible manager actions. The
+    // caller has already established a private, synthetic smoke root.
+    pub fn verify_readiness(&self,expected_core:crate::core_custody::State){
+        let store=self.store.clone().expect("isolated template store");
+        let empty=store.load().expect("isolated template snapshot");
+        assert!(empty.ports().is_empty());
+        let value=FixtureConfig::from_port(42424).unwrap();
+        let saved=store.mutate(&empty,TemplateMutation::Save(value)).unwrap();
+        let settle=|h:&Self|{
+            let deadline=std::time::Instant::now()+std::time::Duration::from_secs(10);
+            while h.busy.get()&&std::time::Instant::now()<deadline{
+                glib::MainContext::default().iteration(false);
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            assert!(!h.busy.get());
+        };
+        self.manage.emit_clicked();settle(self);
+        assert_eq!(self.selected(),Some(42424));
+        assert!(self.preflight.is_sensitive());
+        self.preflight.emit_clicked();settle(self);
+        let status=self.preflight_status.text();
+        assert!(status.contains("保存的直连模板 42424 格式已核验"));
+        assert!(status.contains(expected_core.text()));
+        assert!(status.contains("未运行核心"));
+        assert_eq!(store.load().unwrap(),saved);
+        eprintln!("WEAVE_SAVED_READINESS_NATIVE_OK {:?} exact-template read-only-no-execution",expected_core);
+        self.manage.emit_clicked();settle(self);
+        assert_eq!(self.preflight_status.text().as_str(),"尚未联合检查。");
+        let additional=FixtureConfig::from_port(42425).unwrap();
+        let changed=store.mutate(&saved,TemplateMutation::Save(additional)).unwrap();
+        self.preflight.emit_clicked();settle(self);
+        assert!(self.preflight_status.text().contains("所选模板无法确认"));
+        assert!(!self.preflight.is_sensitive());
+        assert_eq!(store.load().unwrap(),changed);
+        self.manage.emit_clicked();settle(self);
+        self.preflight.emit_clicked();settle(self);
+        assert!(self.preflight_status.text().contains("42424"));
+        self.list.set_active_id(Some("42425"));
+        assert_eq!(self.selected(),Some(42425));
+        assert_eq!(self.preflight_status.text().as_str(),"尚未联合检查。");
+        self.preflight.emit_clicked();
+        assert!(self.busy.get());
+        self.set_preview(None); // External preview invalidates the in-flight read.
+        settle(self);
+        assert_eq!(self.preflight_status.text().as_str(),"尚未联合检查。");
+        assert_eq!(store.load().unwrap(),changed);
+        let remaining=store.mutate(&changed,TemplateMutation::Delete(42425)).unwrap();
+        let empty=store.mutate(&remaining,TemplateMutation::Delete(42424)).unwrap();
+        assert!(empty.ports().is_empty());
+        self.manage.emit_clicked();settle(self);
+        assert_eq!(self.preflight_status.text().as_str(),"尚未联合检查。");
+        assert!(!self.preflight.is_sensitive());
+        eprintln!("WEAVE_SAVED_READINESS_STALE_CLEARED exact-snapshot unchanged-by-check");
+    }
     fn save(&self) {
         if self.busy.get() || !self.save.is_sensitive() {return;}
         let Some(store)=self.store.clone() else {return;};
@@ -272,6 +381,7 @@ impl Templates {
         });
     }
     fn begin_write(&self){
+        self.clear_preflight();
         self.busy.set(true);self.writing.set(true);
         self.close_after.set(false);
         self.controls();
