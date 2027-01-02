@@ -21,11 +21,13 @@ fn pair(
 ) -> TestResult<(Connection, Connection)> {
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let mut root = RootCertStore::empty();
-    root.add(CertificateDer::from_pem_file(directory.join(if mode == "untrusted" {
-        "other.pem"
-    } else {
-        "root.pem"
-    }))?)?;
+    root.add(CertificateDer::from_pem_file(directory.join(
+        if mode == "untrusted" {
+            "other.pem"
+        } else {
+            "root.pem"
+        },
+    ))?)?;
     let client = ClientConfig::builder_with_provider(provider.clone())
         .with_protocol_versions(&[version])?
         .with_root_certificates(root)
@@ -73,7 +75,11 @@ fn transfer(from: &mut Connection, to: &mut Connection, moved: &mut usize) -> Te
     Err("fixture transfer iteration budget".into())
 }
 
-fn handshake(client: &mut Connection, server: &mut Connection, moved: &mut usize) -> TestResult<()> {
+fn handshake(
+    client: &mut Connection,
+    server: &mut Connection,
+    moved: &mut usize,
+) -> TestResult<()> {
     for _ in 0..64 {
         transfer(client, server, moved)?;
         transfer(server, client, moved)?;
