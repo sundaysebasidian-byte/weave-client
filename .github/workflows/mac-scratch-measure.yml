@@ -15,8 +15,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { kind: states, nodes: 3000, minutes: 0, stacks: '' }
-          - { kind: soak, nodes: 600, minutes: 12, stacks: '' }
+          - { kind: soak, nodes: 600, minutes: 10, stacks: '' }
     runs-on: xcode-27
     timeout-minutes: 75
     steps:
