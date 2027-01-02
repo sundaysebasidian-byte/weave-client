@@ -421,13 +421,22 @@ enum NodeSheetProjection {
             matches = matches.filter { label($0).localizedCaseInsensitiveContains(trimmed) }
         }
         guard sortByDelay else { return matches }
-        return matches.enumerated().map { index, name in
-            let measured = delay(name)
-            let rank = measured.flatMap { $0 > 0 ? $0 : nil } ?? .max
-            return Ranked(sourceIndex: index, name: name, rank: rank)
-        }.sorted { a, b in
-            a.rank == b.rank ? a.sourceIndex < b.sourceIndex : a.rank < b.rank
-        }.map(\.name)
+        var ranked: [Ranked] = []
+        ranked.reserveCapacity(matches.count)
+        for (index, name) in matches.enumerated() {
+            let rank: UInt32
+            if let measured = delay(name), measured > 0 {
+                rank = measured
+            } else {
+                rank = UInt32.max
+            }
+            ranked.append(Ranked(sourceIndex: index, name: name, rank: rank))
+        }
+        ranked.sort { (a: Ranked, b: Ranked) -> Bool in
+            if a.rank == b.rank { return a.sourceIndex < b.sourceIndex }
+            return a.rank < b.rank
+        }
+        return ranked.map { row in row.name }
     }
 }
 
