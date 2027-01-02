@@ -1,0 +1,26 @@
+name: macOS grouped readiness and Home query native QA
+on:
+  push:
+    branches: ['qa/macos-home-query-20270102']
+    paths: ['.github/workflows/macos-home-query-qa.yml']
+permissions:
+  contents: read
+jobs:
+  focused-native:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - name: Verify exact independent source and standard native toolchain
+        run: |
+          source="5a72461d2aa5c4a2b03a0aeeca08e2d59fbdcc6b"
+          test "$(git rev-parse "$source^{tree}")" = "da86a2ad2cdbad9da757171ea8de806567fa9807"
+          git merge-base --is-ancestor "$source" HEAD
+          git diff --name-only "$source" HEAD | grep -Fx '.github/workflows/macos-home-query-qa.yml'
+          test "$(git diff --name-only "$source" HEAD | wc -l | tr -d ' ')" = 1
+          swift --version
+      - name: Actual native routing choice and Home query tests only
+        run: bash macos/test.sh --filter 'RoutingBuilderTests|HomeNodeSearchTests'
