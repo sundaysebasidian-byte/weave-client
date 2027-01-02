@@ -1,0 +1,38 @@
+# Temporary, not for main.
+name: mac scratch build
+on:
+  push:
+    branches: [claude/macos-055-scratch]
+    paths: ['scratch/BUILD']
+permissions:
+  contents: read
+  actions: read
+env:
+  GH_TOKEN: ${{ github.token }}
+concurrency:
+  group: mac-scratch-build
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: perf/macos-memory-interaction-polish-e290ev
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - shell: bash {0}
+        run: |
+          git log --oneline -1
+          bash macos/build-app.sh > build.log 2>&1; echo "build exit $?"; grep -E 'error:|warning: (var|unused|capture)' build.log | sort -u | head -60; tail -3 build.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: new-app
+          path: macos/build/package.*/Weave-macos-arm64.zip
+      - if: always()
+        shell: bash {0}
+        run: |
+          WEAVE_UI_SNAPSHOT_DIR= bash macos/test.sh --parallel --filter 'AppShellTests|WindowPresenceTests|PreferencesTests|LightweightStartupTests|ContentPresentationTests|SubscriptionSelectionTests|HomeScreenTests|HomeNodeSearchTests|RoutingTests|MenuBarLabel|VaultOpening' > test.log 2>&1; echo "test exit $?"
+          grep -E 'error:|✘|recorded an issue|failed' test.log | sort -u | head -80; tail -5 test.log
