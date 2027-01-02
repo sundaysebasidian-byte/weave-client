@@ -71,3 +71,29 @@ for comm in /proc/[0-9]*/comm; do
   if grep -Fxq mihomo "$comm" 2>/dev/null; then echo "owned core survived GUI close" >&2; exit 1; fi
 done
 echo "WEAVE_CORE_UI_GRACEFUL_CLOSE_OK real-x11-keyboard-stop-restart-close no-owned-core-left"
+
+# A second private native window proves that closing a submitted Start cannot
+# be overwritten by that operation's later successful worker receipt. The
+# existing established close lifecycle above remains unchanged.
+WEAVE_UI_SMOKE=core-ui WEAVE_UI_CORE_FIXTURE=1 WEAVE_UI_CORE_PENDING_CLOSE_TEST=1 /fixture/weave-linux-desktop >"$work/pending-close.log" 2>&1 &
+pid=$!
+ready=0
+for _ in $(seq 1 240); do
+  if ! kill -0 "$pid" 2>/dev/null; then ready=1; break; fi
+  sleep 0.1
+done
+cat "$work/pending-close.log"
+test "$ready" = 1
+wait "$pid"
+pid=''
+grep -Fq 'WEAVE_CORE_UI_PENDING_CLOSE_OWNERSHIP_OK real-gtk-close-request-during-pending-start' "$work/pending-close.log"
+grep -Eq 'WEAVE_CORE_UI_COMMAND_TERMINAL ticket=[0-9]+ kind=Started' "$work/pending-close.log"
+grep -Fq 'WEAVE_CORE_UI_STALE_OR_CLOSING_NOTICE_IGNORED kind=Started' "$work/pending-close.log"
+grep -Fq 'WEAVE_CORE_UI_CLOSED graceful=true' "$work/pending-close.log"
+if grep -Eq '^WEAVE_CORE_UI_EVENT (Started|Verified)' "$work/pending-close.log"; then
+  echo 'closing window accepted a stale operation result' >&2; exit 1
+fi
+for comm in /proc/[0-9]*/comm; do
+  if grep -Fxq mihomo "$comm" 2>/dev/null; then echo "owned core survived pending GUI close" >&2; exit 1; fi
+done
+echo WEAVE_CORE_UI_PENDING_CLOSE_ACTUAL_GREEN no-stale-ready-owned-child-retired

@@ -5,46 +5,51 @@ use futures_util::StreamExt;
 use std::{cell::RefCell, rc::Rc, sync::mpsc, thread, time::{Duration, Instant}};
 use weave_linux_core_runtime_check::{FixtureSession, FixtureResult};
 use weave_linux_foundation::{Phase, Presentation};
+mod command_lane;
+use command_lane::{Lane, Source};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Action { Start, Verify, Reject, Crash, Stop, Shutdown }
+#[derive(Clone, Copy, Debug)]
+struct Command { ticket: u64, action: Action }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind { Initial, Started, Verified, Rejected, Failed, Stopped, Error, Closed }
 
 struct Notice {
+    source: Source,
     kind: Kind,
     view: Option<Presentation>,
     text: &'static str,
     graceful: Option<bool>,
 }
 fn send_notice(tx: &futures_channel::mpsc::UnboundedSender<Notice>, session: &FixtureSession,
-               kind: Kind, text: &'static str, graceful: Option<bool>) -> bool {
-    tx.unbounded_send(Notice { kind, view: Some(session.presentation()), text, graceful }).is_ok()
+               kind: Kind, source: Source, text: &'static str, graceful: Option<bool>) -> bool {
+    tx.unbounded_send(Notice { source, kind, view: Some(session.presentation()), text, graceful }).is_ok()
 }
 
-fn worker(commands: mpsc::Receiver<Action>, notices: futures_channel::mpsc::UnboundedSender<Notice>) {
+fn worker(commands: mpsc::Receiver<Command>, notices: futures_channel::mpsc::UnboundedSender<Notice>) {
     let mut session = match FixtureSession::new() {
         Ok(session) => session,
         Err(_) => {
-            let _ = notices.unbounded_send(Notice { kind: Kind::Error, view: None,
+            let _ = notices.unbounded_send(Notice { source: Source::Observation, kind: Kind::Error, view: None,
                 text: "隔离环境或固定核心校验未通过；没有启动核心。", graceful: None });
-            let _ = notices.unbounded_send(Notice { kind: Kind::Closed, view: None,
+            let _ = notices.unbounded_send(Notice { source: Source::Closed(None), kind: Kind::Closed, view: None,
                 text: "隔离验证未运行", graceful: None });
             return;
         }
     };
-    if !send_notice(&notices, &session, Kind::Initial, "固定官方组件已校验；仅允许本机合成请求。", None) {
+    if !send_notice(&notices, &session, Kind::Initial, Source::Initial, "固定官方组件已校验；仅允许本机合成请求。", None) {
         return;
     }
     loop {
-        let action = if session.presentation().active.is_some() {
+        let request = if session.presentation().active.is_some() {
             match commands.recv_timeout(Duration::from_millis(140)) {
                 Ok(action) => action,
                 Err(mpsc::RecvTimeoutError::Timeout) => {
                     match session.poll_exit() {
-                        Ok(true) => { if !send_notice(&notices, &session, Kind::Failed, "真实拥有的本地核心已退出。", None) { break; } }
+                        Ok(true) => { if !send_notice(&notices, &session, Kind::Failed, Source::Observation, "真实拥有的本地核心已退出。", None) { break; } }
                         Ok(false) => {}
-                        Err(_) => { if !send_notice(&notices, &session, Kind::Error, "无法确认拥有的核心退出状态。", None) { break; } }
+                        Err(_) => { if !send_notice(&notices, &session, Kind::Error, Source::Observation, "无法确认拥有的核心退出状态。", None) { break; } }
                     }
                     continue;
                 }
@@ -53,7 +58,7 @@ fn worker(commands: mpsc::Receiver<Action>, notices: futures_channel::mpsc::Unbo
         } else {
             match commands.recv() { Ok(action) => action, Err(_) => break }
         };
-        let result: FixtureResult<(Kind, &'static str, Option<bool>)> = match action {
+        let result: FixtureResult<(Kind, &'static str, Option<bool>)> = match request.action {
             Action::Start => session.start().map(|_| (Kind::Started, "真实核心就绪；仍须独立核验本机响应。", None)),
             Action::Verify => session.verify().map(|_| (Kind::Verified, "实际本机合成响应匹配。未检测真实外部网络。", None)),
             Action::Reject => session.reject_invalid_candidate().map(|_| (Kind::Rejected, "无效配置已拒绝，旧本地会话仍验证通过。", None)),
@@ -65,21 +70,23 @@ fn worker(commands: mpsc::Receiver<Action>, notices: futures_channel::mpsc::Unbo
                         Ok(value) => Some(value),
                         Err(_) => {
                             // Drop still stops the owned child. Never signal an unrelated process.
-                            let _ = send_notice(&notices, &session, Kind::Error, "关闭时无法确认常规停止；执行本进程的拥有子进程清理。", None);
+                            let _ = send_notice(&notices, &session, Kind::Error, Source::Observation, "关闭时无法确认常规停止；执行本进程的拥有子进程清理。", None);
                             None
                         }
                     }
                 } else { Some(true) };
                 drop(session);
-                let _ = notices.unbounded_send(Notice { kind: Kind::Closed, view: None,
+                let _ = notices.unbounded_send(Notice { source: Source::Closed(Some(request.ticket)), kind: Kind::Closed, view: None,
                     text: "隔离验证已关闭", graceful });
                 return;
             }
         };
-        let keep = match result {
-            Ok((kind, text, graceful)) => send_notice(&notices, &session, kind, text, graceful),
-            Err(_) => send_notice(&notices, &session, Kind::Error, "受控操作未确认完成；不会显示真实连接成功。", None),
-        };
+        let (kind,text,graceful) = result.unwrap_or((Kind::Error,
+            "受控操作未确认完成；不会显示真实连接成功。", None));
+        // This marker is emitted by the actual fixed-purpose worker after
+        // its operation returns, even when the window is already closing.
+        eprintln!("WEAVE_CORE_UI_COMMAND_TERMINAL ticket={} kind={:?}", request.ticket, kind);
+        let keep=send_notice(&notices,&session,kind,Source::Reply(request.ticket),text,graceful);
         if !keep { break; }
     }
     // Session owns the direct child and its private fixture. Drop stops it.
@@ -97,10 +104,8 @@ struct Controls {
 }
 struct State {
     view: Option<Presentation>,
-    busy: bool,
+    lane: Lane,
     last: Option<Kind>,
-    closed: bool,
-    close_requested: bool,
     window: glib::WeakRef<gtk::ApplicationWindow>,
 }
 
@@ -108,7 +113,7 @@ struct State {
 pub struct Harness {
     state: Rc<RefCell<State>>,
     controls: Controls,
-    commands: mpsc::Sender<Action>,
+    commands: mpsc::Sender<Command>,
 }
 
 fn display(state: &Rc<RefCell<State>>, controls: &Controls) {
@@ -123,15 +128,15 @@ fn display(state: &Rc<RefCell<State>>, controls: &Controls) {
             Phase::Stopping => "等待拥有的核心停止",
             Phase::Failed => "隔离核心已退出或失败",
         };
-        if !state.busy { controls.title.set_text(title); }
+        if !state.lane.busy() { controls.title.set_text(title); }
         start = view.can_begin;
         verify = view.can_check;
         stop = view.can_stop;
         active = view.phase == Phase::Verified;
-    } else if !state.busy {
+    } else if !state.lane.busy() {
         controls.title.set_text("隔离环境未就绪");
     }
-    let enabled = !state.busy && !state.closed && !state.close_requested;
+    let enabled = state.lane.can_submit();
     controls.start.set_sensitive(enabled && start);
     controls.verify.set_sensitive(enabled && verify);
     controls.stop.set_sensitive(enabled && stop);
@@ -139,13 +144,13 @@ fn display(state: &Rc<RefCell<State>>, controls: &Controls) {
     controls.crash.set_sensitive(enabled && active);
 }
 
-fn submit(state: &Rc<RefCell<State>>, controls: &Controls, commands: &mpsc::Sender<Action>, action: Action) {
-    {
-        let mut state = state.borrow_mut();
-        if state.closed || state.busy || state.close_requested { return; }
-        state.busy = true;
-        state.last = None;
-    }
+fn submit(state: &Rc<RefCell<State>>, controls: &Controls, commands: &mpsc::Sender<Command>, action: Action) {
+    let ticket={
+        let mut state=state.borrow_mut();
+        let Some(ticket)=state.lane.begin() else {return;};
+        state.last=None;
+        ticket
+    };
     controls.title.set_text(match action {
         Action::Start => "正在启动拥有的本地核心…",
         Action::Verify => "正在核验真实本机响应…",
@@ -154,10 +159,9 @@ fn submit(state: &Rc<RefCell<State>>, controls: &Controls, commands: &mpsc::Send
         Action::Stop => "正在停止拥有的核心…",
         Action::Shutdown => "正在关闭隔离验证…",
     });
-    if commands.send(action).is_err() {
+    if commands.send(Command {ticket,action}).is_err() {
         let mut state = state.borrow_mut();
-        state.busy = false;
-        state.closed = true;
+        state.lane.terminated_without_receipt();
         controls.summary.set_text("隔离工作进程已关闭。");
     }
     display(state, controls);
@@ -197,8 +201,8 @@ pub fn build() -> (gtk::Box, Harness) {
     page.append(&recovery);
 
     let controls = Controls { title, summary, start, verify, invalid, crash, stop };
-    let state = Rc::new(RefCell::new(State { view: None, busy: true, last: None,
-        closed: false, close_requested: false, window: glib::WeakRef::new() }));
+    let state = Rc::new(RefCell::new(State { view: None, lane: Lane::new(), last: None,
+        window: glib::WeakRef::new() }));
     let (commands, requests) = mpsc::channel();
     let (notices_tx, mut notices_rx) = futures_channel::mpsc::unbounded();
     thread::spawn(move || worker(requests, notices_tx));
@@ -217,11 +221,13 @@ pub fn build() -> (gtk::Box, Harness) {
             while let Some(notice) = notices_rx.next().await {
                 let (should_close, window) = {
                     let mut state = state.borrow_mut();
+                    if !state.lane.observe(notice.source) {
+                        eprintln!("WEAVE_CORE_UI_STALE_OR_CLOSING_NOTICE_IGNORED kind={:?}",notice.kind);
+                        continue;
+                    }
                     state.view = notice.view;
                     state.last = Some(notice.kind);
-                    state.busy = false;
-                    if notice.kind == Kind::Closed { state.closed = true; }
-                    (state.closed && state.close_requested, state.window.upgrade())
+                    (state.lane.closed() && state.lane.closing(), state.window.upgrade())
                 };
                 controls.summary.set_text(notice.text);
                 eprintln!("WEAVE_CORE_UI_EVENT {:?} graceful={:?}", notice.kind, notice.graceful);
@@ -235,6 +241,21 @@ pub fn build() -> (gtk::Box, Harness) {
                 if should_close {
                     if let Some(window) = window { window.close(); }
                 }
+            }
+            // If the worker sender disappears without an explicit close
+            // receipt, its owned session has retired (or unwound). This is
+            // not proof of graceful cleanup, but the UI must not deadlock.
+            let (terminal, should_close, window)={
+                let mut st=state.borrow_mut();
+                let terminal=st.lane.terminated_without_receipt();
+                if terminal {st.view=None;st.last=Some(Kind::Error);}
+                (terminal,st.lane.closing(),st.window.upgrade())
+            };
+            if terminal {
+                controls.summary.set_text("隔离工作进程已退出；常规清理状态未确认。");
+                eprintln!("WEAVE_CORE_UI_WORKER_DISCONNECTED cleanup-unconfirmed");
+                display(&state,&controls);
+                if should_close {if let Some(window)=window {window.close();}}
             }
         });
     }
@@ -266,13 +287,11 @@ impl Harness {
         let controls = self.controls.clone();
         window.connect_close_request(move |_| {
             let mut s = state.borrow_mut();
-            if s.closed { return glib::Propagation::Proceed; }
-            if !s.close_requested {
-                s.close_requested = true;
-                s.busy = true;
+            if s.lane.closed() { return glib::Propagation::Proceed; }
+            if let Some(ticket)=s.lane.begin_close() {
                 controls.title.set_text("正在确认拥有的核心已停止…");
-                if commands.send(Action::Shutdown).is_err() {
-                    s.closed = true;
+                if commands.send(Command {ticket,action:Action::Shutdown}).is_err() {
+                    s.lane.terminated_without_receipt();
                     return glib::Propagation::Proceed;
                 }
             }
@@ -287,10 +306,10 @@ impl Harness {
         loop {
             {
                 let state = self.state.borrow();
-                if state.last == Some(expected) && !state.busy
+                if state.last == Some(expected) && !state.lane.busy()
                     && state.view.is_some_and(|view| view.phase == phase)
                 { return; }
-                if state.last == Some(Kind::Error) || state.closed {
+                if state.last == Some(Kind::Error) || state.lane.closed() {
                     panic!("isolated GTK fixture returned an unexpected error");
                 }
             }
@@ -304,7 +323,21 @@ impl Harness {
         glib::MainContext::default().spawn_local(async move {
             h.wait_kind(Kind::Initial, Phase::Idle).await;
             h.controls.start.emit_clicked();
-            assert!(h.state.borrow().busy);
+            assert!(h.state.borrow().lane.busy());
+            // This branch is inside the existing compiled, synthetic-root,
+            // fixed-core network-none fixture only. Close in the same GTK
+            // main-context turn, before any worker receipt can retire Start.
+            if std::env::var("WEAVE_UI_CORE_PENDING_CLOSE_TEST").ok().as_deref()==Some("1") {
+                let window={
+                    let s=h.state.borrow();
+                    assert!(s.lane.pending().is_some());
+                    s.window.upgrade().expect("actual fixture window")
+                };
+                window.close();
+                assert!(h.state.borrow().lane.closing() && !h.state.borrow().lane.closed());
+                eprintln!("WEAVE_CORE_UI_PENDING_CLOSE_OWNERSHIP_OK real-gtk-close-request-during-pending-start");
+                return;
+            }
             h.wait_kind(Kind::Started, Phase::ReadyUnverified).await;
             h.controls.verify.emit_clicked();
             h.wait_kind(Kind::Verified, Phase::Verified).await;
