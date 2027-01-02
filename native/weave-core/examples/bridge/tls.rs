@@ -327,6 +327,7 @@ pub unsafe extern "C" fn weave_lab_probe_tls_v2(port: u16, tls: *const Callbacks
         pair_latency(unsafe { *tls }, port, proto, path);
         burst(unsafe { *tls }, port, proto, path);
         tun_burst(unsafe { *tls }, port, proto, path);
+        reload_busy(unsafe { *tls }, port, proto, path);
         for identity in ["127.0.0.1", "::1"] {
             assert_eq!(apply(identity, "A"), bound);
             for name in ["ip-first.test", "ip-second.test"] {
@@ -729,6 +730,88 @@ impl Read for Timed<Box<dyn TlsStream>> {
         self.1.reads.fetch_add(1, Relaxed);
         Ok(n)
     }
+}
+
+fn reload_busy(tls: Callbacks, port: u16, proto: &str, path: &str) {
+    use std::sync::{mpsc, Arc, Mutex};
+    struct Held {
+        tls: Callbacks,
+        opened: mpsc::Sender<()>,
+        release: Mutex<()>,
+    }
+    impl DnsTls for Held {
+        fn request(
+            &self,
+            server: SocketAddr,
+            name: &str,
+            data: &[u8],
+            deadline: Instant,
+        ) -> io::Result<Box<dyn TlsStream>> {
+            let stream = self.tls.request(server, name, data, deadline)?;
+            // The provider has already authenticated and sent the question.
+            // Let the owner change rules before Rust consumes the first byte.
+            self.opened.send(()).unwrap();
+            drop(self.release.lock().unwrap());
+            Ok(stream)
+        }
+    }
+    let (opened, signal) = mpsc::channel();
+    let provider = Arc::new(Held {
+        tls,
+        opened,
+        release: Mutex::new(()),
+    });
+    let cfg = format!(
+        "DNS,{}:{port},A,{proto},resolver.test{path}\nDNS-MODE,redir-host\nMATCH,REJECT",
+        fixture_ip()
+    );
+    let policy = weave_core::Policy::compile_with_tls(&cfg, Some(provider.clone())).unwrap();
+    let mut tun = weave_core::Tun::new(policy, 1500, 8).unwrap();
+    let mut q = *b"\0\0\x01\0\0\x01\0\0\0\0\0\0\x04busy\x04test\0\0\x01\0\x01";
+    let hold = provider.release.lock().unwrap();
+    tun.input(&frame([198, 18, 0, 2], 53, &q), |_| panic!())
+        .unwrap();
+    signal.recv_timeout(WAIT).unwrap();
+    tun.reload_rules(&cfg.replace("MATCH,REJECT", "DST-PORT,443,REJECT\nMATCH,REJECT"))
+        .unwrap();
+    assert_eq!(tun.dns_stats().unwrap().tls_active, 1);
+    drop(hold);
+    for expected in [0, 1] {
+        let start = Instant::now();
+        if expected == 1 {
+            q[1] = 1;
+            tun.input(&frame([198, 18, 0, 2], 53, &q), |_| {
+                panic!("stale DNS answer")
+            })
+            .unwrap();
+        }
+        let mut received = false;
+        while !received {
+            assert!(start.elapsed() < WAIT);
+            tun.poll(Duration::from_millis(25), |data| {
+                let a = &data[28..];
+                assert_eq!((a[1], a[7]), (expected, expected));
+                assert_eq!(a[3] & 15, if expected == 1 { 0 } else { 2 });
+                if expected == 1 {
+                    assert!(a.ends_with(&LOCAL.octets()));
+                }
+                received = true;
+            })
+            .unwrap();
+        }
+        let s = tun.dns_stats().unwrap();
+        assert_eq!(
+            (s.tls_opened, s.tls_idle, s.entries, s.tls_reused),
+            (0, 1, expected as usize, expected as u64)
+        );
+        if expected == 1 {
+            println!(
+                "TLS_BUSY_RELOAD {proto} active=1 retired=1 opened=0 reused=1 elapsed_us={}",
+                start.elapsed().as_micros()
+            );
+        }
+    }
+    assert!(signal.try_recv().is_err());
 }
 
 // Unlike shared_query, every packet here requires its own cache miss.

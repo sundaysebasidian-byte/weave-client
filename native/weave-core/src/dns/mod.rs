@@ -15,6 +15,7 @@ pub use secure::{DnsTls, TlsStream};
 use std::collections::HashMap;
 use std::io::{self, ErrorKind};
 use std::net::IpAddr;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -126,7 +127,7 @@ enum AddressMode {
 
 pub struct Resolver {
     pub(crate) sockets: crate::sockets::Sockets,
-    pub(crate) listener: Option<crate::ready::Waker>,
+    listener: Option<(crate::ready::Waker, Arc<AtomicBool>)>,
     upstreams: Vec<Upstream>,
     bootstrap: Option<Box<Resolver>>,
     default: Route,
@@ -180,13 +181,18 @@ impl Resolver {
             .or_else(|| self.bootstrap.as_ref()?.provider())
     }
 
-    pub(crate) fn inherit_idle(&mut self, from: &Self) {
+    pub(crate) fn inherit_connections(&mut self, from: &Self) {
+        // A checked-out connection may be returned after the listener starts
+        // watching the replacement resolver. Both publishers need the same flag.
+        if self.has_streams() {
+            self.listener.clone_from(&from.listener);
+        }
         let bootstrap_unchanged = match (&mut self.bootstrap, &from.bootstrap) {
             (Some(new), Some(old))
                 if new.default.kind == old.default.kind
                     && new.upstreams[0].same(&old.upstreams[0]) =>
             {
-                new.inherit_idle(old);
+                new.inherit_connections(old);
                 true
             }
             _ => false,
@@ -199,9 +205,15 @@ impl Resolver {
                 if let (Protocol::Encrypted(new), Protocol::Encrypted(old)) =
                     (&mut next.protocol, &previous.protocol)
                 {
-                    new.inherit_idle(old);
+                    new.inherit_connections(old);
                 }
             }
+        }
+    }
+
+    pub(crate) fn watch_idle(&mut self, wake: &crate::ready::Waker) {
+        if self.listener.is_none() && self.has_streams() {
+            self.listener = Some((wake.clone(), Arc::default()));
         }
     }
 
@@ -215,10 +227,10 @@ impl Resolver {
     /// Only discard unused connections. A stream leased to a query is
     /// outside these pools, even while its TLS handshake is in progress.
     pub(crate) fn expire_idle(&self, now: Instant) -> Option<Instant> {
-        if self.listener.is_some() {
+        if let Some((_, scheduled)) = &self.listener {
             // Rearm before scanning. A connection returned during the scan
             // must wake the listener even if its endpoint was already visited.
-            self.state.lock().unwrap().expiry_scheduled = false;
+            scheduled.store(false, Relaxed);
         }
         let next = self
             .upstreams
@@ -230,8 +242,8 @@ impl Resolver {
             })
             .chain(self.bootstrap.as_ref().and_then(|r| r.expire_idle(now)))
             .min();
-        if next.is_some() && self.listener.is_some() {
-            self.state.lock().unwrap().expiry_scheduled = true;
+        if let (Some(_), Some((_, scheduled))) = (next, &self.listener) {
+            scheduled.store(true, Relaxed);
         }
         next
     }
@@ -396,9 +408,9 @@ impl Resolver {
             Ok(answer) => state.insert(name, answer, Instant::now()),
             Err(_) => state.stats.errors += 1,
         }
-        if let Some(wake) = &self.listener {
-            if !state.expiry_scheduled {
-                state.expiry_scheduled = wake.wake().is_ok();
+        if let Some((wake, scheduled)) = &self.listener {
+            if !scheduled.swap(true, Relaxed) && wake.wake().is_err() {
+                scheduled.store(false, Relaxed);
             }
         }
         if let Some(flight) = flight {

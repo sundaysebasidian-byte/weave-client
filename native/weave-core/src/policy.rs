@@ -152,7 +152,7 @@ impl Policy {
         let previous = self.resolver();
         let mut next = Self::compile_with_tls(text, previous.and_then(crate::Resolver::provider))?;
         if let (Some(new), Some(old)) = (&mut next.resolver, previous) {
-            new.inherit_idle(old);
+            new.inherit_connections(old);
         }
         Ok(next)
     }
@@ -379,8 +379,8 @@ impl Policy {
     }
 
     pub(crate) fn watch_idle(&mut self, wake: &crate::ready::Waker) {
-        if let Some(resolver) = self.resolver.as_mut().filter(|r| r.has_streams()) {
-            resolver.listener = Some(wake.clone());
+        if let Some(resolver) = &mut self.resolver {
+            resolver.watch_idle(wake);
         }
     }
 

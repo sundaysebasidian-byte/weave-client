@@ -1,7 +1,7 @@
 use std::io::{self, Cursor, ErrorKind, Read};
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
-use std::sync::Arc;
-use std::time::Instant;
+use std::sync::{mpsc, Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
 use weave_core::{DnsTls, Policy, TlsStream};
 
 struct Fixture(&'static str);
@@ -994,36 +994,90 @@ fn tun_question(id: u8) -> Vec<u8> {
     bytes
 }
 
+struct Held {
+    mode: &'static str,
+    opened: mpsc::Sender<()>,
+    released: Mutex<bool>,
+    ready: Condvar,
+}
+impl DnsTls for Held {
+    fn request(
+        &self,
+        endpoint: SocketAddr,
+        host: &str,
+        request: &[u8],
+        deadline: Instant,
+    ) -> io::Result<Box<dyn TlsStream>> {
+        self.opened.send(()).unwrap();
+        let (released, _) = self
+            .ready
+            .wait_timeout_while(self.released.lock().unwrap(), Duration::from_secs(2), |v| {
+                !*v
+            })
+            .unwrap();
+        assert!(*released);
+        Fixture(self.mode).request(endpoint, host, request, deadline)
+    }
+}
+
+#[test]
+fn rules_reload_keeps_busy_encrypted_connections_but_retires_their_answers() {
+    for protocol in [DOT, DOH] {
+        let (opened, started) = mpsc::channel();
+        let provider = Arc::new(Held {
+            mode: "combined",
+            opened,
+            released: Mutex::new(false),
+            ready: Condvar::new(),
+        });
+        let cfg = format!("DNS,127.0.0.1:9443,A,{protocol}\nDNS-MODE,redir-host\nMATCH,REJECT");
+        let policy = Policy::compile_with_tls(&cfg, Some(provider.clone())).unwrap();
+        let mut tun = weave_core::Tun::new(policy, 1500, 16).unwrap();
+        for &id in b"abcd" {
+            tun.input(&tun_question(id), |_| panic!()).unwrap();
+            started.recv_timeout(Duration::from_secs(1)).unwrap();
+        }
+        tun.reload_rules(&cfg).unwrap();
+        tun.reload_rules(&format!("{cfg}\n# routing update"))
+            .unwrap();
+        let during = tun.dns_stats().unwrap();
+        tun.input(&tun_question(b'x'), |_| panic!()).unwrap();
+        *provider.released.lock().unwrap() = true;
+        provider.ready.notify_all();
+        let mut seen = Vec::new();
+        let limit = Instant::now() + Duration::from_secs(2);
+        while seen.len() < 5 {
+            assert!(Instant::now() < limit, "{seen:?}");
+            tun.poll(Duration::from_millis(20), |frame| {
+                seen.push((frame[29], frame[31] & 15, frame[35]));
+            })
+            .unwrap();
+        }
+        seen.sort_unstable();
+        assert_eq!(
+            seen,
+            [
+                (b'a', 2, 0),
+                (b'b', 2, 0),
+                (b'c', 2, 0),
+                (b'd', 2, 0),
+                (b'x', 0, 1)
+            ]
+        );
+        let s = tun.dns_stats().unwrap();
+        assert_eq!(
+            (s.tls_opened, s.tls_reused, s.tls_idle, s.entries),
+            (0, 1, 4, 1)
+        );
+        assert_eq!((during.tls_active, during.entries), (4, 0));
+        assert!(started.try_recv().is_err());
+        tun.trim_memory();
+        assert_eq!(tun.dns_stats().unwrap().tls_idle, 0);
+    }
+}
+
 #[test]
 fn tun_workers_pack_distinct_misses_without_crossing_a_split_route() {
-    use std::sync::{mpsc, Condvar, Mutex};
-    use std::time::Duration;
-    struct Held {
-        mode: &'static str,
-        opened: mpsc::Sender<()>,
-        released: Mutex<bool>,
-        ready: Condvar,
-    }
-    impl DnsTls for Held {
-        fn request(
-            &self,
-            endpoint: SocketAddr,
-            host: &str,
-            request: &[u8],
-            deadline: Instant,
-        ) -> io::Result<Box<dyn TlsStream>> {
-            self.opened.send(()).unwrap();
-            let (released, _) = self
-                .ready
-                .wait_timeout_while(self.released.lock().unwrap(), Duration::from_secs(2), |v| {
-                    !*v
-                })
-                .unwrap();
-            assert!(*released);
-            Fixture(self.mode).request(endpoint, host, request, deadline)
-        }
-    }
-
     for (protocol, other) in [(DOT, DOH), (DOH, DOT)] {
         for mode in ["combined", "combined-duplicate"] {
             let (opened, started) = mpsc::channel();

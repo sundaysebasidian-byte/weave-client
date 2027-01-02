@@ -8,6 +8,7 @@ use batch::Admission;
 use http::http_answer;
 use std::io::{self, BufRead, BufReader, Read};
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Instant;
 
@@ -40,23 +41,36 @@ struct Session {
 #[derive(Default)]
 struct Pool {
     idle: Vec<Session>,
-    opened: u64,
-    reused: u64,
-    reconnected: u64,
-    doh_pipelined: u64,
-    dot_batched: u64,
     pending: Vec<batch::Batch>,
     active: usize,
-    peak: usize,
-    waits: u64,
+}
+
+#[derive(Default)]
+struct Connections {
+    pool: Mutex<Pool>,
+    available: Condvar,
+}
+
+// Answers and counters belong to the requesting policy, even when its
+// authenticated stream is subsequently used by a newer generation.
+#[derive(Default)]
+struct Counters {
+    opened: AtomicU64,
+    reused: AtomicU64,
+    reconnected: AtomicU64,
+    doh_pipelined: AtomicU64,
+    dot_batched: AtomicU64,
+    peak: AtomicUsize,
+    waits: AtomicU64,
 }
 
 pub(super) struct Secure {
     name: String,
     pub path: Option<String>,
     pub(super) tls: Arc<dyn DnsTls>,
-    pool: Mutex<Pool>,
-    available: Condvar,
+    connections: Arc<Connections>,
+    generation: u64,
+    counters: Counters,
 }
 
 // Includes opening, sending and validating. No network or host callbacks run
@@ -65,8 +79,8 @@ struct Permit<'a>(&'a Secure);
 
 impl Drop for Permit<'_> {
     fn drop(&mut self) {
-        self.0.pool.lock().unwrap().active -= 1;
-        self.0.available.notify_one();
+        self.0.connections.pool.lock().unwrap().active -= 1;
+        self.0.connections.available.notify_one();
     }
 }
 
@@ -94,8 +108,9 @@ impl Secure {
             name,
             path,
             tls,
-            pool: Mutex::default(),
-            available: Condvar::new(),
+            connections: Arc::default(),
+            generation: 0,
+            counters: Counters::default(),
         })
     }
 
@@ -105,33 +120,34 @@ impl Secure {
 
     pub fn trim_memory(&self) {
         // Closing a stream calls back into the host, outside the pool lock.
-        let idle = std::mem::take(&mut self.pool.lock().unwrap().idle);
+        let idle = std::mem::take(&mut self.connections.pool.lock().unwrap().idle);
         drop(idle);
     }
 
-    pub fn inherit_idle(&mut self, from: &Self) {
-        // The new policy is not yet visible. A checked-out stream always
-        // finishes in its original pool, even when reload races a query.
-        let sessions = std::mem::take(&mut from.pool.lock().unwrap().idle);
-        self.pool.get_mut().unwrap().idle = sessions;
+    pub fn inherit_connections(&mut self, from: &Self) {
+        self.connections = from.connections.clone();
+        self.generation = from.generation + 1;
+        let active = self.connections.pool.lock().unwrap().active;
+        self.counters.peak.store(active, Relaxed);
     }
 
     pub fn stats(&self, stats: &mut super::DnsStats) {
-        let p = self.pool.lock().unwrap();
-        stats.tls_opened += p.opened;
-        stats.tls_reused += p.reused;
-        stats.tls_reconnected += p.reconnected;
-        stats.doh_pipelined += p.doh_pipelined;
-        stats.dot_pipelined += p.dot_batched;
+        let p = self.connections.pool.lock().unwrap();
+        let c = &self.counters;
+        stats.tls_opened += c.opened.load(Relaxed);
+        stats.tls_reused += c.reused.load(Relaxed);
+        stats.tls_reconnected += c.reconnected.load(Relaxed);
+        stats.doh_pipelined += c.doh_pipelined.load(Relaxed);
+        stats.dot_pipelined += c.dot_batched.load(Relaxed);
         stats.tls_idle += p.idle.len();
         stats.tls_active += p.active;
-        stats.tls_peak = stats.tls_peak.max(p.peak);
-        stats.tls_waits += p.waits;
+        stats.tls_peak = stats.tls_peak.max(c.peak.load(Relaxed));
+        stats.tls_waits += c.waits.load(Relaxed);
     }
 
     fn fresh(&self, now: Instant) -> Option<std::sync::MutexGuard<'_, Pool>> {
         loop {
-            let mut pool = self.pool.lock().unwrap();
+            let mut pool = self.connections.pool.lock().unwrap();
             if pool.idle.first()?.since + IDLE > now {
                 return Some(pool);
             }
@@ -158,10 +174,10 @@ impl Secure {
                 .send_next(request, deadline)
                 .and_then(|_| item.reader.fill_buf().map(|data| !data.is_empty()));
             if stream::reply_started(ready)? {
-                self.pool.lock().unwrap().reused += 1;
+                self.counters.reused.fetch_add(1, Relaxed);
                 return Ok(Some(item));
             }
-            self.pool.lock().unwrap().reconnected += 1;
+            self.counters.reconnected.fetch_add(1, Relaxed);
         }
         Ok(None)
     }
@@ -177,7 +193,7 @@ impl Secure {
         let endpoint = server.endpoint(&self.name, deadline)?;
         remaining(deadline)?;
         let stream = self.tls.request(endpoint, &self.name, request, deadline)?;
-        self.pool.lock().unwrap().opened += 1;
+        self.counters.opened.fetch_add(1, Relaxed);
         Ok(Session {
             reader: BufReader::with_capacity(2048, stream),
             since: Instant::now(),
@@ -279,12 +295,13 @@ impl Secure {
                 answered += 1;
             }
             self.finish(session, keep)?;
-            let mut p = self.pool.lock().unwrap();
-            p.doh_pipelined += (answered - first - 1) as u64;
+            self.counters
+                .doh_pipelined
+                .fetch_add((answered - first - 1) as u64, Relaxed);
             if answered == questions.len() {
                 return Ok(());
             }
-            p.reconnected += 1;
+            self.counters.reconnected.fetch_add(1, Relaxed);
         }
         // Cold peer or a clean boundary before an unanswered request. Start
         // with just that request. Never repeat a partial or malformed reply.
@@ -341,7 +358,7 @@ impl Secure {
             return Err(invalid());
         }
         if keep {
-            let mut pool = self.pool.lock().unwrap();
+            let mut pool = self.connections.pool.lock().unwrap();
             session.since = Instant::now();
             if pool.idle.len() < MAX_IDLE {
                 pool.idle.push(session);

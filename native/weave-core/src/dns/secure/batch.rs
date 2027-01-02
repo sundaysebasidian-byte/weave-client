@@ -4,6 +4,7 @@ use super::{
     invalid, packet, read_frame, remaining, stream, Permit, Query, Reply, Secure, MAX_ACTIVE,
 };
 use std::io::{self, ErrorKind};
+use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc;
 use std::time::Instant;
 
@@ -17,6 +18,7 @@ pub(super) enum Admission<'a> {
 }
 
 pub(super) struct Batch {
+    generation: u64,
     id: u64,
     deadline: Instant,
     followers: Vec<Follower>,
@@ -45,18 +47,17 @@ impl Secure {
         kind: Option<u16>,
         deadline: Instant,
     ) -> io::Result<Admission<'_>> {
-        let mut p = self.pool.lock().unwrap();
+        let mut p = self.connections.pool.lock().unwrap();
         let mut followers = Vec::new();
         if p.active == MAX_ACTIVE {
             let budget = remaining(deadline)?;
-            p.waits += 1;
-            let id = p.waits;
+            let id = self.counters.waits.fetch_add(1, Relaxed);
             let limit = self.group_size();
-            if let Some(batch) = p
-                .pending
-                .last_mut()
-                .filter(|b| b.followers.len() + 1 < limit && b.deadline <= deadline)
-            {
+            if let Some(batch) = p.pending.last_mut().filter(|b| {
+                b.generation == self.generation
+                    && b.followers.len() + 1 < limit
+                    && b.deadline <= deadline
+            }) {
                 let (tx, rx) = mpsc::channel();
                 batch.followers.push(Follower {
                     name: name.into(),
@@ -71,22 +72,28 @@ impl Secure {
                 return Ok(Admission::Batched(answers));
             }
             p.pending.push(Batch {
+                generation: self.generation,
                 id,
                 deadline,
                 followers: Vec::new(),
             });
             (p, _) = self
+                .connections
                 .available
                 .wait_timeout_while(p, budget, |pool| pool.active == MAX_ACTIVE)
                 .unwrap();
-            let index = p.pending.iter().position(|b| b.id == id).unwrap();
+            let index = p
+                .pending
+                .iter()
+                .position(|b| b.generation == self.generation && b.id == id)
+                .unwrap();
             followers = p.pending.remove(index).followers;
             if p.active == MAX_ACTIVE {
                 return Err(ErrorKind::TimedOut.into());
             }
         }
         p.active += 1;
-        p.peak = p.peak.max(p.active);
+        self.counters.peak.fetch_max(p.active, Relaxed);
         drop(p);
         let permit = Permit(self);
         if followers.is_empty() {
@@ -111,7 +118,9 @@ impl Secure {
         };
         let own = take(kind);
         if self.path.is_none() {
-            self.pool.lock().unwrap().dot_batched += followers.len() as u64;
+            self.counters
+                .dot_batched
+                .fetch_add(followers.len() as u64, Relaxed);
         }
         for f in followers {
             let _ = f.result.send(Ok(take(f.kind)));
@@ -127,10 +136,11 @@ impl Secure {
         names: &[(&str, Option<u16>)],
         deadline: Instant,
     ) -> io::Result<Vec<Reply>> {
-        let mut p = self.pool.lock().unwrap();
+        let mut p = self.connections.pool.lock().unwrap();
         if p.active == MAX_ACTIVE {
-            p.waits += 1;
+            self.counters.waits.fetch_add(1, Relaxed);
             (p, _) = self
+                .connections
                 .available
                 .wait_timeout_while(p, remaining(deadline)?, |pool| pool.active == MAX_ACTIVE)
                 .unwrap();
@@ -139,12 +149,14 @@ impl Secure {
             }
         }
         p.active += 1;
-        p.peak = p.peak.max(p.active);
+        self.counters.peak.fetch_max(p.active, Relaxed);
         drop(p);
         let _permit = Permit(self);
         let replies = self.exchange_batch(server, names.iter().copied(), deadline)?;
         if self.path.is_none() {
-            self.pool.lock().unwrap().dot_batched += names.len() as u64 - 1;
+            self.counters
+                .dot_batched
+                .fetch_add(names.len() as u64 - 1, Relaxed);
         }
         Ok(replies)
     }

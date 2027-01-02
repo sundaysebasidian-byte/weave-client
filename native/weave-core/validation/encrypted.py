@@ -307,11 +307,11 @@ if __name__ == "__main__":
         expected = 9 + 14 + 66 + 2 + 16 + 128 + 32 + CYCLES
         handshakes = server.counts.pop("authenticated")
         span = 30 if CYCLES % 60 == 0 else 1
-        assert 11 + CYCLES // span <= handshakes <= 49 + CYCLES // span
+        assert 13 + CYCLES // span <= handshakes <= 51 + CYCLES // span
         for kind in RECORDS:
             for proto in ("DoH", "DoT"):
                 assert server.counts.pop(proto + str(kind)) == (33 if kind == 65 else 1)
-        assert server.counts == {"DoH1": expected+22, "DoH28": expected, "DoT1": expected+23, "DoT28": expected,
+        assert server.counts == {"DoH1": expected+24, "DoH28": expected, "DoT1": expected+25, "DoT28": expected,
                                  "bootstrap": 1,
                                  "ip_authenticated": 4, "ip_rejected": 2, "ipv4_host": 2, "ipv6_host": 2,
                                  "wrong.test": 2, "untrusted.test": 2, "stall.test": 2}
