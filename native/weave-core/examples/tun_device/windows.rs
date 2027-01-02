@@ -34,10 +34,6 @@ impl Drop for Ring {
 }
 impl Ring {
     fn send(&self, packet: &[u8], stalled: &mut usize) -> io::Result<()> {
-        #[cfg(feature = "device-test")]
-        if matches!(packet.len(), 1228 | 1248) {
-            timing::elapsed("output", &packet[packet.len() - 1200..]);
-        }
         const ERROR_BUFFER_OVERFLOW: i32 = 111;
         let mut deadline = None;
         loop {
@@ -48,6 +44,8 @@ impl Ring {
                     ptr::copy_nonoverlapping(packet.as_ptr(), buf, packet.len());
                     WintunSendPacket(self.0, buf);
                 }
+                #[cfg(feature = "device-test")]
+                trace("output", packet);
                 return Ok(());
             }
             let error = io::Error::last_os_error();
@@ -74,6 +72,16 @@ fn checked(handle: Handle) -> io::Result<Handle> {
     } else {
         Ok(handle)
     }
+}
+
+#[cfg(feature = "device-test")]
+fn trace(stage: &str, packet: &[u8]) {
+    let size = match packet.len() {
+        1228 | 1248 => 1200,
+        92 | 112 => 64,
+        _ => return,
+    };
+    timing::elapsed(stage, &packet[packet.len() - size..]);
 }
 
 // Count ambient link services without retaining host addresses or payloads.
@@ -153,9 +161,7 @@ pub(super) fn run(tun: &mut Tun, stop: &AtomicBool) -> io::Result<()> {
                 #[cfg(feature = "device-test")]
                 let before = tun.stats();
                 #[cfg(feature = "device-test")]
-                if matches!(frame.len(), 1228 | 1248) {
-                    timing::elapsed("input", &frame[frame.len() - 1200..]);
-                }
+                trace("input", frame);
                 let mut sent = Ok(());
                 let result = tun.input(frame, |packet| {
                     if sent.is_ok() {
@@ -193,6 +199,8 @@ pub(super) fn run(tun: &mut Tun, stop: &AtomicBool) -> io::Result<()> {
         }
         Ok(())
     })();
+    #[cfg(feature = "device-test")]
+    timing::progress();
     #[cfg(feature = "device-test")]
     println!("LIVE_OTHER version/proto/service/destination/invalid {other:?}");
     println!("DEVICE_RING backpressure={stalled} result={result:?}");

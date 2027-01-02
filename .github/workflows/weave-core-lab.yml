@@ -232,9 +232,13 @@ jobs:
           if [[ "$RUNNER_OS" == Windows ]]; then
             cargo test --offline --locked --release --lib ready::
             cargo test --offline --locked --release --test dns tcp_
-            if [[ "${{ contains(github.event.head_commit.message, '[udp-long]') }}" == true ]]; then
+            if [[ "${{ contains(github.event.head_commit.message, '[udp-long]') || contains(github.event.head_commit.message, '[udp-scale]') }}" == true ]]; then
               cargo build --offline --locked --release --features device-test --example tun_bench --example tun_device
-              export WEAVE_TUN_UDP_TRIALS=16384
+              if [[ "${{ contains(github.event.head_commit.message, '[udp-scale]') }}" == true ]]; then
+                export WEAVE_UDP_SCALE_TRIALS=16384
+              else
+                export WEAVE_TUN_UDP_TRIALS=16384
+              fi
             fi
             python validation/tun_compare.py --prepare
             WEAVE_TEST_MIHOMO="target/tun-reference/mihomo.exe" python validation/tun_compare.py

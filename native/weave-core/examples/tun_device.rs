@@ -16,6 +16,10 @@ fn main() -> io::Result<()> {
     let batch = args.get(4).map(|count| (mtu, count.parse().unwrap()));
     pump::drive(&mut tun, &args[2], batch)?;
     let s = tun.stats();
+    println!(
+        "DEVICE_UDP sent={} received={} active={}",
+        s.udp_sent, s.udp_received, s.active_udp
+    );
     println!("DEVICE_STATS packets={} frames={} retransmits={} invalid={} failed={} overloaded={} udp_dropped={} payload_capacity={}",s.received,s.emitted,s.tcp_retransmits,s.invalid,s.failed,s.overloaded,s.udp_dropped,tun.tcp_buffer_bytes());
     assert_eq!((s.failed, s.overloaded, s.udp_dropped), (0, 0, 0));
     Ok(())

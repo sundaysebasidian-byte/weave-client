@@ -94,7 +94,11 @@ fn control(mut client: TcpStream, udp_port: u16) -> std::io::Result<()> {
         3 => {
             client.write_all(&[5, 0, 0, 1, 127, 0, 0, 1, hi, lo])?;
             client.set_read_timeout(None)?;
-            let _ = client.read(&mut [0])?;
+            // Stop holding the association on a clean close or a process reset.
+            match client.read(&mut [0]) {
+                Err(e) if e.kind() != std::io::ErrorKind::ConnectionReset => return Err(e),
+                _ => (),
+            }
         }
         _ => client.write_all(&[5, 2, 0, 1, 0, 0, 0, 0, 0, 0])?,
     }
@@ -102,6 +106,11 @@ fn control(mut client: TcpStream, udp_port: u16) -> std::io::Result<()> {
 }
 
 fn fixture() {
+    #[cfg(feature = "device-test")]
+    thread::spawn(|| loop {
+        thread::sleep(Duration::from_millis(500));
+        timing::progress();
+    });
     let udp = UdpSocket::bind((LOCAL, 0)).unwrap();
     let port = udp.local_addr().unwrap().port();
     thread::spawn(move || {
@@ -255,12 +264,24 @@ fn udp_scale() {
         setup.push(now.elapsed().as_micros());
         sockets.push(socket);
     }
-    let mut samples = Vec::with_capacity(1024);
+    let trials = 1024;
+    #[cfg(feature = "device-test")]
+    let trials = if std::env::var("WEAVE_UDP_SCALE_TRIALS").as_deref() == Ok("16384") {
+        16384
+    } else {
+        trials
+    };
+    let mut samples = Vec::with_capacity(trials);
     let mut data = [0x6b; 64];
-    for n in 0..1024 {
+    for n in 0..trials {
         let lane = (n * 19) % sockets.len();
         data[..4].copy_from_slice(&(n as u32).to_be_bytes());
-        data[4..8].copy_from_slice(&(lane as u32).to_be_bytes());
+        data[16..20].copy_from_slice(&(lane as u32).to_be_bytes());
+        #[cfg(feature = "device-test")]
+        {
+            data[4..8].copy_from_slice(b"LAB6");
+            data[8..16].copy_from_slice(&timing::millis().to_be_bytes());
+        }
         let now = Instant::now();
         if !check_udp(&sockets[lane], &data, &mut reply, "scale", n) {
             println!("TUN_UDP_ABORT ip=dual stage=scale lane={lane} sequence={n}");
@@ -271,7 +292,7 @@ fn udp_scale() {
     let (s50, s95) = percentiles(&mut setup);
     let (p50, p95) = percentiles(&mut samples);
     let p99 = samples[samples.len() * 99 / 100];
-    println!("TUN_UDP_SCALE ip=dual open=128 samples=1024 setup_p50_us={s50} setup_p95_us={s95} p50_us={p50} p95_us={p95} p99_us={p99} verified=1152");
+    println!("TUN_UDP_SCALE ip=dual open=128 samples={trials} setup_p50_us={s50} setup_p95_us={s95} p50_us={p50} p95_us={p95} p99_us={p99} verified={}", 128 + samples.len());
     hold_sample();
 }
 
