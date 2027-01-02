@@ -24,7 +24,8 @@ struct TransferView: View {
             }
             .fixedSize(horizontal: false, vertical: true)
             if !model.transferMessage.isEmpty {
-                NoticeBar(symbol: "checkmark", text: L(model.transferMessage)) { EmptyView() }
+                NoticeBar(symbol: model.transferFailed ? "exclamationmark.triangle" : "checkmark", text: L(model.transferMessage),
+                          failed: model.transferFailed) { EmptyView() }
             }
             Text(L("仅限局域网，传一次或 5 分钟后失效"))
                 .font(.system(size: 12))

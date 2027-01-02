@@ -291,7 +291,7 @@ struct HomeScreen: View {
         .help(L(display.state.isActive ? "断开后可切换" : "接管方式"))
     }
 
-    private var power: some View {
+    var power: some View {
         Button(action: actions.toggle) {
             Image(systemName: display.state == .starting ? "xmark" : display.canStop ? "stop.fill" : "power")
                 .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
@@ -300,7 +300,7 @@ struct HomeScreen: View {
                 .frame(width: 50, height: 50)
                 .background(Color.weavePrimary, in: Circle())
                 .frame(width: 64, height: 64)
-                .background { PowerThread(stage: display.stage) }
+                .background { PowerRing(stage: display.stage, active: active) }
                 .contentShape(Circle())
         }
         .buttonStyle(WeaveTapFeedback())
@@ -312,36 +312,56 @@ struct HomeScreen: View {
     }
 }
 
-/// The thread around the button: it runs while connecting and closes into a knot once connected.
-private struct PowerThread: View {
+/// The ring around the button: an arc runs along a faint track while connecting, then closes into one
+/// even ring that stays for as long as the connection does.
+struct PowerRing: View {
+    static let diameter: CGFloat = 60
+    static let width: CGFloat = 2
     let stage: WeaveStage
+    var active = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var turning = false
+    @State private var spin = Spin()
 
-    private var length: CGFloat {
+    /// Turns only while an arc is there to be seen turning, and stops where it is.
+    private final class Spin {
+        private var last: Date?
+        private var degrees = -90.0
+
+        func angle(at date: Date, turning: Bool) -> Angle {
+            if turning, let last { degrees += min(0.1, max(0, date.timeIntervalSince(last))) * 240 }
+            last = turning ? date : nil
+            degrees = degrees.truncatingRemainder(dividingBy: 360)
+            return .degrees(degrees)
+        }
+    }
+
+    private var arc: CGFloat {
         switch stage {
         case .idle, .frayed: 0
-        case .weaving: 0.28
-        case .woven: 0.82
+        case .weaving: 0.25
+        case .woven: 1
         }
     }
 
     var body: some View {
-        Circle()
-            .trim(from: 0, to: length)
-            .stroke(Color.weavePrimary, style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
-            .opacity(length == 0 ? 0 : 0.9)
-            .padding(2)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.6), value: stage)
-            .rotationEffect(.degrees(turning ? 300 : -60))
-            .onChange(of: stage == .weaving && !reduceMotion, initial: true) { _, spin in
-                if spin {
-                    withAnimation(.linear(duration: 1.5).repeatForever(autoreverses: false)) { turning = true }
-                } else if turning {
-                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.5)) { turning = false }
-                }
+        let turning = stage == .weaving && active && !reduceMotion
+        ZStack {
+            Circle()
+                .stroke(Color.weavePrimary.opacity(0.16), lineWidth: Self.width)
+                .opacity(stage == .weaving ? 1 : 0)
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !turning)) { timeline in
+                Circle()
+                    .trim(from: 0, to: arc)
+                    .stroke(Color.weavePrimary, style: StrokeStyle(lineWidth: Self.width, lineCap: .round))
+                    // Quieter than the button once there is nothing left to wait for.
+                    .opacity(stage == .weaving ? 0.9 : stage == .woven ? 0.3 : 0)
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.45), value: stage)
+                    .rotationEffect(spin.angle(at: timeline.date, turning: turning))
             }
-            .accessibilityHidden(true)
+        }
+        .frame(width: Self.diameter, height: Self.diameter)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.45), value: stage)
+        .accessibilityHidden(true)
     }
 }
 

@@ -285,14 +285,15 @@ private final class LANTransferFetch: @unchecked Sendable {
             return
         }
         let header = String(data: data[..<separator.lowerBound], encoding: .utf8) ?? ""
-        let fields = Dictionary(uniqueKeysWithValues: header
+        // A header may come twice; that must not stop the app.
+        let fields = Dictionary(header
             .components(separatedBy: "\r\n")
             .dropFirst()
             .compactMap { line -> (String, String)? in
                 let parts = line.split(separator: ":", maxSplits: 1).map(String.init)
                 guard parts.count == 2 else { return nil }
                 return (parts[0].trimmingCharacters(in: .whitespaces).lowercased(), parts[1].trimmingCharacters(in: .whitespaces))
-            })
+            }, uniquingKeysWith: { first, _ in first })
         guard fields["content-type"]?.lowercased() == "application/vnd.weave.transfer",
               let declared = fields["content-length"].flatMap(Int.init),
               declared > 0,

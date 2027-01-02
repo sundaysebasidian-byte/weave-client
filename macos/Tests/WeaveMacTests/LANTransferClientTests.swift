@@ -49,6 +49,12 @@ struct LANTransferClientTests {
         let received = try await LANTransferClient.fetch(readyPeer.link, timeout: .seconds(3))
         #expect(received == LANTransferPeer.payload)
     }
+
+    @Test func aRepeatedHeaderDoesNotStopTheApp() async throws {
+        let peer = try await LANTransferPeer.start(extraHeaders: "X-Path: one\r\nx-path: two\r\n")
+        defer { peer.listener.cancel() }
+        #expect(try await LANTransferClient.fetch(peer.link, timeout: .seconds(5)) == LANTransferPeer.payload)
+    }
 }
 
 /// A native TCP peer bound only to loopback, with a finite delay even on test failure.
@@ -58,14 +64,14 @@ private struct LANTransferPeer {
     let requests: AsyncStream<Void>
     static let payload = Data("fixture packet".utf8)
 
-    static func start(responseDelay: DispatchTimeInterval = .seconds(0)) async throws -> Self {
+    static func start(responseDelay: DispatchTimeInterval = .seconds(0), extraHeaders: String = "") async throws -> Self {
         let host = "127.0.0.1"
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: NWEndpoint.Host(host), port: .any)
         let listener = try NWListener(using: parameters, on: .any)
         let queue = DispatchQueue(label: "io.weave.tests.lan-peer")
         let (requests, requestEvents) = AsyncStream.makeStream(of: Void.self)
-        let response = Data("HTTP/1.1 200 OK\r\nContent-Type: application/vnd.weave.transfer\r\nContent-Length: \(payload.count)\r\n\r\n".utf8) + payload
+        let response = Data("HTTP/1.1 200 OK\r\nContent-Type: application/vnd.weave.transfer\r\nContent-Length: \(payload.count)\r\n\(extraHeaders)\r\n".utf8) + payload
 
         listener.newConnectionHandler = { connection in
             connection.start(queue: queue)

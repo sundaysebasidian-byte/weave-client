@@ -103,7 +103,7 @@ struct SettingsView: View {
                 Button(L("打开设置")) { SystemSettingsPane.loginItems.open() }
             }
             toggle("bolt", "打开应用后自动连接", isOn: preferences.connectAtLaunch) { preferences.connectAtLaunch = $0 }
-            toggle("menubar.rectangle", "菜单栏图标", subtitle: "关闭窗口后继续在后台连接",
+            toggle("menubar.rectangle", "菜单栏图标", subtitle: "关闭窗口后只留菜单栏图标，连接在后台继续",
                    isOn: preferences.menuBar) { preferences.setMenuBar($0) }
             if preferences.menuBar {
                 toggle("macwindow", "启动后收起到菜单栏", isOn: preferences.startInMenu) { preferences.startInMenu = $0 }

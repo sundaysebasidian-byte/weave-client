@@ -358,6 +358,10 @@ struct HomeScreenTests {
         failed.message = "TUN 启动失败 · 请先在设置中安装 TUN 服务"
         failed.needsService = true
         idle.useTun = true
+        var connecting = idle
+        connecting.state = .starting
+        connecting.message = "正在通过已授权服务建立双栈 TUN"
+        connecting.canStop = true
         var unverified = connected
         unverified.reading.latency = .unknown
         var probeFailed = connected
@@ -369,6 +373,7 @@ struct HomeScreenTests {
         preparing.disabledReason = "正在准备节点"
         for (name, display, size) in [("connected", connected, NSSize(width: 1080, height: 720)),
                                       ("idle", idle, NSSize(width: 1080, height: 720)),
+                                      ("connecting", connecting, NSSize(width: 900, height: 620)),
                                       ("failed", failed, NSSize(width: 900, height: 620)),
                                       ("connected-unverified", unverified, NSSize(width: 900, height: 620)),
                                       ("connected-probe-failed", probeFailed, NSSize(width: 900, height: 620)),
@@ -381,6 +386,17 @@ struct HomeScreenTests {
                 },
                            size: size, appearance: appearance,
                            to: directory.appendingPathComponent("\(name)-\(appearance == .aqua ? "light" : "dark").png"))
+            }
+        }
+        // The button and its ring in every state, at three times their size.
+        for palette in [WeavePalette.system, .sunrise] {
+            WeavePalette.current = palette
+            for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+                let states = [idle, connecting, connected, failed].map { HomeScreen(display: $0, active: false) }
+                try await render(HStack(spacing: 24) { ForEach(states.indices, id: \.self) { states[$0].power } }
+                    .padding(6).weaveRaised(radius: 38).scaleEffect(3).frame(width: 1120, height: 260).background(Color.weaveCanvas),
+                    size: NSSize(width: 1120, height: 260), appearance: appearance,
+                    to: directory.appendingPathComponent("power-\(palette)-\(appearance == .aqua ? "light" : "dark").png"))
             }
         }
         for palette in [WeavePalette.sunrise, .waterLilies, .poppy, .twilight] {

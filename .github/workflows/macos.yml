@@ -81,6 +81,7 @@ jobs:
         run: |
           apps=("$RUNNER_TEMP"/weave-trial/package.*/Weave.app)
           bash macos/test-launch.sh "${apps[0]}" "$RUNNER_TEMP/weave-launch"
+          bash macos/test-background.sh "${apps[0]}" "$RUNNER_TEMP/weave-launch"
       - name: Preserve launch evidence
         if: always()
         uses: actions/upload-artifact@v4

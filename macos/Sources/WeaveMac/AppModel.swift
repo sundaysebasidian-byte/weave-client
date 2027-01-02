@@ -29,7 +29,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var exportMessage = ""
     @Published var importLink = ""
     @Published var importConfirmationCode = ""
-    @Published var transferMessage = ""
+    @Published private(set) var transferMessage = ""
+    @Published private(set) var transferFailed = false
     @Published var transferBusy = false
     @Published private(set) var selectedSubscriptionID: UUID?
     @Published private(set) var selectedNodeName: String?
@@ -105,6 +106,7 @@ final class AppModel: ObservableObject {
     /// What the last Clash import added or left out.
     @Published var clashImportMessage = ""
 
+    private var readingTransferCode = false
     private var transferServer: OneTimeTransferServer?
     private var exportStartTask: Task<Void, Never>?
     private var nodeCache: [UUID: [String]] = [:]
@@ -827,8 +829,8 @@ final class AppModel: ObservableObject {
 
     func importSubscriptionQRCode(name: String) {
         runImport(name: name) { [core] in
-            guard let rawValue = try await QRCodeImporter.chooseAndRead() else { return nil }
-            return try await Self.open(rawValue, lanNotice: "局域网二维码请在“局域网互传”页面输入发送端 6 位短码",
+            guard let codes = try await QRCodeImporter.chooseAndRead() else { return nil }
+            return try await Self.open(QRCodeImporter.subscription(in: codes), lanNotice: "局域网二维码请在“局域网互传”页面输入发送端 6 位短码",
                                        hostResolver: core.subscriptionHostResolver)
         }
     }
@@ -1207,7 +1209,7 @@ final class AppModel: ObservableObject {
         let code = importConfirmationCode.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !raw.isEmpty, code.range(of: "^[0-9]{6}$", options: .regularExpression) != nil,
               !transferBusy else {
-            transferMessage = "请输入发送设备显示的 6 位确认短码"
+            noteTransfer("请输入发送设备显示的 6 位确认短码", failed: true)
             return
         }
         transferBusy = true
@@ -1222,24 +1224,32 @@ final class AppModel: ObservableObject {
                 try await vault.importTransfer(decoded)
                 importLink = ""
                 importConfirmationCode = ""
-                transferMessage = L("已安全同步 %@ 个订阅", decoded.count)
+                noteTransfer(L("已安全同步 %@ 个订阅", decoded.count))
             } catch {
-                transferMessage = error.localizedDescription
+                noteTransfer(error.localizedDescription, failed: true)
             }
             transferBusy = false
         }
     }
 
+    private func noteTransfer(_ message: String, failed: Bool = false) {
+        transferMessage = message
+        transferFailed = failed
+    }
+
     func importQRCodeImage() {
+        guard !readingTransferCode else { return }
+        readingTransferCode = true
         Task {
+            defer { readingTransferCode = false }
             do {
-                if let value = try await QRCodeImporter.chooseAndRead() {
-                    importLink = value
+                if let codes = try await QRCodeImporter.chooseAndRead() {
+                    importLink = try QRCodeImporter.transferLink(in: codes)
                     importConfirmationCode = ""
-                    transferMessage = "二维码已读取，请输入发送设备显示的 6 位确认短码"
+                    noteTransfer("二维码已读取，请输入发送设备显示的 6 位确认短码")
                 }
             } catch {
-                transferMessage = error.localizedDescription
+                noteTransfer(error.localizedDescription, failed: true)
             }
         }
     }
