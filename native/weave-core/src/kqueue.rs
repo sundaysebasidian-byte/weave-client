@@ -38,9 +38,16 @@ unsafe extern "C" {
     ) -> i32;
 }
 
-struct Queue(OwnedFd);
+pub(crate) struct Queue(OwnedFd);
+
+impl AsRawFd for Queue {
+    fn as_raw_fd(&self) -> i32 {
+        self.0.as_raw_fd()
+    }
+}
+
 impl Queue {
-    fn new() -> io::Result<Self> {
+    pub(crate) fn new() -> io::Result<Self> {
         // SAFETY: a successful kqueue call returns a fresh descriptor.
         let fd = unsafe { kqueue() };
         if fd < 0 {
@@ -48,6 +55,26 @@ impl Queue {
         }
         Ok(Self(unsafe { OwnedFd::from_raw_fd(fd) }))
     }
+    pub(crate) fn interest(&self, socket: &TcpStream, old: u8, mask: u8) -> io::Result<()> {
+        let mut changes = [Event::default(); 2];
+        let mut count = 0;
+        for (bit, filter) in [(1, READ), (4, WRITE)] {
+            if (old ^ mask) & bit != 0 {
+                let flags = if mask & bit != 0 { ADD } else { DELETE };
+                changes[count] = event(socket, filter, flags, 0);
+                count += 1;
+            }
+        }
+        self.change(&changes[..count])
+    }
+
+    pub(crate) fn collect(&self, out: &mut Vec<usize>) -> io::Result<()> {
+        let mut events = [Event::default(); 64];
+        let n = self.wait(&mut events, Some(Instant::now()))?;
+        out.extend(events[..n].iter().map(|e| e.fd));
+        Ok(())
+    }
+
     fn change(&self, changes: &[Event]) -> io::Result<()> {
         // SAFETY: the kernel copies the array synchronously. Tokens are never pointers.
         if unsafe {

@@ -1,5 +1,6 @@
 //! Socket readiness for TCP relays and UDP associations. No callbacks or borrowed buffers escape poll.
 use std::io;
+use std::net::TcpStream;
 #[cfg(unix)]
 use std::os::fd::{AsRawFd, RawFd};
 #[cfg(windows)]
@@ -34,11 +35,73 @@ unsafe extern "system" {
 }
 
 #[derive(Default)]
-pub(super) struct Ready(Vec<Entry>);
+pub(super) struct Ready {
+    entries: Vec<Entry>,
+    #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
+    streams: Option<Streams>,
+}
+
+#[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
+struct Streams {
+    queue: crate::relay::Queue,
+    signaled: Vec<usize>,
+}
+
+#[derive(Default)]
+pub(super) struct Interest {
+    index: Option<usize>,
+    #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
+    mask: u8,
+}
 
 impl Ready {
     pub fn clear(&mut self) {
-        self.0.clear();
+        self.entries.clear();
+    }
+
+    // Keep a small poll set for the adapter, datagrams and dial completions.
+    // Once TCP is busy, the queue tracks sockets until their owner closes them.
+    #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
+    pub fn streams(&mut self, count: usize) -> io::Result<()> {
+        if self.streams.is_none() && count >= 16 {
+            self.streams = Some(Streams {
+                queue: crate::relay::Queue::new()?,
+                signaled: Vec::with_capacity(64),
+            });
+        }
+        Ok(())
+    }
+
+    pub fn stream(
+        &mut self,
+        socket: &TcpStream,
+        read: bool,
+        write: bool,
+        state: &mut Interest,
+    ) -> io::Result<()> {
+        #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
+        if let Some(s) = &self.streams {
+            let mask = u8::from(read) | (u8::from(write) * 4);
+            if mask != state.mask {
+                s.queue.interest(socket, state.mask, mask)?;
+                state.mask = mask;
+            }
+            state.index = (mask != 0).then_some(socket.as_raw_fd() as usize);
+            return Ok(());
+        }
+        state.index = self.interest(socket, read, write);
+        Ok(())
+    }
+
+    pub fn stream_signaled(&self, state: &Interest) -> bool {
+        let Some(index) = state.index else {
+            return false;
+        };
+        #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
+        if let Some(s) = &self.streams {
+            return s.signaled.contains(&index);
+        }
+        self.signaled(index)
     }
 
     pub fn watch(
@@ -63,7 +126,7 @@ impl Ready {
         let (input, output) = (1, 4); // POLLIN, POLLOUT
         #[cfg(windows)]
         let (input, output) = (0x100, 0x10); // POLLRDNORM, POLLWRNORM
-        self.0.push(Entry {
+        self.entries.push(Entry {
             #[cfg(unix)]
             fd: socket.as_raw_fd(),
             #[cfg(windows)]
@@ -71,13 +134,27 @@ impl Ready {
             events: (if read { input } else { 0 }) | (if write { output } else { 0 }),
             returned: 0,
         });
-        Some(self.0.len() - 1)
+        Some(self.entries.len() - 1)
     }
 
     pub fn wait(&mut self, timeout_ms: i32) -> io::Result<()> {
+        #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
+        if let Some(s) = &self.streams {
+            self.entries.push(Entry {
+                fd: s.queue.as_raw_fd(),
+                events: 1,
+                returned: 0,
+            });
+        }
         // SAFETY: repr(C) matches pollfd / WSAPOLLFD. The OS only updates
         // returned in these initialized entries during this synchronous call.
-        let n = unsafe { poll(self.0.as_mut_ptr(), self.0.len() as Count, timeout_ms) };
+        let n = unsafe {
+            poll(
+                self.entries.as_mut_ptr(),
+                self.entries.len() as Count,
+                timeout_ms,
+            )
+        };
         if n < 0 {
             #[cfg(windows)]
             // SAFETY: no arguments. Winsock records the error on this thread.
@@ -86,10 +163,63 @@ impl Ready {
             let e = io::Error::last_os_error();
             return Err(e);
         }
+        #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
+        if let Some(s) = &mut self.streams {
+            s.signaled.clear();
+            if self.entries.pop().unwrap().returned != 0 {
+                // Sessions exclusively own their sockets. No fd can be replaced
+                // between this wait and dispatch in the same owner loop.
+                s.queue.collect(&mut s.signaled)?;
+            }
+        }
         Ok(())
     }
 
     pub fn signaled(&self, index: usize) -> bool {
-        self.0[index].returned != 0
+        self.entries[index].returned != 0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::{Ipv4Addr, TcpListener};
+
+    #[test]
+    fn tcp_interest_tracks_backpressure_half_close_and_descriptor_turnover() {
+        let accept = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let mut ready = Ready::default();
+        for _ in 0..4 {
+            let mut sender = TcpStream::connect(accept.local_addr().unwrap()).unwrap();
+            let (mut socket, _) = accept.accept().unwrap();
+            socket.set_nonblocking(true).unwrap();
+            let mut interest = Interest::default();
+            let mut step = |read, write, busy: bool, expect: bool| {
+                ready.clear();
+                ready.watch(&accept);
+                #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
+                ready.streams(if busy { 32 } else { 1 })?;
+                let _ = busy;
+                ready.stream(&socket, read, write, &mut interest)?;
+                ready.wait(if expect { 2000 } else { 0 })?;
+                assert_eq!(ready.stream_signaled(&interest), expect);
+                io::Result::Ok(())
+            };
+            step(true, false, false, false).unwrap();
+            step(true, true, true, true).unwrap();
+            step(true, false, true, false).unwrap();
+            sender.write_all(b"x").unwrap();
+            step(false, false, true, false).unwrap();
+            step(false, true, true, true).unwrap();
+            step(true, false, true, true).unwrap();
+            let mut b = [0];
+            (&socket).read_exact(&mut b).unwrap();
+            assert_eq!(b, *b"x");
+            step(true, false, true, false).unwrap();
+            sender.shutdown(std::net::Shutdown::Write).unwrap();
+            step(true, false, true, true).unwrap();
+            assert_eq!(socket.read(&mut b).unwrap(), 0);
+        }
     }
 }

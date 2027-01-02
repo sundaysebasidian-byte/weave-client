@@ -8,12 +8,16 @@ use crate::{Outcome, Shared};
 mod kqueue;
 #[cfg(target_os = "macos")]
 use kqueue::run;
+#[cfg(target_os = "macos")]
+pub(crate) use kqueue::Queue;
 #[cfg(any(target_os = "linux", target_os = "android"))]
 #[allow(unsafe_code)]
 #[path = "epoll.rs"]
 mod epoll;
 #[cfg(any(target_os = "linux", target_os = "android"))]
 use epoll::run;
+#[cfg(any(target_os = "linux", target_os = "android"))]
+pub(crate) use epoll::Queue;
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::os::unix::net::UnixStream as Signal;

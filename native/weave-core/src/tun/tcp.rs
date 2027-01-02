@@ -6,7 +6,7 @@ use super::{
     reorder::Ahead,
     Output,
 };
-use crate::ready::Ready;
+use crate::ready::{Interest, Ready};
 use std::collections::VecDeque;
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpStream};
@@ -34,7 +34,7 @@ pub(super) enum Backend {
 pub(super) struct Session {
     flow: Flow,
     remote: Option<TcpStream>,
-    interest: Option<usize>,
+    interest: Interest,
     established: bool,
     dns_ticket: Option<u64>,
     next_in: u32,
@@ -91,7 +91,7 @@ impl Session {
         let mut session = Self {
             flow,
             remote,
-            interest: None,
+            interest: Interest::default(),
             established: false,
             dns_ticket: None,
             next_in: syn.seq.wrapping_add(1),
@@ -504,19 +504,24 @@ impl Session {
             .saturating_sub(self.download.len())
     }
 
-    pub fn watch(&mut self, ready: &mut Ready) -> Instant {
+    pub fn watch(&mut self, ready: &mut Ready) -> io::Result<Instant> {
         if self.established {
             if let Some(socket) = &self.remote {
-                self.interest =
-                    ready.interest(socket, self.read_budget() > 0, !self.upload.is_empty());
+                ready.stream(
+                    socket,
+                    self.read_budget() > 0,
+                    !self.upload.is_empty(),
+                    &mut self.interest,
+                )?;
             }
         }
         if self.ack_pending {
-            return Instant::now();
+            return Ok(Instant::now());
         }
-        self.idle
+        Ok(self
+            .idle
             .min(self.retry.unwrap_or(self.idle))
-            .min(self.reclaim.unwrap_or(self.idle))
+            .min(self.reclaim.unwrap_or(self.idle)))
     }
 
     pub fn poll(
@@ -530,7 +535,7 @@ impl Session {
         if now >= self.idle {
             return Err(ErrorKind::TimedOut.into());
         }
-        if self.interest.is_some_and(|i| ready.signaled(i)) {
+        if ready.stream_signaled(&self.interest) {
             let before = self.window();
             self.flush(names, now, out)?;
             let mut read = 0;

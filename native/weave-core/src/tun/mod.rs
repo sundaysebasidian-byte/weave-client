@@ -674,8 +674,10 @@ impl Engine {
             udp.path.watch(ready);
             end = end.min(udp.until);
         }
+        #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
+        ready.streams(self.tcp.len())?;
         for tcp in self.tcp.values_mut() {
-            end = end.min(tcp.watch(ready));
+            end = end.min(tcp.watch(ready)?);
         }
         let left = end.saturating_duration_since(Instant::now());
         let millis = left.as_nanos().div_ceil(1_000_000);
