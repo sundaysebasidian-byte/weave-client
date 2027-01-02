@@ -62,7 +62,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          fetch-depth: 4
+          fetch-depth: 6
       - name: Exact formatting
         working-directory: native/weave-core
         run: |
@@ -78,6 +78,7 @@ jobs:
         run: |
           cargo test --release --offline --locked --test classical --test materialized --test policy --test host_frame --test check_cli
           cargo test --release --offline --locked --lib policy::logical::tests::hash_collision_only_adds_candidates
+          cargo test --release --offline --locked --lib policy::domain_pattern::borrowed_validation_tests::borrowed_domain_pattern_matches_legacy_host_name_admission
       - name: Owned-buffer versioned admission and old ABI golden
         if: ${{ !cancelled() }}
         working-directory: native/weave-core
@@ -90,20 +91,25 @@ jobs:
         run: |
           cargo test --release --offline --locked --lib policy::groups::snapshot_tests::borrowed_snapshot_does_not_share_installable_rules_ownership
           cargo test --release --offline --locked --doc SelectionSnapshot
-      - name: Matched offline materialized provider resource profile
+      - name: Matched offline borrowed validation resource profile
         if: ${{ !cancelled() }}
         working-directory: native/weave-core
         shell: bash
         run: |
           set -euo pipefail
-          baseline=f1c8b484839f59fffa78e189a938cb26119ab2b7
-          git merge-base --is-ancestor "$baseline" HEAD
-          old="$RUNNER_TEMP/weave-materialized-baseline"
-          mkdir "$old"
-          git -C "$(git rev-parse --show-toplevel)" archive "$baseline" native/weave-core | tar -x -C "$old"
-          cp examples/materialized_profile.rs "$old/native/weave-core/examples/materialized_profile.rs"
-          cmp examples/materialized_profile.rs "$old/native/weave-core/examples/materialized_profile.rs"
-          CARGO_TARGET_DIR="$old/target" cargo build --manifest-path "$old/native/weave-core/Cargo.toml" --release --offline --locked --example materialized_profile
+          original=f1c8b484839f59fffa78e189a938cb26119ab2b7
+          streaming=da021e8bb62cd570e4071f019156f7364e8b9d8b
+          for version in original streaming; do
+            baseline="${!version}"
+            git merge-base --is-ancestor "$baseline" HEAD
+            old="$RUNNER_TEMP/weave-materialized-$version"
+            mkdir "$old"
+            git -C "$(git rev-parse --show-toplevel)" archive "$baseline" native/weave-core | tar -x -C "$old"
+            cp examples/materialized_profile.rs "$old/native/weave-core/examples/materialized_profile.rs"
+            cmp examples/materialized_profile.rs "$old/native/weave-core/examples/materialized_profile.rs"
+            CARGO_TARGET_DIR="$old/target" cargo build --manifest-path "$old/native/weave-core/Cargo.toml" --release --offline --locked --example materialized_profile
+            mkdir -p target
+            cp "$old/target/release/examples/materialized_profile" "target/materialized-profile-$version"
+          done
           cargo build --release --offline --locked --example materialized_profile
-          cp "$old/target/release/examples/materialized_profile" target/materialized-profile-before
           python3 validation/profile_materialized.py

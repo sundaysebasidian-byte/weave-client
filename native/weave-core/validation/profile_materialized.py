@@ -4,12 +4,13 @@ import re
 import statistics
 import subprocess
 
-BIN = {"before": "./target/materialized-profile-before",
+BIN = {"original": "./target/materialized-profile-original",
+       "streaming": "./target/materialized-profile-streaming",
        "after": "./target/release/examples/materialized_profile"}
 SCENARIOS = (("mixed", 1000), ("domain", 100000),
              ("mixed", 100000), ("unused", 100000))
-ORDERS = (("before", "after"), ("after", "before"),
-          ("before", "after"), ("after", "before"))
+ORDERS = (("original", "streaming", "after"), ("after", "streaming", "original"),
+          ("streaming", "after", "original"), ("original", "after", "streaming"))
 KEYS = ("bytes", "compile_ns", "compile_ticks", "input_rss_kib", "compile_rss_kib",
         "retained_rss_kib", "lookup_ns", "lookup_rss_kib", "queries", "matched")
 FIELDS = KEYS[:-2] + ("peak_rss_kib", "cpu_seconds")
@@ -40,8 +41,8 @@ for scenario, count in SCENARIOS:
     observations = []
     for index, order in enumerate(ORDERS):
         pair = {version: run(version, scenario, count) for version in order}
-        assert pair["before"]["bytes"] == pair["after"]["bytes"]
-        assert pair["before"]["matched"] == pair["after"]["matched"]
+        assert len({result["bytes"] for result in pair.values()}) == 1
+        assert len({result["matched"] for result in pair.values()}) == 1
         observations.append(pair)
         print("MATERIALIZED_PAIR", json.dumps({"scenario": scenario, "count": count,
                                                "pair": index + 1, "order": order, **pair},
@@ -52,9 +53,10 @@ for scenario, count in SCENARIOS:
             version: statistics.median(pair[version][field] for pair in observations)
             for version in BIN
         }
-        summary[field]["paired_delta"] = statistics.median(
-            pair["after"][field] - pair["before"][field] for pair in observations
-        )
+        for reference in ("original", "streaming"):
+            summary[field]["paired_delta_" + reference] = statistics.median(
+                pair["after"][field] - pair[reference][field] for pair in observations
+            )
     print("MATERIALIZED_SUMMARY", json.dumps({"scenario": scenario, "count": count, **summary},
                                              sort_keys=True))
-print("WEAVE_CORE_MATERIALIZED_PROFILE_GREEN pairs=16 processes=32 queries=65536")
+print("WEAVE_CORE_MATERIALIZED_BORROWED_PROFILE_GREEN triples=16 processes=48 queries=98304")

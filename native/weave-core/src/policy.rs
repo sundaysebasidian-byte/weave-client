@@ -271,6 +271,11 @@ impl Rules {
 }
 
 pub(crate) fn domain(input: &str) -> Option<String> {
+    domain_candidate(input).map(str::to_ascii_lowercase)
+}
+
+/// The same validated spelling, without allocating the normalized name.
+fn domain_candidate(input: &str) -> Option<&str> {
     let value = input.strip_suffix('.').unwrap_or(input);
     if value.len() > 253
         || value.split('.').any(|label| {
@@ -285,7 +290,7 @@ pub(crate) fn domain(input: &str) -> Option<String> {
     {
         return None;
     }
-    Some(value.to_ascii_lowercase())
+    Some(value)
 }
 
 #[derive(Clone, PartialEq, Eq)]

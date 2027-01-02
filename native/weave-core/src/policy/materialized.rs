@@ -1,6 +1,6 @@
 //! Already materialized, bounded host rule-set entries. This layer performs
 //! no provider downloads, file reads, DNS resolution or callbacks.
-use super::{domain, domain_pattern, network_key, InvalidLine};
+use super::{domain_candidate, domain_pattern, network_key, InvalidLine};
 use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
 
@@ -34,8 +34,15 @@ pub(super) enum ClassicalEntry {
     Port(u16, u16),
 }
 
-impl ClassicalEntry {
-    pub(super) fn parse(entry: &str) -> Option<Self> {
+enum ClassicalRow<'a> {
+    Domain { suffix: bool, name: &'a str },
+    Keyword(&'a str),
+    Ip(IpAddr, u32),
+    Port(u16, u16),
+}
+
+impl<'a> ClassicalRow<'a> {
+    fn parse(entry: &'a str) -> Option<Self> {
         if !entry.bytes().all(|b| (32..=126).contains(&b)) {
             return None;
         }
@@ -49,7 +56,7 @@ impl ClassicalEntry {
         match (kind, option) {
             ("DOMAIN" | "DOMAIN-SUFFIX", None) if !value.ends_with('.') => Some(Self::Domain {
                 suffix: kind == "DOMAIN-SUFFIX",
-                name: domain(value)?,
+                name: domain_candidate(value)?,
             }),
             ("DOMAIN-KEYWORD", None)
                 if (1..=128).contains(&value.len())
@@ -57,7 +64,7 @@ impl ClassicalEntry {
                         .bytes()
                         .all(|b| b.is_ascii_alphanumeric() || b"_.@!+-".contains(&b)) =>
             {
-                Some(Self::Keyword(value.to_ascii_lowercase()))
+                Some(Self::Keyword(value))
             }
             ("IP-CIDR" | "IP-CIDR6", Some("no-resolve")) => {
                 let (addr, length) = value.split_once('/')?;
@@ -89,6 +96,24 @@ impl ClassicalEntry {
             }
             _ => None,
         }
+    }
+}
+
+impl ClassicalEntry {
+    pub(super) fn parse(entry: &str) -> Option<Self> {
+        Some(match ClassicalRow::parse(entry)? {
+            ClassicalRow::Domain { suffix, name } => Self::Domain {
+                suffix,
+                name: name.to_ascii_lowercase(),
+            },
+            ClassicalRow::Keyword(value) => Self::Keyword(value.to_ascii_lowercase()),
+            ClassicalRow::Ip(addr, len) => Self::Ip(addr, len),
+            ClassicalRow::Port(lo, hi) => Self::Port(lo, hi),
+        })
+    }
+
+    fn validate(entry: &str) -> bool {
+        ClassicalRow::parse(entry).is_some()
     }
 }
 
@@ -219,9 +244,9 @@ impl<'a> Prepared<'a> {
         for (index, set) in inputs().enumerate() {
             for (entry, value) in set.entries.iter().enumerate() {
                 let valid = match set.kind {
-                    Kind::Domain => domain_pattern::parse(value).is_some(),
+                    Kind::Domain => domain_pattern::validate(value),
                     Kind::Ip => parse_ip(value).is_some(),
-                    Kind::Classical => ClassicalEntry::parse(value).is_some(),
+                    Kind::Classical => ClassicalEntry::validate(value),
                 };
                 if !valid {
                     return Err(MaterializedError::InvalidEntry {
