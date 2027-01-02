@@ -184,11 +184,7 @@ fn run(
                     let mut queue = incoming.lock().unwrap();
                     let tunnels = queue.as_mut().unwrap();
                     let requested = trim.requested.swap(false, Ordering::AcqRel);
-                    if requested
-                        && sessions.is_empty()
-                        && outstanding == 0
-                        && tunnels.is_empty()
-                    {
+                    if requested && sessions.is_empty() && outstanding == 0 && tunnels.is_empty() {
                         scratch = Vec::new();
                         *sessions = HashMap::new();
                         deadlines = Deadlines::new();
@@ -198,7 +194,8 @@ fn run(
                     }
                     #[cfg(test)]
                     {
-                        trim.scratch_bytes.store(scratch.capacity(), Ordering::SeqCst);
+                        trim.scratch_bytes
+                            .store(scratch.capacity(), Ordering::SeqCst);
                         if requested {
                             trim.attempts.fetch_add(1, Ordering::SeqCst);
                         }
@@ -297,7 +294,9 @@ mod trim_tests {
 
     fn pair(core: &Core, listener: &TcpListener) -> (TcpStream, TcpStream) {
         let mut client = TcpStream::connect(core.addr()).unwrap();
-        client.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        client
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
         write!(
             client,
             "CONNECT {} HTTP/1.1\r\n\r\n",
@@ -340,8 +339,8 @@ mod trim_tests {
     fn explicit_trim_keeps_active_relay_and_reclaims_only_idle_scratch() {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         listener.set_nonblocking(true).unwrap();
-        let core = Core::bind_with_relays(0, Policy::compile("MATCH,DIRECT").unwrap(), 8, 1)
-            .unwrap();
+        let core =
+            Core::bind_with_relays(0, Policy::compile("MATCH,DIRECT").unwrap(), 8, 1).unwrap();
         let sender = core.relay_senders[0].upgrade().unwrap();
         let (client, peer) = pair(&core, &listener);
         until(|| sender.trim.scratch_bytes.load(SeqCst) >= 128 * 1024);

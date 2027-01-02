@@ -16,6 +16,8 @@ on:
       - 'native/weave-core/tests/dns.rs'
       - 'native/weave-core/tests/encrypted.rs'
       - 'native/weave-core/examples/compare.rs'
+      - 'native/weave-core/examples/profile_trim_child.rs'
+      - 'native/weave-core/validation/profile_trim_windows.py'
       - 'native/weave-core/validation/profile_windows.py'
       - 'native/weave-core/tests/udp.rs'
       - 'native/weave-core/tests/transport.rs'
@@ -35,7 +37,7 @@ permissions:
 jobs:
   policy:
     runs-on: windows-2025
-    timeout-minutes: 5
+    timeout-minutes: 7
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -58,3 +60,11 @@ jobs:
           cargo test --release --offline --locked --lib relay::trim_tests
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --release --offline --locked --test transport
+      - name: Matched explicit trim versus no-op profile
+        working-directory: native/weave-core
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          cargo build --release --offline --locked --example compare --example profile_trim_child
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python validation/profile_trim_windows.py

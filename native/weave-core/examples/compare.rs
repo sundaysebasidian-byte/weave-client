@@ -587,7 +587,7 @@ fn measure(
     udp: SocketAddr,
 ) {
     let lines = rules();
-    let (child, addr) = start_proxy(program, dir, label, &lines, "");
+    let (mut child, addr) = start_proxy(program, dir, label, &lines, "");
     let pid = child.0.id();
     if profile_enabled() {
         sample(pid, round, label, "idle_start");
@@ -640,6 +640,26 @@ fn measure(
     if profile_enabled() {
         sleep(SETTLE);
         sample(pid, round, label, "all_closed");
+        if matches!(label, "trim" | "control") {
+            let action: &[u8] = if label == "trim" {
+                b"trim\n"
+            } else {
+                b"noop\n"
+            };
+            child.0.stdin.as_mut().unwrap().write_all(action).unwrap();
+            sleep(SETTLE);
+            sample(pid, round, label, "after_action");
+            child.0.stdin.as_mut().unwrap().write_all(b"stop\n").unwrap();
+            let start = Instant::now();
+            loop {
+                if let Some(status) = child.0.try_wait().unwrap() {
+                    assert!(status.success(), "owned trim profile child failed to stop");
+                    break;
+                }
+                assert!(start.elapsed() < LIMIT, "owned trim profile child did not stop");
+                sleep(Duration::from_millis(20));
+            }
+        }
     }
 }
 
@@ -650,6 +670,28 @@ mod soak;
 
 fn main() {
     let args: Vec<_> = env::args().collect();
+    if let [_, flag, fixture, directory] = args.as_slice() {
+        if flag == "--trim-profile" {
+            assert!(
+                cfg!(windows) && env::var_os("WEAVE_CORE_PROFILE_COMPARE").is_some(),
+                "trim profile is an explicit Windows QA mode"
+            );
+            PROFILE_ACTIVE.store(true, std::sync::atomic::Ordering::Relaxed);
+            let dir = Path::new(directory);
+            assert!(dir.is_absolute());
+            fs::create_dir(dir).unwrap();
+            let dest = comparison_echo();
+            let udp = udp_echo();
+            for round in 1..=4 {
+                let actions = ["trim", "control"];
+                for offset in 0..2 {
+                    let label = actions[(round - 1 + offset) % 2];
+                    measure(fixture, dir, label, round, dest, udp);
+                }
+            }
+            return;
+        }
+    }
     if let [_, flag, weave, reference, directory] = args.as_slice() {
         if flag == "--profile" {
             assert!(
