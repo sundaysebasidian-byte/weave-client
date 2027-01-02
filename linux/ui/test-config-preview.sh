@@ -555,11 +555,90 @@ close_app
 cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n') "$template_file"
 test "$(sha256sum "$exported")" = "$export_sha"
 echo WEAVE_HOME_REMEMBER_NATIVE_GREEN explicit-opt-in restart-preview-only forget-current-preserved restart-absent delete-stale-refused explicit-forget no-execution
+# Independent current-session undo journey after every previous gate.
+restart_app undo-start
+xdotool key --clearmodifiers alt+m
+wait_marker 'WEAVE_TEMPLATE_LIST_READY count=0'
+sleep .3
+manual_port 42431
+xdotool key --clearmodifiers alt+r
+wait_marker 'WEAVE_TEMPLATE_MANUAL_REVIEW create'
+xdotool key --clearmodifiers space
+wait_marker 'WEAVE_TEMPLATE_MANUAL_COMMITTED create'
+cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n42431\n') "$template_file"
+before_undo="$(app_state)"
+xdotool key --clearmodifiers alt+d
+wait_marker WEAVE_TEMPLATE_DELETE_REVIEW_OK
+xdotool key --clearmodifiers space
+wait_marker 'WEAVE_TEMPLATE_DELETE_OK count=0'
+cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n') "$template_file"
+after_delete="$(app_state)"
+xdotool key --clearmodifiers alt+z
+wait_marker WEAVE_TEMPLATE_UNDO_REVIEW
+test "$(app_state)" = "$after_delete"
+# Reverse Tab visits the real cancel button in the two-button action row.
+xdotool key --clearmodifiers shift+Tab
+xdotool key --clearmodifiers space
+wait_marker WEAVE_TEMPLATE_UNDO_CANCELLED
+test "$(app_state)" = "$after_delete"
+undo_review_before="$(grep -Fxc WEAVE_TEMPLATE_UNDO_REVIEW "$work/preview.log")"
+xdotool key --clearmodifiers alt+z
+wait_new_marker WEAVE_TEMPLATE_UNDO_REVIEW "$undo_review_before"
+xdotool key --clearmodifiers alt+z
+sleep .2
+if grep -Fxq WEAVE_TEMPLATE_UNDO_DISPATCH "$work/preview.log"; then exit 1; fi
+test "$(app_state)" = "$after_delete"
+xdotool key --clearmodifiers space
+wait_marker 'WEAVE_TEMPLATE_UNDO_COMMITTED count=1'
+test "$(app_state)" = "$before_undo"
+# Replacement has a different exact inverse; do not silently reselect it.
+manual_port 42432
+xdotool key --clearmodifiers alt+e
+wait_marker 'WEAVE_TEMPLATE_MANUAL_REVIEW replace'
+xdotool key --clearmodifiers space
+wait_marker 'WEAVE_TEMPLATE_MANUAL_COMMITTED replace'
+cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n42432\n') "$template_file"
+undo_review_before="$(grep -Fxc WEAVE_TEMPLATE_UNDO_REVIEW "$work/preview.log")"
+xdotool key --clearmodifiers alt+z
+wait_new_marker WEAVE_TEMPLATE_UNDO_REVIEW "$undo_review_before"
+undo_done_before="$(grep -Fxc 'WEAVE_TEMPLATE_UNDO_COMMITTED count=1' "$work/preview.log")"
+xdotool key --clearmodifiers space
+wait_new_marker 'WEAVE_TEMPLATE_UNDO_COMMITTED count=1' "$undo_done_before"
+test "$(app_state)" = "$before_undo"
+# A second cooperative fixture writer changes the post-delete snapshot
+# after review. Confirmation must fail closed, preserving its exact bytes.
+delete_review_before="$(grep -Fxc WEAVE_TEMPLATE_DELETE_REVIEW_OK "$work/preview.log")"
+xdotool key --clearmodifiers alt+d
+wait_new_marker WEAVE_TEMPLATE_DELETE_REVIEW_OK "$delete_review_before"
+delete_count="$(grep -Fxc 'WEAVE_TEMPLATE_DELETE_OK count=0' "$work/preview.log")"
+xdotool key --clearmodifiers space
+wait_new_marker 'WEAVE_TEMPLATE_DELETE_OK count=0' "$delete_count"
+undo_review_before="$(grep -Fxc WEAVE_TEMPLATE_UNDO_REVIEW "$work/preview.log")"
+xdotool key --clearmodifiers alt+z
+wait_new_marker WEAVE_TEMPLATE_UNDO_REVIEW "$undo_review_before"
+(umask 077; printf 'WEAVE_LOCAL_TEMPLATES_V1\n42433\n' >"$template_dir/.r33-external")
+mv -T -- "$template_dir/.r33-external" "$template_file"
+outside_undo="$(app_state)"
+xdotool key --clearmodifiers space
+wait_marker 'WEAVE_TEMPLATE_UNDO_REJECTED Conflict'
+test "$(app_state)" = "$outside_undo"
+close_app
+restart_app undo-restart
+test "$(app_state)" = "$outside_undo"
+xdotool key --clearmodifiers alt+m
+wait_marker 'WEAVE_TEMPLATE_LIST_READY count=1'
+sleep .3
+xdotool key --clearmodifiers alt+z
+sleep .3
+if grep -Fxq WEAVE_TEMPLATE_UNDO_REVIEW "$work/preview.log"; then exit 1; fi
+test "$(app_state)" = "$outside_undo"
+close_app
+echo WEAVE_TEMPLATE_UNDO_NATIVE_GREEN actual-review-cancel-delete-replace-undo stale-refused session-only no-auto-use
 echo 'WEAVE_TEMPLATE_EXPORT_ROUNDTRIP_NATIVE_GREEN explicit-local-save cancel no-overwrite exact-canonical-private-file reimport-save-restart-apply-delete'
 echo 'WEAVE_TEMPLATE_MANUAL_NATIVE_GREEN actual-entry invalid-duplicate explicit-review-create-restart-apply replace-restart-apply-delete unchanged-v1'
 test "$(label_state)" = "$label_before"
 test "$(sha256sum "$valid" "$reordered" "$bad" "$large")" = "$input_before"
-for log in "$work/preview.log" "$work/saved-prior.log" "$work/deleted-prior.log" "$work/manual-created-prior.log" "$work/manual-replaced-prior.log" "$work/exported-reimported-prior.log" "$work/remembered-first-prior.log" "$work/remembered-forgotten-prior.log" "$work/remembered-stale-prior.log"; do
+for log in "$work/preview.log" "$work/saved-prior.log" "$work/deleted-prior.log" "$work/manual-created-prior.log" "$work/manual-replaced-prior.log" "$work/exported-reimported-prior.log" "$work/remembered-first-prior.log" "$work/remembered-forgotten-prior.log" "${work}/remembered-stale-prior.log" "$work/undo-start-prior.log" "$work/undo-restart-prior.log"; do
   grep -E '^WEAVE_(TEMPLATE_|HOME_REMEMBER_|HOME_TEMPLATE_)' "$log"
 done
 echo 'WEAVE_TEMPLATE_NATIVE_GREEN verified-file explicit-save ordinary-close restart-list delete-review confirm-delete restart-empty unchanged-v1-and-input'

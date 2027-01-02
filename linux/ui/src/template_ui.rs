@@ -9,6 +9,12 @@ use weave_linux_foundation::{fixture_config::FixtureConfig,
 pub enum SavedPreview { Loading, Applied(FixtureConfig), Rejected, Cleared }
 
 #[derive(Clone)]
+struct UndoCandidate {
+    after:TemplateSnapshot,
+    inverse:TemplateMutation,
+}
+
+#[derive(Clone)]
 pub struct Templates {
     store:Option<TemplateStore>,
     preview:Rc<Cell<Option<FixtureConfig>>>,
@@ -49,6 +55,14 @@ pub struct Templates {
     manual_review:Rc<RefCell<Option<(TemplateSnapshot,TemplateMutation)>>>,
     preflight_generation:Rc<Cell<u64>>,
     status:gtk::Label,
+    undo:Rc<RefCell<Option<UndoCandidate>>>,
+    undo_reviewed:Rc<Cell<bool>>,
+    undo_focus_generation:Rc<Cell<u64>>,
+    undo_panel:gtk::Box,
+    undo_review:gtk::Button,
+    undo_confirm:gtk::Button,
+    undo_cancel:gtk::Button,
+    undo_status:gtk::Label,
 }
 impl Templates {
     pub fn build(directory:Option<PathBuf>,on_preview:impl Fn(SavedPreview)+'static)->(gtk::Box,gtk::Box,Self) {
@@ -108,13 +122,23 @@ impl Templates {
         manual_panel.set_child(Some(&manual_body));
         manual_panel.set_expanded(false);
         panel.append(&manual_panel);
+        let undo_panel=gtk::Box::new(gtk::Orientation::Vertical,8);
+        let undo_review=gtk::Button::with_label("审阅撤销 (Alt+Z)");
+        let undo_confirm=gtk::Button::with_label("确认恢复（点击或空格）");
+        let undo_cancel=gtk::Button::with_label("取消审阅");
+        let undo_status=super::label("仅本次会话可恢复上次修改；刷新或下一次保存后失效。","muted");
+        let undo_actions=gtk::Box::new(gtk::Orientation::Horizontal,8);
+        undo_actions.set_homogeneous(true);undo_actions.append(&undo_cancel);undo_actions.append(&undo_confirm);
+        undo_panel.append(&undo_status);undo_panel.append(&undo_review);undo_panel.append(&undo_actions);
+        undo_panel.set_visible(false);panel.append(&undo_panel);
         panel.set_visible(false);body.append(&panel);
         let status=super::label("尚未保存；查看列表不会创建资料。","muted");
         body.append(&status);
         let h=Self{store,preview:Rc::new(Cell::new(None)),external_preview_busy:Rc::new(Cell::new(false)),
             applied_port:Rc::new(Cell::new(None)),applied_review:Rc::new(RefCell::new(None)),home_generation:Rc::new(Cell::new(0)),home_status,home_check,remembered:Rc::new(RefCell::new(None)),remember_status,home_remember,home_forget,on_preview:Rc::new(on_preview),busy:Rc::new(Cell::new(false)),
             writing:Rc::new(Cell::new(false)),close_after:Rc::new(Cell::new(false)),window:Rc::new(glib::WeakRef::new()),
-            snapshot:Rc::new(RefCell::new(None)),delete_review:Rc::new(Cell::new(None)),save,manage,panel,list,delete,apply,export,export_status,export_dialog:Rc::new(RefCell::new(None)),preflight,preflight_status,manual_panel,manual_input,manual_create,manual_replace,manual_confirm,manual_status,manual_review:Rc::new(RefCell::new(None)),preflight_generation:Rc::new(Cell::new(0)),status};
+            snapshot:Rc::new(RefCell::new(None)),delete_review:Rc::new(Cell::new(None)),save,manage,panel,list,delete,apply,export,export_status,export_dialog:Rc::new(RefCell::new(None)),preflight,preflight_status,manual_panel,manual_input,manual_create,manual_replace,manual_confirm,manual_status,manual_review:Rc::new(RefCell::new(None)),preflight_generation:Rc::new(Cell::new(0)),status,
+            undo:Rc::new(RefCell::new(None)),undo_reviewed:Rc::new(Cell::new(false)),undo_focus_generation:Rc::new(Cell::new(0)),undo_panel,undo_review,undo_confirm,undo_cancel,undo_status};
         {
             let this=h.clone();h.home_check.connect_clicked(move |_|this.check_home());
         }
@@ -167,6 +191,15 @@ impl Templates {
                 this.controls();
             });
         }
+        {
+            let this=h.clone();h.undo_review.connect_clicked(move |_|this.review_undo());
+        }
+        {
+            let this=h.clone();h.undo_confirm.connect_clicked(move |_|this.confirm_undo());
+        }
+        {
+            let this=h.clone();h.undo_cancel.connect_clicked(move |_|this.cancel_undo_review());
+        }
         h.controls();
         h.restore_remembered();
         (body,home,h)
@@ -201,6 +234,11 @@ impl Templates {
         self.manual_replace.set_sensitive(manual&&self.selected().is_some());
         self.manual_confirm.set_sensitive(manual&&self.manual_review.borrow().is_some());
         self.list.set_sensitive(ready);
+        let undo_available=self.undo.borrow().is_some();
+        self.undo_panel.set_visible(undo_available);
+        self.undo_review.set_sensitive(ready&&!self.external_preview_busy.get()&&undo_available);
+        self.undo_confirm.set_sensitive(ready&&!self.external_preview_busy.get()&&undo_available&&self.undo_reviewed.get());
+        self.undo_cancel.set_sensitive(ready&&undo_available&&self.undo_reviewed.get());
     }
     pub fn set_preview(&self,value:Option<FixtureConfig>) {
         self.clear_manual();
@@ -251,6 +289,7 @@ impl Templates {
     }
     pub fn activate_manual_create(&self){self.manual_create.emit_clicked();}
     pub fn activate_manual_replace(&self){self.manual_replace.emit_clicked();}
+    pub fn activate_undo_review(&self){self.undo_review.emit_clicked();}
     pub fn set_external_preview_busy(&self,busy:bool){self.external_preview_busy.set(busy);self.controls();}
     fn clear_applied(&self){
         self.clear_home();
@@ -284,6 +323,7 @@ impl Templates {
         }
     }
     fn invalidate_list(&self){
+        self.clear_undo();
         self.clear_manual();
         self.clear_preflight();
         self.snapshot.borrow_mut().take();
@@ -779,6 +819,7 @@ impl Templates {
         let Some(store)=self.store.clone() else{return;};
         let Some((expected,mutation))=self.manual_review.borrow_mut().take() else{return;};
         let replacing=matches!(mutation,TemplateMutation::Replace{..});
+        let inverse=match mutation{TemplateMutation::Replace{old,new}=>FixtureConfig::from_port(old).ok().map(|value|TemplateMutation::Replace{old:new.port(),new:value}),_=>None};
         self.begin_write();
         self.manual_status.set_text("正在提交已审阅的端口修改…");
         if Self::smoke(){eprintln!("WEAVE_TEMPLATE_MANUAL_DISPATCH {}",if replacing{"replace"}else{"create"});}
@@ -786,7 +827,7 @@ impl Templates {
         glib::MainContext::default().spawn_local(async move{
             let result=gio::spawn_blocking(move ||store.mutate(&expected,mutation)).await.unwrap_or(Err(LocalError::Io));
             let outcome=result.as_ref().map(|_|()).map_err(|e|*e);
-            h.finish_write(result,true);
+            h.finish_write(result,true,inverse);
             match outcome{
                 Ok(())=>{
                     h.manual_input.set_text("");
@@ -809,7 +850,7 @@ impl Templates {
                 let current=store.load()?;
                 store.mutate(&current,TemplateMutation::Save(value))
             }).await.unwrap_or(Err(LocalError::Io));
-            h.finish_write(result,true);
+            h.finish_write(result,true,None);
         });
     }
     fn delete(&self) {
@@ -832,10 +873,102 @@ impl Templates {
         glib::MainContext::default().spawn_local(async move {
             let result=gio::spawn_blocking(move ||store.mutate(&expected,TemplateMutation::Delete(port)))
                 .await.unwrap_or(Err(LocalError::Io));
-            h.finish_write(result,false);
+            h.finish_write(result,false,FixtureConfig::from_port(port).ok().map(TemplateMutation::Save));
+        });
+    }
+    fn clear_undo(&self){
+        self.undo.borrow_mut().take();
+        self.undo_focus_generation.set(self.undo_focus_generation.get().wrapping_add(1));
+        self.undo_reviewed.set(false);
+        self.undo_panel.set_visible(false);
+    }
+    fn undo_description(inverse:TemplateMutation)->Option<String>{
+        match inverse{
+            TemplateMutation::Save(value)=>Some(format!("恢复刚删除的直连端口 {}。",value.port())),
+            TemplateMutation::Replace{old,new}=>Some(format!("将直连端口 {old} 恢复为原来的 {}。",new.port())),
+            TemplateMutation::Delete(_)=>None,
+        }
+    }
+    fn offer_undo(&self,after:TemplateSnapshot,inverse:TemplateMutation){
+        let Some(text)=Self::undo_description(inverse)else{return;};
+        *self.undo.borrow_mut()=Some(UndoCandidate{after,inverse});
+        self.undo_focus_generation.set(self.undo_focus_generation.get().wrapping_add(1));
+        self.undo_reviewed.set(false);
+        self.undo_status.set_text(&format!("可{text} 仅本次会话；刷新或下一次保存后失效。"));
+        self.controls();
+    }
+    fn review_undo(&self){
+        if self.busy.get()||!self.undo_review.is_sensitive(){return;}
+        let Some(candidate)=self.undo.borrow().clone()else{return;};
+        let Some(text)=Self::undo_description(candidate.inverse)else{return;};
+        self.undo_reviewed.set(true);
+        self.undo_status.set_text(&format!("{text} 确认前不写入；不会选用、连接或运行核心。"));
+        self.controls();
+        let generation=self.undo_focus_generation.get().wrapping_add(1);
+        self.undo_focus_generation.set(generation);
+        self.undo_confirm.grab_focus();
+        if Self::focus_in_subtree(&self.undo_confirm){
+            if Self::smoke(){eprintln!("WEAVE_TEMPLATE_UNDO_REVIEW");}
+            return;
+        }
+        // A real GTK focus target is required; the row may still be laid
+        // out after the preceding asynchronous commit exposed it.
+        let h=self.clone();let mut attempts=0;
+        glib::timeout_add_local(std::time::Duration::from_millis(50),move ||{
+            if h.undo_focus_generation.get()!=generation||!h.undo_panel.is_mapped()||!h.undo_confirm.is_sensitive()||!h.undo_reviewed.get(){return glib::ControlFlow::Break;}
+            attempts+=1;
+            if h.undo_confirm.is_mapped(){
+                h.undo_confirm.grab_focus();
+                if Self::focus_in_subtree(&h.undo_confirm){
+                    if Self::smoke(){eprintln!("WEAVE_TEMPLATE_UNDO_REVIEW");}
+                    return glib::ControlFlow::Break;
+                }
+            }
+            if attempts>=12{return glib::ControlFlow::Break;}
+            glib::ControlFlow::Continue
+        });
+    }
+    fn cancel_undo_review(&self){
+        if !self.undo_cancel.is_sensitive(){return;}
+        let Some(candidate)=self.undo.borrow().clone()else{return;};
+        self.offer_undo(candidate.after,candidate.inverse);
+        self.undo_review.grab_focus();
+        if Self::smoke(){eprintln!("WEAVE_TEMPLATE_UNDO_CANCELLED");}
+    }
+    fn confirm_undo(&self){
+        if self.busy.get()||!self.undo_confirm.is_sensitive(){return;}
+        let Some(store)=self.store.clone()else{return;};
+        let Some(candidate)=self.undo.borrow_mut().take()else{return;};
+        self.begin_write();
+        self.status.set_text("正在确认恢复上次模板修改…");
+        if Self::smoke(){eprintln!("WEAVE_TEMPLATE_UNDO_DISPATCH");}
+        let h=self.clone();
+        glib::MainContext::default().spawn_local(async move{
+            let result=gio::spawn_blocking(move ||store.mutate(&candidate.after,candidate.inverse)).await.unwrap_or(Err(LocalError::Io));
+            h.busy.set(false);h.writing.set(false);
+            let close=h.close_after.replace(false);
+            match result{
+                Ok(snapshot)=>{
+                    let count=snapshot.ports().len();
+                    h.update_list(snapshot.clone());
+                    if h.remembered.borrow().as_ref().is_some_and(|record|record.port().is_some()&&record.matches_saved(&snapshot)){
+                        h.remember_status.set_text("原有记住项与恢复后的保存列表一致；仍按原明确记住的规则，当前未自动选用。");
+                    }
+                    h.status.set_text(&format!("已恢复上次修改，现有 {count} 项。未启用连接。"));
+                    if Self::smoke(){eprintln!("WEAVE_TEMPLATE_UNDO_COMMITTED count={count}");}
+                }
+                Err(error)=>{
+                    h.invalidate_list();h.clear_applied();
+                    h.status.set_text(&format!("恢复未确认：{}。请刷新核对实际保存列表。",error.message()));
+                    if Self::smoke(){eprintln!("WEAVE_TEMPLATE_UNDO_REJECTED {:?}",error);}
+                }
+            }
+            h.controls();
+            if close{if let Some(window)=h.window.upgrade(){window.close();}}
         });
     }
     fn begin_write(&self){
+        self.clear_undo();
         self.invalidate_home_readiness();
         self.clear_manual();
         self.clear_preflight();
@@ -843,13 +976,14 @@ impl Templates {
         self.close_after.set(false);
         self.controls();
     }
-    fn finish_write(&self,result:Result<TemplateSnapshot,LocalError>,saving:bool) {
+    fn finish_write(&self,result:Result<TemplateSnapshot,LocalError>,saving:bool,inverse:Option<TemplateMutation>) {
         self.writing.set(false);self.busy.set(false);
         let close=self.close_after.replace(false);
         match result {
             Ok(snapshot)=>{
                 let count=snapshot.ports().len();
-                self.update_list(snapshot);
+                self.update_list(snapshot.clone());
+                if !close{if let Some(inverse)=inverse{self.offer_undo(snapshot,inverse);}}
                 self.status.set_text(&format!("{}已确认，现有 {count} 项。未运行核心。",if saving {"保存"}else{"删除"}));
                 if Self::smoke() {
                     eprintln!("WEAVE_TEMPLATE_{}_OK count={count}",if saving {"SAVE"}else{"DELETE"});
