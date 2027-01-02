@@ -80,9 +80,18 @@ jobs:
         run: |
           cargo build --release --offline --locked --example weave_lab
           python3 validation/check_host_projection.py
-      - name: Matched offline mixed Boolean policy resource profile
+      - name: Matched offline mixed Boolean optimization resource profile
         if: ${{ !cancelled() }}
         working-directory: native/weave-core
+        shell: bash
         run: |
+          set -euo pipefail
+          baseline=4260268a389ee818936f943072adf1c30eadca90
+          git merge-base --is-ancestor "$baseline" HEAD
+          old="$RUNNER_TEMP/weave-mixed-logic-baseline"
+          mkdir "$old"
+          git -C "$(git rev-parse --show-toplevel)" archive "$baseline" native/weave-core | tar -x -C "$old"
+          CARGO_TARGET_DIR="$old/target" cargo build --manifest-path "$old/native/weave-core/Cargo.toml" --release --offline --locked --example logic_profile
           cargo build --release --offline --locked --example logic_profile
-          python3 validation/profile_logic_mixed.py
+          cp "$old/target/release/examples/logic_profile" target/logic-profile-before
+          python3 validation/profile_logic_optimization.py

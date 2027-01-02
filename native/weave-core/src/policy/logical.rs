@@ -1,10 +1,13 @@
 //! Bounded boolean conditions in the normalized spelling emitted by
 //! RouteExpression. No general expression language, resolver or callbacks.
 use super::{domain, domain_pattern::FixedPattern, Hit, Host, Network};
-use std::collections::HashMap;
+use std::collections::{hash_map::RandomState, HashMap};
+use std::hash::BuildHasher;
 
 const MAX_NODES: usize = 96;
 const MAX_DEPTH: usize = 32;
+const INDEX_MIN: usize = 256;
+const MAX_INDEX_ENTRIES: usize = 200_000;
 
 enum Step {
     Exact(String),
@@ -199,6 +202,46 @@ impl Logical {
         None
     }
 
+    /// Finite overapproximation of names necessary for a true expression.
+    /// Unknown means no finite exact-name filter was established. In AND,
+    /// any finite child is necessary; OR must cover both; NOT is unknown.
+    /// This never replaces evaluating the original expression.
+    fn necessary_names(&self) -> Option<Vec<&str>> {
+        let mut stack: Vec<Option<Vec<&str>>> = Vec::new();
+        for step in &self.steps {
+            match step {
+                Step::Exact(name) => stack.push(Some(vec![name.as_str()])),
+                Step::All(count) => {
+                    let start = stack.len() - count;
+                    let best = stack
+                        .drain(start..)
+                        .flatten()
+                        .min_by_key(|names| names.len());
+                    stack.push(best);
+                }
+                Step::Any => {
+                    let right = stack.pop()?;
+                    let left = stack.pop()?;
+                    let union = match (left, right) {
+                        (Some(mut left), Some(right)) => {
+                            left.extend(right);
+                            Some(left)
+                        }
+                        _ => None,
+                    };
+                    stack.push(union);
+                }
+                Step::Not => {
+                    let _ = stack.pop()?;
+                    stack.push(None);
+                }
+                _ => stack.push(None),
+            }
+        }
+        debug_assert_eq!(stack.len(), 1);
+        stack.pop().flatten()
+    }
+
     fn matches(&self, host: &Host, port: u16, network: Network) -> bool {
         let mut stack = [false; MAX_NODES];
         let mut top = 0;
@@ -239,5 +282,133 @@ impl Logical {
         if self.hit.line < best.line && self.matches(host, port, network) {
             *best = self.hit;
         }
+    }
+}
+
+/// Compact candidate index, preserving all original ASTs. A keyed hash
+/// collision can only add work because every candidate is evaluated fully.
+struct LogicalIndex {
+    hasher: RandomState,
+    entries: Vec<(u64, usize)>,
+    fallback: Vec<usize>,
+}
+
+#[derive(Default)]
+pub(super) struct LogicalRules {
+    rules: Vec<Logical>,
+    index: Option<LogicalIndex>,
+}
+
+impl LogicalRules {
+    pub(super) fn push(&mut self, rule: Logical) {
+        self.rules.push(rule);
+    }
+
+    pub(super) fn finish(&mut self) {
+        if self.rules.len() < INDEX_MIN {
+            return;
+        }
+        let hasher = RandomState::new();
+        let mut entries = Vec::new();
+        let mut fallback = Vec::new();
+        let mut anchored = 0;
+        for (i, rule) in self.rules.iter().enumerate() {
+            let Some(names) = rule.necessary_names() else {
+                fallback.push(i);
+                continue;
+            };
+            if names.len() > MAX_INDEX_ENTRIES - entries.len() {
+                return;
+            }
+            anchored += 1;
+            entries.extend(names.into_iter().map(|name| (hasher.hash_one(name), i)));
+        }
+        if anchored < INDEX_MIN {
+            return;
+        }
+        entries.sort_unstable();
+        entries.dedup();
+        entries.shrink_to_fit();
+        self.index = Some(LogicalIndex {
+            hasher,
+            entries,
+            fallback,
+        });
+    }
+
+    fn consider_indices(
+        &self,
+        indices: impl Iterator<Item = usize>,
+        host: &Host,
+        port: u16,
+        network: Network,
+        best: &mut Hit,
+    ) {
+        for i in indices {
+            let rule = &self.rules[i];
+            if rule.hit.line >= best.line {
+                break;
+            }
+            rule.consider(host, port, network, best);
+        }
+    }
+
+    pub(super) fn consider(&self, host: &Host, port: u16, network: Network, best: &mut Hit) {
+        let Some(index) = &self.index else {
+            self.consider_indices(0..self.rules.len(), host, port, network, best);
+            return;
+        };
+        if let Host::Name(name) = host {
+            let hash = index.hasher.hash_one(name.as_str());
+            let start = index.entries.partition_point(|&(key, _)| key < hash);
+            let end = index.entries.partition_point(|&(key, _)| key <= hash);
+            self.consider_indices(
+                index.entries[start..end].iter().map(|&(_, i)| i),
+                host,
+                port,
+                network,
+                best,
+            );
+        }
+        self.consider_indices(index.fallback.iter().copied(), host, port, network, best);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hash_collision_only_adds_candidates() {
+        let rules = vec![
+            Logical::compile(
+                "AND,((DOMAIN,false.test),(NETWORK,TCP))",
+                Hit { line: 1, exit: 1 },
+            )
+            .unwrap(),
+            Logical::compile(
+                "AND,((DOMAIN,target.test),(NETWORK,TCP))",
+                Hit { line: 2, exit: 2 },
+            )
+            .unwrap(),
+        ];
+        let hasher = RandomState::new();
+        let hash = hasher.hash_one("target.test");
+        // Force unrelated false.test into the exact same candidate bucket.
+        let indexed = LogicalRules {
+            rules,
+            index: Some(LogicalIndex {
+                hasher,
+                entries: vec![(hash, 0), (hash, 1)],
+                fallback: Vec::new(),
+            }),
+        };
+        let host = Host::parse("target.test").unwrap();
+        let mut best = Hit { line: 10, exit: 0 };
+        indexed.consider(&host, 443, Network::Tcp, &mut best);
+        assert_eq!((best.line, best.exit), (2, 2));
+        let mut best = Hit { line: 10, exit: 0 };
+        indexed.consider(&host, 443, Network::Udp, &mut best);
+        assert_eq!((best.line, best.exit), (10, 0));
     }
 }

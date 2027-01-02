@@ -13,8 +13,8 @@ ORDERS = (
     ("after", "before", "indexed"),
     ("indexed", "before", "after"),
 )
-MODES = {"before": ("logical", BASELINE), "after": ("logical", EXE),
-         "indexed": ("indexed", EXE)}
+MODES = {"before": ("mixed-logical", BASELINE), "after": ("mixed-logical", EXE),
+         "indexed": ("mixed-indexed", EXE)}
 FIELDS = ("bytes", "compile_ns", "lookup_ns", "compile_rss_kib",
           "lookup_rss_kib", "peak_rss_kib", "cpu_seconds")
 
@@ -25,7 +25,7 @@ for size in SIZES:
         assert samples["before"]["bytes"] == samples["after"]["bytes"]
         assert len({sample["matched"] for sample in samples.values()}) == 1
         observations.append(samples)
-        print("LOGIC_OPT_PAIR", json.dumps({"size": size, "pair": index + 1,
+        print("MIXED_LOGIC_OPT_PAIR", json.dumps({"size": size, "pair": index + 1,
                                             "order": order, **samples}, sort_keys=True))
     summary = {}
     for field in FIELDS:
@@ -39,5 +39,5 @@ for size in SIZES:
         summary[field]["paired_after_minus_indexed"] = statistics.median(
             pair["after"][field] - pair["indexed"][field] for pair in observations
         )
-    print("LOGIC_OPT_SUMMARY", json.dumps({"size": size, **summary}, sort_keys=True))
-print("WEAVE_CORE_LOGIC_OPT_GREEN paired=12 processes=36 queries=73728 decision-oracle")
+    print("MIXED_LOGIC_OPT_SUMMARY", json.dumps({"size": size, **summary}, sort_keys=True))
+print("WEAVE_CORE_MIXED_LOGIC_OPT_GREEN paired=12 processes=36 queries=73728 decision-oracle")

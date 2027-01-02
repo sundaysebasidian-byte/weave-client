@@ -230,7 +230,7 @@ pub(crate) struct Rules {
     keywords: Vec<(String, Hit)>,
     fixed_patterns: Vec<(domain_pattern::FixedPattern, Hit)>,
     conjunctions: conjunction::Conjunctions,
-    logical: Vec<logical::Logical>,
+    logical: logical::LogicalRules,
     v4: Networks,
     v6: Networks,
     ports: Vec<PortRule>,
@@ -405,7 +405,7 @@ impl Policy {
             keywords: Vec::new(),
             fixed_patterns: Vec::new(),
             conjunctions: conjunction::Conjunctions::default(),
-            logical: Vec::new(),
+            logical: logical::LogicalRules::default(),
             v4: Networks::default(),
             v6: Networks::default(),
             ports: Vec::new(),
@@ -667,6 +667,7 @@ impl Policy {
             return Err(InvalidLine(text.lines().count() + 1));
         }
         policy.conjunctions.finish();
+        policy.logical.finish();
         Ok(Self {
             sockets: crate::sockets::Sockets::default(),
             choices: policy.initial(),
@@ -714,9 +715,9 @@ impl Policy {
         self.rules
             .conjunctions
             .consider(host, port, protocol, &mut best);
-        for rule in &self.rules.logical {
-            rule.consider(host, port, protocol, &mut best);
-        }
+        self.rules
+            .logical
+            .consider(host, port, protocol, &mut best);
         for &PortRule {
             lo,
             hi,

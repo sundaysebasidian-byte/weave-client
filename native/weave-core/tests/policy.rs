@@ -964,3 +964,60 @@ fn exact_positive_or_union_preserves_line_order_and_mixed_fallback() {
         assert!(Policy::compile(&format!("{bad},REJECT\nMATCH,DIRECT")).is_err());
     }
 }
+
+#[test]
+fn mixed_logical_candidate_filter_preserves_linear_oracle() {
+    use weave_core::Network;
+    let source = "OR,((DOMAIN,fallback.test),(NETWORK,UDP)),REJECT\n\
+                  AND,((OR,((DOMAIN,overlap.test),(DOMAIN,a.test))),(NETWORK,TCP)),REJECT\n\
+                  AND,((DOMAIN,guard.test),(NOT,((DOMAIN,blocked.test)))),REJECT\n\
+                  OR,((AND,((DOMAIN,b.test),(NETWORK,TCP))),(AND,((DOMAIN,c.test),(DST-PORT,53)))),REJECT\n\
+                  AND,((OR,((DOMAIN,duplicate.test),(DOMAIN,duplicate.test))),(NETWORK,TCP)),REJECT\n\
+                  AND,((DOMAIN,conflict.test),(DOMAIN,other.test)),REJECT\n\
+                  AND,((NOT,((DOMAIN-SUFFIX,skip.test))),(DST-PORT,53)),REJECT\n\
+                  AND,((OR,((DOMAIN,overlap.test),(DOMAIN,later.test))),(NETWORK,TCP)),DIRECT\n";
+    let plain = Policy::compile(&format!("{source}MATCH,DIRECT")).unwrap();
+    let mut large = source.to_owned();
+    for i in 0..256 {
+        large.push_str(&format!(
+            "AND,((OR,((DOMAIN,filler{i}.test),(DOMAIN,extra{i}.test))),(NETWORK,TCP)),REJECT\n"
+        ));
+    }
+    large.push_str("MATCH,DIRECT");
+    let indexed = Policy::compile(&large).unwrap();
+    for host in [
+        "fallback.test",
+        "overlap.test",
+        "a.test",
+        "b.test",
+        "c.test",
+        "guard.test",
+        "blocked.test",
+        "duplicate.test",
+        "conflict.test",
+        "other.test",
+        "skip.test",
+        "sub.skip.test",
+        "later.test",
+        "miss.test",
+        "192.0.2.1",
+        "2001:db8::1",
+    ] {
+        for network in [Network::Tcp, Network::Udp] {
+            for port in [1, 53, 443, 65535] {
+                assert_eq!(
+                    indexed.route_network(host, port, network),
+                    plain.route_network(host, port, network),
+                    "{host}:{port} {network:?}"
+                );
+            }
+        }
+    }
+    for host in ["filler0.test", "extra255.test"] {
+        assert_eq!(indexed.route(host, 443), Some("REJECT"));
+    }
+    assert_eq!(indexed.route("overlap.test", 443), Some("REJECT"));
+    assert_eq!(indexed.route("miss.test", 443), Some("DIRECT"));
+    assert_eq!(indexed.route("guard.test", 443), Some("REJECT"));
+    assert_eq!(indexed.route("conflict.test", 443), Some("DIRECT"));
+}
