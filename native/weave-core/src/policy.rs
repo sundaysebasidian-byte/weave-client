@@ -715,9 +715,7 @@ impl Policy {
         self.rules
             .conjunctions
             .consider(host, port, protocol, &mut best);
-        self.rules
-            .logical
-            .consider(host, port, protocol, &mut best);
+        self.rules.logical.consider(host, port, protocol, &mut best);
         for &PortRule {
             lo,
             hi,

@@ -73,7 +73,9 @@ jobs:
       - name: Offline materialized classical and prior pure regressions
         if: ${{ !cancelled() }}
         working-directory: native/weave-core
-        run: cargo test --release --offline --locked --test classical --test materialized --test policy --test host_frame --test check_cli
+        run: |
+          cargo test --release --offline --locked --test classical --test materialized --test policy --test host_frame --test check_cli
+          cargo test --release --offline --locked --lib policy::logical::tests::hash_collision_only_adds_candidates
       - name: Owned-buffer versioned admission and old ABI golden
         if: ${{ !cancelled() }}
         working-directory: native/weave-core
