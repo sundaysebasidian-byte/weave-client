@@ -152,7 +152,7 @@ fn check_udp(
     assert_eq!(socket.send(data).unwrap(), data.len());
     match socket.recv(received) {
         Ok(n) => {
-            assert!(data == &received[..n], "UDP data mismatch");
+            assert!(data == &received[..n], "UDP data mismatch stage={stage} sequence={sequence} size={n} expected={:?} received={:?}", &data[..8], &received[..n.min(8)]);
             true
         }
         Err(e)

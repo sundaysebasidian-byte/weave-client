@@ -13,9 +13,13 @@ use std::net::{Shutdown, TcpStream};
 use std::time::{Duration, Instant};
 
 const WINDOW: usize = u16::MAX as usize;
-// Wintun has a 2 MiB ring. The smaller packet queues need to reserve
-// capacity for simultaneous download ACKs as well as uploads.
-pub(super) const UPLOAD_SEGMENTS: usize = if cfg!(windows) { 1024 } else { 256 };
+// Wintun and utun have dedicated queues. Leave room on smaller TUN
+// queues for simultaneous download ACKs as well as uploads.
+pub(super) const UPLOAD_SEGMENTS: usize = if cfg!(any(windows, target_os = "macos")) {
+    1024
+} else {
+    256
+};
 const WRITE_BATCH: usize = 16 * 1024;
 const MAX_BURST: usize = 32 * 1024;
 const IDLE: Duration = Duration::from_secs(2 * 3600);
