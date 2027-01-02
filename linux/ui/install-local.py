@@ -3,6 +3,8 @@
 
 No network access, elevated installation, service, or update/signature claims.
 The prototype's separate XDG configuration directory is never deleted.
+One explicit reviewed prior local version can be restored; no production
+auto-updater, signing or power-loss recovery is claimed.
 """
 import argparse
 import contextlib
@@ -13,6 +15,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import struct
 import tempfile
 import sys
 
@@ -20,6 +23,10 @@ APP = "io.weave.client.linux.prototype"
 MARKER = b"WEAVE_LOCAL_DEVELOPMENT_INSTALL_V1\n"
 BINARY_LIMIT = 128 * 1024 * 1024
 SMALL_LIMIT = 16 * 1024
+PREVIOUS_MAGIC = b"WEAVE_LOCAL_PREVIOUS_INSTALL_V1\n"
+PREVIOUS_LIMIT = BINARY_LIMIT + 3 * SMALL_LIMIT + 4096
+MEMBERS = ("binary", "icon", "desktop", "receipt")
+MEMBER_LIMITS = {"binary": BINARY_LIMIT, "icon": SMALL_LIMIT, "desktop": SMALL_LIMIT, "receipt": SMALL_LIMIT}
 ICON = Path(__file__).with_name("prototype-icon.svg")
 
 
@@ -88,6 +95,109 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def validate_host_elf(binary):
+    # Format/architecture sanity only, not code authenticity or signature.
+    machine = {"x86_64": 62, "aarch64": 183}.get(os.uname().machine)
+    if machine is None:
+        raise InstallError("This development installer supports native Linux x86_64 and aarch64 only.")
+    if len(binary) < 64 or binary[:7] != b"\x7fELF\x02\x01\x01":
+        raise InstallError("Select the locally built 64-bit little-endian Linux ELF executable.")
+    kind, arch, version, entry, offset, _, _, header_size, ph_size, ph_count, _, _, _ = struct.unpack_from("<HHIQQQIHHHHHH", binary, 16)
+    if arch != machine:
+        raise InstallError("The selected ELF architecture does not match this Linux machine.")
+    if kind not in (2, 3) or version != 1 or header_size != 64 or ph_size != 56 or not 1 <= ph_count <= 1024 or offset < 64 or offset + ph_count * ph_size > len(binary) or entry == 0:
+        raise InstallError("The selected ELF does not have a valid executable header.")
+    for i in range(ph_count):
+        typ, flags, file_offset, address, _, file_size, memory_size, _ = struct.unpack_from("<IIQQQQQQ", binary, offset + i * ph_size)
+        if typ == 1 and flags & 1 and file_size <= memory_size and file_offset + file_size <= len(binary) and address <= entry < address + file_size:
+            return
+    raise InstallError("The selected ELF has no bounded executable load segment containing its entry point.")
+
+
+def unique(rows):
+    result = {}
+    for key, value in rows:
+        if key in result:
+            raise InstallError("Duplicate installation receipt field; existing files were preserved.")
+        result[key] = value
+    return result
+
+
+def validate_snapshot(snapshot):
+    receipt = snapshot["receipt"]
+    if receipt is None:
+        if any(snapshot[name] is not None for name in ("binary", "icon", "desktop")):
+            raise InstallError("Unrecognized or interrupted installation; existing files were preserved.")
+        return
+    try:
+        manifest = json.loads(receipt.decode("utf-8"), object_pairs_hook=unique)
+    except (UnicodeError, ValueError) as exc:
+        raise InstallError("Invalid installation receipt; existing files were preserved.") from exc
+    if not isinstance(manifest, dict) or set(manifest) != {"format", "sha256"} or type(manifest["format"]) is not int or manifest["format"] != 1:
+        raise InstallError("Invalid installation receipt.")
+    hashes = manifest["sha256"]
+    if not isinstance(hashes, dict) or set(hashes) != {"binary", "icon", "desktop"}:
+        raise InstallError("Invalid installation receipt.")
+    for name in ("binary", "icon", "desktop"):
+        data = snapshot[name]
+        if data is None or digest(data) != hashes[name]:
+            raise InstallError("An installed file changed or is missing; refusing to overwrite or remove it.")
+
+
+def previous_snapshot(snapshot, target_receipt):
+    validate_snapshot(snapshot)
+    if snapshot["receipt"] is None:
+        raise InstallError("No verified prior installation to retain.")
+    if not re.fullmatch(r"[a-f0-9]{64}", target_receipt):
+        raise InstallError("Invalid rollback target identity.")
+    header = json.dumps({"format": 1, "target_receipt": target_receipt,
+                         "members": {name: {"bytes": len(snapshot[name]), "sha256": digest(snapshot[name])} for name in MEMBERS}},
+                        sort_keys=True, separators=(",", ":")).encode("ascii")
+    if len(header) > 4096 or any(not 0 < len(snapshot[name]) <= MEMBER_LIMITS[name] for name in MEMBERS):
+        raise InstallError("Prior installation exceeds bounded rollback limits.")
+    raw = PREVIOUS_MAGIC + struct.pack(">I", len(header)) + header + b"".join(snapshot[name] for name in MEMBERS)
+    if len(raw) > PREVIOUS_LIMIT:
+        raise InstallError("Prior installation exceeds bounded rollback limits.")
+    return raw
+
+
+def decode_previous(raw):
+    if not raw.startswith(PREVIOUS_MAGIC) or len(raw) < len(PREVIOUS_MAGIC) + 4 or len(raw) > PREVIOUS_LIMIT:
+        raise InstallError("Invalid private previous installation; existing files were preserved.")
+    offset = len(PREVIOUS_MAGIC)
+    size = struct.unpack_from(">I", raw, offset)[0]
+    offset += 4
+    if not 0 < size <= 4096 or offset + size > len(raw):
+        raise InstallError("Invalid previous installation header.")
+    encoded = raw[offset:offset + size]
+    offset += size
+    try:
+        header = json.loads(encoded.decode("ascii"), object_pairs_hook=unique)
+    except (UnicodeError, ValueError) as exc:
+        raise InstallError("Invalid previous installation header.") from exc
+    if (not isinstance(header, dict) or set(header) != {"format", "target_receipt", "members"}
+            or type(header["format"]) is not int or header["format"] != 1
+            or not isinstance(header["target_receipt"], str) or not re.fullmatch(r"[a-f0-9]{64}", header["target_receipt"])
+            or not isinstance(header["members"], dict) or set(header["members"]) != set(MEMBERS)
+            or json.dumps(header, sort_keys=True, separators=(",", ":")).encode("ascii") != encoded):
+        raise InstallError("Invalid previous installation header.")
+    snapshot = {}
+    for name in MEMBERS:
+        member = header["members"][name]
+        if (not isinstance(member, dict) or set(member) != {"bytes", "sha256"} or type(member["bytes"]) is not int
+                or not 0 < member["bytes"] <= MEMBER_LIMITS[name] or offset + member["bytes"] > len(raw)):
+            raise InstallError("Invalid previous installation member.")
+        data = raw[offset:offset + member["bytes"]]
+        if digest(data) != member["sha256"]:
+            raise InstallError("Previous installation bytes changed; existing files were preserved.")
+        snapshot[name] = data
+        offset += member["bytes"]
+    if offset != len(raw):
+        raise InstallError("Unexpected trailing previous installation data.")
+    validate_snapshot(snapshot)
+    return header["target_receipt"], snapshot
+
+
 def path_for_desktop(path):
     # Restrict executable/icon paths to a conservative, unambiguous ASCII
     # subset for this preview. Spaces are supported and tested. Never pass an
@@ -141,6 +251,7 @@ class Installation:
         safe_directory(base)
         safe_directory(self.directory, private=True)
         self.marker = self.directory / "owner"
+        self.previous_path = self.directory / "previous-install.bin"
         if not existed:
             atomic_write(self.marker, MARKER, 0o600)
         if read_regular(self.marker, SMALL_LIMIT, missing_ok=True) != MARKER:
@@ -177,31 +288,62 @@ class Installation:
             name: read_regular(path, limit, missing_ok=True)
             for name, (path, _, limit) in self.files.items()
         }
-        receipt = snapshot["receipt"]
-        if receipt is None:
-            if any(snapshot[name] is not None for name in ("binary", "icon", "desktop")):
-                raise InstallError("Unrecognized or interrupted installation; existing files were preserved.")
-            return snapshot
-        if stat.S_IMODE(self.files["receipt"][0].lstat().st_mode) != 0o600:
-            raise InstallError("Installation receipt mode changed.")
-        try:
-            manifest = json.loads(receipt.decode("utf-8"))
-        except (UnicodeError, ValueError) as exc:
-            raise InstallError("Invalid installation receipt; existing files were preserved.") from exc
-        if not isinstance(manifest, dict) or set(manifest) != {"format", "sha256"} or manifest["format"] != 1:
-            raise InstallError("Invalid installation receipt.")
-        hashes = manifest["sha256"]
-        if not isinstance(hashes, dict) or set(hashes) != {"binary", "icon", "desktop"}:
-            raise InstallError("Invalid installation receipt.")
-        for name in ("binary", "icon", "desktop"):
-            data = snapshot[name]
-            if data is None or digest(data) != hashes[name]:
-                raise InstallError("An installed file changed or is missing; refusing to overwrite or remove it.")
-            expected_mode = self.files[name][1]
-            actual_mode = stat.S_IMODE(self.files[name][0].lstat().st_mode)
-            if actual_mode != expected_mode:
-                raise InstallError("An installed file mode changed; existing files were preserved.")
+        validate_snapshot(snapshot)
+        if snapshot["receipt"] is not None:
+            for name, (path, mode, _) in self.files.items():
+                if stat.S_IMODE(path.lstat().st_mode) != mode:
+                    raise InstallError("An installed file mode changed; existing files were preserved.")
         return snapshot
+
+    def read_previous_raw(self):
+        raw = read_regular(self.previous_path, PREVIOUS_LIMIT, missing_ok=True)
+        if raw is not None and stat.S_IMODE(self.previous_path.lstat().st_mode) != 0o600:
+            raise InstallError("Previous installation permissions changed; existing files were preserved.")
+        return raw
+
+    def bound_previous(self, current):
+        raw = self.read_previous_raw()
+        if raw is None:
+            return None, None
+        target, snapshot = decode_previous(raw)
+        if current["receipt"] is None or target != digest(current["receipt"]):
+            raise InstallError("Previous installation is not bound to the actual current version; existing files were preserved.")
+        return raw, snapshot
+
+    def replace_previous(self, expected, candidate):
+        if self.read_previous_raw() != expected:
+            raise InstallError("Previous installation changed during the operation.")
+        if expected == candidate:
+            return
+        if candidate is None:
+            self.previous_path.unlink()
+            sync_directory(self.directory)
+        else:
+            atomic_write(self.previous_path, candidate, 0o600)
+        if self.read_previous_raw() != candidate:
+            raise InstallError("Previous installation write was not confirmed.")
+
+    def transaction(self, before, after, prior_before, prior_after):
+        # Retain a single immutable private prior, bound to the intended new
+        # receipt, before changing current. In-call failures restore both
+        # recognized versions; an interrupted/power-loss state is detected,
+        # not silently treated as a valid rollback.
+        try:
+            self.replace_previous(prior_before, prior_after)
+            self.update(before, after)
+            if self.read_owned() != after or self.read_previous_raw() != prior_after:
+                raise InstallError("Local installation result could not be confirmed.")
+        except (OSError, InstallError) as error:
+            try:
+                actual = self.read_owned()
+                prior_actual = self.read_previous_raw()
+                if actual == before and prior_actual in (prior_before, prior_after):
+                    self.replace_previous(prior_actual, prior_before)
+                else:
+                    raise InstallError("Installation interrupted or changed; existing current and previous data were preserved.")
+            except (OSError, InstallError) as recovery_error:
+                raise InstallError("Installation result is uncertain; existing current and previous data were preserved.") from recovery_error
+            raise error
 
     def update(self, before, after):
         changed = []
@@ -236,18 +378,47 @@ class Installation:
                     atomic_write(path, before[name], mode)
             raise
 
-    def install(self, source):
-        binary = read_regular(source, BINARY_LIMIT, managed=False)
-        if not binary.startswith(b"\x7fELF"):
-            raise InstallError("Select the locally built Linux ELF prototype binary.")
-        icon = read_regular(ICON, SMALL_LIMIT, managed=False)
+    def install(self, binary, icon):
         with self.lock():
             before = self.read_owned()
+            prior_raw, _ = self.bound_previous(before)
             desktop = desktop_entry(self.files["binary"][0], self.files["icon"][0])
             after = {"binary": binary, "icon": icon, "desktop": desktop}
             after["receipt"] = (json.dumps({"format": 1, "sha256": {name: digest(data) for name, data in after.items()}}, sort_keys=True) + "\n").encode()
-            self.update(before, after)
+            if before != after:
+                previous = previous_snapshot(before, digest(after["receipt"])) if before["receipt"] is not None else None
+                self.transaction(before, after, prior_raw, previous)
         print("Installed local prototype. No network settings were modified.")
+
+    def review_rollback(self):
+        if self.absent:
+            raise InstallError("No installed version to review.")
+        with self.lock():
+            current = self.read_owned()
+            raw, prior = self.bound_previous(current)
+            if raw is None or prior == current:
+                raise InstallError("No distinct verified previous installation.")
+            validate_host_elf(prior["binary"])
+            print("Current binary SHA256: " + digest(current["binary"]))
+            print("Previous binary SHA256: " + digest(prior["binary"]))
+            print("Current receipt SHA256: " + digest(current["receipt"]))
+            print("Previous snapshot SHA256: " + digest(raw))
+            print("Review only. Close Weave before explicitly confirming rollback; configuration is retained.")
+
+    def rollback(self, current_pin, previous_pin):
+        if self.absent:
+            raise InstallError("No installed version to roll back.")
+        with self.lock():
+            before = self.read_owned()
+            raw, after = self.bound_previous(before)
+            if raw is None or after == before:
+                raise InstallError("No distinct verified previous installation.")
+            if digest(before["receipt"]) != current_pin or digest(raw) != previous_pin:
+                raise InstallError("Reviewed installation changed; review rollback again. No files changed.")
+            validate_host_elf(after["binary"])
+            next_previous = previous_snapshot(before, digest(after["receipt"]))
+            self.transaction(before, after, raw, next_previous)
+        print("Restored reviewed previous local prototype; original current is now the previous version. Configuration retained.")
 
     def uninstall(self):
         if self.absent:
@@ -255,8 +426,9 @@ class Installation:
             return
         with self.lock():
             before = self.read_owned()
-            self.update(before, {name: None for name in self.files})
-        print("Removed owned executable and desktop entry. Configuration and local labels were retained.")
+            raw, _ = self.bound_previous(before)
+            self.transaction(before, {name: None for name in self.files}, raw, None)
+        print("Removed owned executable, previous snapshot and desktop entry. Configuration and local labels were retained.")
 
     def status(self):
         if self.absent:
@@ -269,17 +441,35 @@ class Installation:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("install", "uninstall", "status"))
+    parser.add_argument("operation", choices=("install", "uninstall", "status", "review-rollback", "rollback"))
     parser.add_argument("binary", nargs="?", type=Path)
+    parser.add_argument("--current-receipt")
+    parser.add_argument("--previous-snapshot")
     args = parser.parse_args()
     if (args.operation == "install") != (args.binary is not None):
         parser.error("Provide the locally built ELF binary only for install.")
+    pins = (args.current_receipt, args.previous_snapshot)
+    if args.operation == "rollback":
+        if not all(type(pin) is str and re.fullmatch(r"[a-f0-9]{64}", pin) for pin in pins):
+            parser.error("Rollback requires exact current receipt and previous snapshot SHA256 from review-rollback.")
+    elif any(pin is not None for pin in pins):
+        parser.error("Rollback confirmation pins are only for rollback.")
     try:
+        if args.operation == "install":
+            # Read and validate the input before Installation may create
+            # any local data directory, marker or lock.
+            binary = read_regular(args.binary, BINARY_LIMIT, managed=False)
+            validate_host_elf(binary)
+            icon = read_regular(ICON, SMALL_LIMIT, managed=False)
         installation = Installation(args.operation)
         if args.operation == "install":
-            installation.install(args.binary)
+            installation.install(binary, icon)
         elif args.operation == "uninstall":
             installation.uninstall()
+        elif args.operation == "review-rollback":
+            installation.review_rollback()
+        elif args.operation == "rollback":
+            installation.rollback(*pins)
         else:
             installation.status()
     except (InstallError, OSError) as err:
