@@ -1,0 +1,22 @@
+name: Android release source-equivalence pure QA
+on:
+  push:
+    branches: [qa/android-release-source-equivalence-20270102]
+    paths: ['.github/workflows/android-source-equivalence-qa.yml']
+permissions:
+  contents: read
+jobs:
+  exact-source-tests:
+    if: ${{ github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.ref == 'refs/heads/qa/android-release-source-equivalence-20270102' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Actual isolated Git objects and source evidence checks
+        run: python3 -I -B tools/test-android-release-source-equivalence.py
+      - name: Preserve ordinary Android CI routing and existing source-reuse gates
+        run: |
+          python3 -I -B tools/test-android-ci-scope.py
+          python3 -I -B tools/test-android-main-reuse.py
