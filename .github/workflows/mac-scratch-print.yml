@@ -1,0 +1,32 @@
+# Temporary, not for main. Prints pictures of a finished run, as artifacts cannot be fetched from outside.
+name: mac scratch print
+on:
+  push:
+    branches: [claude/macos-055-scratch]
+    paths: ['scratch/PRINT']
+permissions:
+  contents: read
+  actions: read
+env:
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  print:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - shell: bash {0}
+        run: |
+          read -r run name pattern < scratch/PRINT
+          gh run download "$run" -n "$name" -D all; ls -R all | head -150
+          python3 -m pip -q install pillow
+          mkdir small
+          python3 - "$pattern" <<'PY'
+          import re, sys
+          from pathlib import Path
+          from PIL import Image
+          for f in sorted(Path('all').rglob('*.png')):
+              if re.search(sys.argv[1], f.name):
+                  im = Image.open(f).convert('RGB'); im.thumbnail((1300, 1800)); im.save('small/' + f.stem + '.jpg', quality=72)
+          PY
+          tar -czf shots.tgz small; ls -la shots.tgz
+          echo SHOTS-BEGIN; base64 -w 180 < shots.tgz; echo SHOTS-END
