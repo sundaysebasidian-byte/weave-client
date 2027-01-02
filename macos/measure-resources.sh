@@ -87,7 +87,7 @@ measure() { # name state app
     start="$(awk -v p="$pid" '$1 == p { print $2 }' "$before")"; now="$(cputime "$pid")"
     [[ -n "$now" ]] || continue
     cpu="$(awk -v a="$start" -v b="$now" -v s="$seconds" 'BEGIN { printf "%.2f", (b - a) / s * 100 }')"
-    memory="$(sudo footprint -p "$pid" 2>/dev/null | awk '/Footprint:/ { for (i = 1; i < NF; i++) if ($i == "Footprint:") { v = $(i + 1); u = $(i + 2) } } END { if (u == "KB") v /= 1024; if (u == "GB") v *= 1024; printf "%.1f", v }' || true)"
+    memory="$(megabytes "$pid")"
     command="$(basename "$(ps -o comm= -p "$pid" || echo gone)")"
     echo "$1,$2,$command,$cpu,$memory" >> "$out/processes.csv"
     if [[ "$pid" != "$windows" ]]; then
@@ -102,6 +102,25 @@ measure() { # name state app
   done
   screencapture -x "$out/$1-$2.png" || true
   echo "$1,$2,TOTAL,$sum_cpu,$sum_memory" | tee -a "$out/processes.csv"
+}
+megabytes() { # pid
+  sudo footprint -p "$1" 2>/dev/null | awk '/Footprint:/ { for (i = 1; i < NF; i++) if ($i == "Footprint:") { v = $(i + 1); u = $(i + 2) } } END { if (u == "KB") v /= 1024; if (u == "GB") v *= 1024; printf "%.1f", v }' || true
+}
+pages() { # seconds name
+  # The rail's first row and the distance between rows changed with 0.5.0.
+  local first=115 step=39
+  [[ "$2" == Weave-0.[1-4].* ]] && { first=128; step=52; }
+  osascript - "$first" "$step" "$1" <<'APPLE' || echo "pages of $2 not visited"
+on run {firstRow, rowStep, pause}
+  tell application "System Events" to tell process "WeaveMac"
+    set {x, y} to position of window 1
+    repeat with visit in {1, 2, 3, 4, 5, 0}
+      click at {x + 100, y + firstRow + rowStep * visit}
+      delay pause
+    end repeat
+  end tell
+end run
+APPLE
 }
 quit() {
   local pid
@@ -125,20 +144,7 @@ for item in "$@"; do
     if [[ "$name" == Weave* ]]; then sample "$(pgrep -n -f "$app/Contents/MacOS/WeaveMac")" 5 -file "$out/$name-$state.sample.txt" >/dev/null 2>&1 || true; fi
     if [[ -n "${MEASURE_TOUR:-}" && "$name" == Weave* ]]; then
       # Every page once, then home again: what a person's ordinary visit leaves behind.
-      # The rail's first row and the distance between rows changed with 0.5.0.
-      first=115; step=39
-      [[ "$name" == Weave-0.[1-4].* ]] && { first=128; step=52; }
-      osascript - "$first" "$step" <<'APPLE' || echo "pages of $name not visited"
-on run {firstRow, rowStep}
-  tell application "System Events" to tell process "WeaveMac"
-    set {x, y} to position of window 1
-    repeat with visit in {1, 2, 3, 4, 5, 0}
-      click at {x + 100, y + firstRow + rowStep * visit}
-      delay 3
-    end repeat
-  end tell
-end run
-APPLE
+      pages 3 "$name"
       # Longer than pages are kept.
       sleep 55
       measure "$name" "$state-toured" "$app"
@@ -151,6 +157,19 @@ APPLE
       curl -s --parallel --parallel-max 50 -x "http://127.0.0.1:$port" -o /dev/null -w '%{http_code}\n' "http://$address:18998/blob?[1-$MEASURE_DOWNLOADS]" | sort | uniq -c
       sleep 20
       measure "$name" "$state-after-downloads" "$app"
+    fi
+    if [[ -n "${MEASURE_CYCLES:-}" && "$name" == Weave* ]]; then
+      # Opening, visiting every page and closing again must come back to the same size.
+      for (( cycle = 1; cycle <= MEASURE_CYCLES; cycle++ )); do
+        open "$app"; sleep 2; pages 0.6 "$name"
+        osascript -e 'tell application "System Events" to keystroke "w" using command down' || true
+        sleep 2
+        echo "$name cycle $cycle $(megabytes "$(pgrep -n -f "$app/Contents/MacOS/WeaveMac")")"
+      done
+      sleep 12
+      measure "$name" "$state-cycled-$MEASURE_CYCLES" "$app"
+      sudo leaks "$(pgrep -n -f "$app/Contents/MacOS/WeaveMac")" > "$out/$name-$state.leaks.txt" 2>&1 || true
+      grep -E 'leaks for|ROOT' "$out/$name-$state.leaks.txt" | head -40 || true
     fi
     quit "$app"
   done

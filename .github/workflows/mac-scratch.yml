@@ -1,0 +1,36 @@
+# Temporary, not for main.
+name: mac scratch
+on:
+  push:
+    branches: [claude/macos-0.4.2-background-lite-l7z5gv]
+    paths: ['.github/workflows/mac-scratch.yml']
+permissions:
+  contents: read
+jobs:
+  old-qr:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          swiftc -swift-version 6 -parse-as-library -O macos/scratch/old-qr.swift -o /tmp/old-qr
+          /tmp/old-qr; echo "exit $?"
+          sleep 5; for f in ~/Library/Logs/DiagnosticReports/old-qr*; do grep -A40 '"triggered":true' "$f" | head -60; done; true
+        shell: bash {0}
+  baseline:
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          mkdir "$RUNNER_TEMP/old"
+          gh release download macos-v0.5.1 -p '*.zip' -D "$RUNNER_TEMP/old"
+          ditto -x -k "$RUNNER_TEMP/old"/*.zip "$RUNNER_TEMP/old"
+          csrutil status
+          MEASURE_TOUR=1 MEASURE_CYCLES=12 MEASURE_STATES=connected MEASURE_SECONDS=10 bash macos/measure-resources.sh "$RUNNER_TEMP/m" \
+            "Weave-0.5.1=$RUNNER_TEMP/old/Weave.app" "Weave-0.5.1-painted=$RUNNER_TEMP/old/Weave.app" 
+          cd "$RUNNER_TEMP/m"; ls
+          for f in Weave-0.5.1-connected-{window-open,toured,window-closed,cycled-12}-WeaveMac.memory.txt; do echo "=== $f"; cat "$f" | head -150; done
+          for f in *.leaks.txt; do echo "=== $f"; head -120 "$f"; done
