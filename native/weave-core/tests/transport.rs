@@ -1,0 +1,274 @@
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+use weave_core::{Core, Policy};
+
+fn listener() -> TcpListener {
+    TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap()
+}
+
+fn stream(socket: TcpStream) -> TcpStream {
+    socket
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    socket
+        .set_write_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    socket
+}
+
+fn open(core: &Core) -> TcpStream {
+    stream(TcpStream::connect(core.addr()).unwrap())
+}
+
+fn fixture(
+    server: TcpListener,
+    f: impl FnOnce(TcpStream) + Send + 'static,
+) -> (SocketAddr, JoinHandle<()>) {
+    let addr = server.local_addr().unwrap();
+    (
+        addr,
+        thread::spawn(move || f(stream(server.accept().unwrap().0))),
+    )
+}
+fn core(text: &str) -> Core {
+    Core::bind(0, Policy::compile(text).unwrap(), 64).unwrap()
+}
+fn expect(mut input: impl Read, expected: &[u8]) {
+    let mut buf = vec![0; expected.len()];
+    input.read_exact(&mut buf).unwrap();
+    assert_eq!(buf, expected);
+}
+fn until(condition: impl Fn() -> bool) {
+    let start = Instant::now();
+    while !condition() {
+        assert!(start.elapsed() < Duration::from_secs(4));
+        thread::sleep(Duration::from_millis(2));
+    }
+}
+const OK: &[u8] = b"HTTP/1.1 200 Connection Established\r\n\r\n";
+const CONNECT: &[u8] = b"CONNECT fixture.invalid:443 HTTP/1.1\r\nHost: fixture.invalid:443\r\n\r\n";
+
+#[test]
+fn connect_to_socks_with_and_without_authentication() {
+    // Same wire exchange as ManualSocksNodeIntegrationTest.kt.
+    for auth in [false, true] {
+        let (addr, worker) = fixture(listener(), move |mut s| {
+            let method = if auth { 2 } else { 0 };
+            expect(&s, &[5, 1, method]);
+            s.write_all(&[5, method]).unwrap();
+            if auth {
+                expect(&s, b"\x01\x04test\x04pass");
+                s.write_all(&[1, 0]).unwrap();
+            }
+            expect(&s, b"\x05\x01\x00\x03\x0ffixture.invalid\x01\xbb");
+            s.write_all(b"\x05\x00\x00\x01\x7f\x00\x00\x01\x01\xbbearly")
+                .unwrap();
+            expect(&s, b"local-ping\n");
+            s.write_all(b"reply\n").unwrap();
+        });
+        let credentials = if auth { ",test,pass" } else { "" };
+        let c = core(&format!("SOCKS5,node,{addr}{credentials}\nMATCH,node"));
+        let mut client = open(&c);
+        client
+            .write_all(&[CONNECT, b"local-ping\n"].concat())
+            .unwrap();
+        expect(&client, OK);
+        expect(&client, b"earlyreply\n");
+        drop(client);
+        worker.join().unwrap();
+        until(|| c.stats().completed == 1);
+        assert_eq!((c.stats().uploaded, c.stats().downloaded), (11, 11));
+        c.stop().unwrap();
+    }
+}
+
+#[test]
+fn remote_auth_rejection_is_not_a_direct_connection() {
+    let decoy = listener();
+    let (addr, worker) = fixture(listener(), |mut s| {
+        expect(&s, &[5, 1, 2]);
+        s.write_all(&[5, 2]).unwrap();
+        expect(&s, b"\x01\x01u\x01p");
+        s.write_all(&[1, 1]).unwrap();
+    });
+    let c = core(&format!("SOCKS5,node,{addr},u,p\nMATCH,node"));
+    let mut client = open(&c);
+    write!(
+        client,
+        "CONNECT {} HTTP/1.1\r\n\r\n",
+        decoy.local_addr().unwrap()
+    )
+    .unwrap();
+    expect(&client, b"HTTP/1.1 502 ");
+    worker.join().unwrap();
+    decoy.set_nonblocking(true).unwrap();
+    assert_eq!(
+        decoy.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+}
+
+#[test]
+fn fragmented_socks_to_http_and_pipelined_bytes() {
+    let (addr, worker) = fixture(listener(), |mut s| {
+        expect(&s, CONNECT);
+        s.write_all(b"HTTP/1.1 200 OK\r\nX-Test: true\r\n\r\nfirst")
+            .unwrap();
+        expect(&s, b"payload");
+    });
+    let c = core(&format!(
+        "HTTP,x,{addr}\nDOMAIN-SUFFIX,invalid,x\nMATCH,REJECT"
+    ));
+    let mut client = open(&c);
+    for byte in [5, 2, 2, 0] {
+        client.write_all(&[byte]).unwrap();
+    }
+    expect(&client, &[5, 0]);
+    client
+        .write_all(b"\x05\x01\x00\x03\x0ffixture.invalid\x01\xbbpayload")
+        .unwrap();
+    expect(&client, &[5, 0, 0, 1]);
+    expect(&client, &[127, 0, 0, 1]);
+    let mut port = [0; 2];
+    client.read_exact(&mut port).unwrap();
+    expect(&client, b"first");
+    worker.join().unwrap();
+}
+
+#[test]
+fn reload_preserves_established_tunnel_and_rolls_back_bad_policy() {
+    let (addr, worker) = fixture(listener(), |mut s| {
+        let mut data = Vec::new();
+        s.read_to_end(&mut data).unwrap();
+        assert_eq!(data, b"beforeafter");
+        s.write_all(b"after FIN").unwrap();
+    });
+    let c = core("MATCH,DIRECT");
+    let mut client = open(&c);
+    let request = format!("CONNECT {addr} HTTP/1.1\r\n\r\n");
+    write!(client, "{request}before").unwrap();
+    expect(&client, OK);
+    c.reload("MATCH,REJECT").unwrap();
+    assert!(c.reload("MATCH,missing").is_err());
+    let mut second = open(&c);
+    second.write_all(request.as_bytes()).unwrap();
+    expect(&second, b"HTTP/1.1 403 ");
+    client.write_all(b"after").unwrap();
+    client.shutdown(Shutdown::Write).unwrap();
+    expect(&client, b"after FIN");
+    worker.join().unwrap();
+    c.stop().unwrap();
+}
+
+#[test]
+fn ipv6_target_with_socks_and_http() {
+    let server = TcpListener::bind((Ipv6Addr::LOCALHOST, 0)).unwrap();
+    let addr = server.local_addr().unwrap();
+    let c = core("IP-CIDR6,::1/128,DIRECT,no-resolve\nMATCH,REJECT");
+    let mut client = open(&c);
+    let mut message = vec![5, 1, 0, 5, 1, 0, 4];
+    message.extend(Ipv6Addr::LOCALHOST.octets());
+    message.extend(addr.port().to_be_bytes());
+    client.write_all(&message).unwrap();
+    expect(&client, &[5, 0, 5, 0, 0, 4]);
+    let mut rest = [0; 18];
+    client.read_exact(&mut rest).unwrap();
+    server.accept().unwrap().0.write_all(b"v6").unwrap();
+    expect(&client, b"v6");
+    let mut second = open(&c);
+    write!(second, "CONNECT {addr} HTTP/1.0\r\n\r\n").unwrap();
+    expect(&second, OK);
+}
+
+#[test]
+fn reject_invalid_requests_and_unsupported_commands() {
+    let c = core("MATCH,REJECT");
+    for (input, response) in [
+        (&[5, 1, 2][..], &[5, 255][..]),
+        (&[5, 1, 0, 5, 3, 0, 1], &[5, 0, 5, 7]),
+        (&[5, 1, 0, 5, 1, 0, 9], &[5, 0, 5, 8]),
+        (&[5, 1, 0, 5, 1, 0, 1, 127, 0, 0, 1, 0, 80], &[5, 0, 5, 2]),
+        (b"GET / HTTP/1.1\r\n\r\n", b"HTTP/1.1 400 "),
+        (b"CONNECT x:0 HTTP/1.1\r\n\r\n", b"HTTP/1.1 400 "),
+        (b"CONNECT user@host:443 HTTP/1.1\r\n\r\n", b"HTTP/1.1 400 "),
+        (&[b'A'; 8192], b"HTTP/1.1 400 "),
+    ] {
+        let mut client = open(&c);
+        client.write_all(input).unwrap();
+        expect(&client, response);
+    }
+}
+
+#[test]
+fn capacity_and_shutdown_cancel_idle_handshakes_and_relays() {
+    let c = Core::bind(0, Policy::compile("MATCH,DIRECT").unwrap(), 2).unwrap();
+    let addr = c.addr();
+    let server = listener();
+    let mut client = open(&c);
+    write!(
+        client,
+        "CONNECT {} HTTP/1.1\r\n\r\n",
+        server.local_addr().unwrap()
+    )
+    .unwrap();
+    expect(&client, OK);
+    let mut peer = stream(server.accept().unwrap().0);
+    let mut slow = open(&c);
+    slow.write_all(b"C").unwrap();
+    until(|| c.stats().active == 2);
+    let _excess = open(&c);
+    until(|| c.stats().overloaded == 1);
+    c.stop().unwrap();
+    for s in [&mut client, &mut peer, &mut slow] {
+        match s.read(&mut [0]) {
+            Ok(0) => (),
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionAborted
+                ) => {}
+            other => panic!("socket still active: {other:?}"),
+        }
+    }
+    assert!(TcpStream::connect_timeout(&addr, Duration::from_millis(500)).is_err());
+}
+
+#[test]
+fn concurrent_binary_round_trip_through_two_cores() {
+    let direct = core("IP-CIDR,127.0.0.0/8,DIRECT,no-resolve\nMATCH,REJECT");
+    let outer = core(&format!("SOCKS5,inner,{}\nMATCH,inner", direct.addr()));
+    let server = listener();
+    let addr = server.local_addr().unwrap();
+    thread::scope(|scope| {
+        for i in 0..16 {
+            let outer = &outer;
+            scope.spawn(move || {
+                let mut client = open(outer);
+                write!(client, "CONNECT {addr} HTTP/1.1\r\n\r\n").unwrap();
+                expect(&client, OK);
+                let bytes = vec![i; 131_073];
+                client.write_all(&bytes).unwrap();
+                client.shutdown(Shutdown::Write).unwrap();
+                let mut reply = Vec::new();
+                client.read_to_end(&mut reply).unwrap();
+                assert_eq!(reply, bytes);
+            });
+            let server = &server;
+            scope.spawn(move || {
+                let mut peer = stream(server.accept().unwrap().0);
+                let mut buf = BufReader::new(&peer);
+                while !buf.fill_buf().unwrap().is_empty() {
+                    let n = buf.buffer().len();
+                    (&peer).write_all(buf.buffer()).unwrap();
+                    buf.consume(n);
+                }
+                peer.flush().unwrap();
+            });
+        }
+    });
+    until(|| outer.stats().completed == 16 && direct.stats().completed == 16);
+    assert_eq!(outer.stats().uploaded, 16 * 131_073);
+    assert_eq!(outer.stats().downloaded, direct.stats().uploaded);
+}

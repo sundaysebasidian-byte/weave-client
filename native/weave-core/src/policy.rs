@@ -1,0 +1,284 @@
+use std::collections::HashMap;
+use std::net::{IpAddr, SocketAddr};
+
+pub(crate) enum Exit {
+    Direct,
+    Reject,
+    Socks(SocketAddr, Option<(String, String)>),
+    Http(SocketAddr),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InvalidLine(pub usize);
+
+#[derive(Clone, Copy)]
+struct Hit {
+    line: usize,
+    exit: usize,
+}
+
+#[derive(Default)]
+struct Networks {
+    // Only visit prefix lengths that actually occur in this configuration.
+    prefixes: Vec<(u128, HashMap<u128, Hit>)>,
+}
+
+impl Networks {
+    fn insert(&mut self, ip: IpAddr, length: u32, hit: Hit) -> Option<()> {
+        let bits: u32 = if ip.is_ipv4() { 32 } else { 128 };
+        let host_bits = bits.checked_sub(length)?;
+        let mask = u128::MAX.checked_shl(host_bits).unwrap_or(0);
+        let key = numeric(ip) & mask;
+        if let Some((_, map)) = self.prefixes.iter_mut().find(|(m, _)| *m == mask) {
+            map.entry(key).or_insert(hit);
+        } else {
+            self.prefixes.push((mask, HashMap::from([(key, hit)])));
+        }
+        Some(())
+    }
+
+    fn lookup(&self, ip: IpAddr, best: &mut Hit) {
+        let address = numeric(ip);
+        for (mask, entries) in &self.prefixes {
+            best.consider(entries.get(&(address & mask)));
+        }
+    }
+}
+
+fn numeric(ip: IpAddr) -> u128 {
+    match ip {
+        IpAddr::V4(v) => u32::from(v).into(),
+        IpAddr::V6(v) => v.into(),
+    }
+}
+
+impl Hit {
+    fn consider(&mut self, hit: Option<&Hit>) {
+        if let Some(h) = hit {
+            if h.line < self.line {
+                *self = *h;
+            }
+        }
+    }
+}
+
+pub struct Policy {
+    exits: Vec<(String, Exit)>,
+    exact: HashMap<String, Hit>,
+    suffix: HashMap<String, Hit>,
+    keywords: Vec<(String, Hit)>,
+    v4: Networks,
+    v6: Networks,
+    ports: Vec<(u16, u16, Hit)>,
+    default: Hit,
+}
+
+pub(crate) fn domain(input: &str) -> Option<String> {
+    let value = input.strip_suffix('.').unwrap_or(input);
+    if value.len() > 253
+        || value.split('.').any(|label| {
+            label.is_empty()
+                || label.len() > 63
+                || label.starts_with('-')
+                || label.ends_with('-')
+                || !label
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        })
+    {
+        return None;
+    }
+    Some(value.to_ascii_lowercase())
+}
+
+pub(crate) enum Host {
+    Name(String),
+    Ip(IpAddr),
+}
+
+impl Host {
+    pub(crate) fn parse(value: &str) -> Option<Self> {
+        if let Ok(ip) = value.parse() {
+            return Some(Self::Ip(ip));
+        }
+        let name = domain(value)?;
+        // Do not let an alternate numeric spelling reach the system resolver as a name.
+        if name.split('.').all(|s| {
+            s.bytes().all(|b| b.is_ascii_digit())
+                || s.strip_prefix("0x")
+                    .is_some_and(|x| x.bytes().all(|b| b.is_ascii_hexdigit()))
+        }) {
+            return None;
+        }
+        Some(Self::Name(name))
+    }
+}
+
+impl Policy {
+    pub fn compile(text: &str) -> Result<Self, InvalidLine> {
+        if text.len() > 8 * 1024 * 1024 {
+            return Err(InvalidLine(0));
+        }
+        let mut policy = Self {
+            exits: vec![
+                ("DIRECT".into(), Exit::Direct),
+                ("REJECT".into(), Exit::Reject),
+            ],
+            exact: HashMap::new(),
+            suffix: HashMap::new(),
+            keywords: Vec::new(),
+            v4: Networks::default(),
+            v6: Networks::default(),
+            ports: Vec::new(),
+            default: Hit {
+                line: usize::MAX,
+                exit: 1,
+            },
+        };
+        let mut labels = HashMap::from([("DIRECT", 0), ("REJECT", 1)]);
+        let mut in_rules = false;
+        for (i, raw) in text.lines().enumerate() {
+            let bad = InvalidLine(i + 1);
+            let line = raw.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            if line.len() > 2048 || i >= 100_000 || policy.default.line != usize::MAX {
+                return Err(bad);
+            }
+            let parts = line.split(',').map(str::trim).collect::<Vec<_>>();
+            if matches!(parts[0], "SOCKS5" | "HTTP") {
+                let [kind, name, addr, rest @ ..] = parts.as_slice() else {
+                    return Err(bad);
+                };
+                if in_rules || name.is_empty() || labels.insert(*name, policy.exits.len()).is_some()
+                {
+                    return Err(bad);
+                }
+                let addr: SocketAddr = addr.parse().map_err(|_| bad)?;
+                if addr.port() == 0 || addr.ip().is_unspecified() {
+                    return Err(bad);
+                }
+                let exit = match (*kind, rest) {
+                    ("HTTP", []) => Exit::Http(addr),
+                    ("SOCKS5", []) => Exit::Socks(addr, None),
+                    ("SOCKS5", [user, password])
+                        if [user, password]
+                            .iter()
+                            .all(|s| (1..=255).contains(&s.len())) =>
+                    {
+                        Exit::Socks(addr, Some((user.to_string(), password.to_string())))
+                    }
+                    _ => return Err(bad),
+                };
+                policy.exits.push((name.to_string(), exit));
+                continue;
+            }
+            in_rules = true;
+            let (kind, value, label) = match parts.as_slice() {
+                ["MATCH", label] => ("MATCH", "", *label),
+                ["IP-CIDR" | "IP-CIDR6", value, label, "no-resolve"] => (parts[0], *value, *label),
+                [kind, value, label] if *kind != "MATCH" => (*kind, *value, *label),
+                _ => return Err(bad),
+            };
+            let hit = Hit {
+                line: i,
+                exit: *labels.get(label).ok_or(bad)?,
+            };
+            match kind {
+                "MATCH" => policy.default = hit,
+                "DOMAIN" | "DOMAIN-SUFFIX" => {
+                    let index = if kind == "DOMAIN" {
+                        &mut policy.exact
+                    } else {
+                        &mut policy.suffix
+                    };
+                    index.entry(domain(value).ok_or(bad)?).or_insert(hit);
+                }
+                "DOMAIN-KEYWORD" if !value.is_empty() && value.is_ascii() => {
+                    policy.keywords.push((value.to_ascii_lowercase(), hit));
+                }
+                "DST-PORT" => {
+                    for range in value.split('/') {
+                        let (first, last) = range.split_once('-').unwrap_or((range, range));
+                        let first = first.parse().map_err(|_| bad)?;
+                        let last = last.parse().map_err(|_| bad)?;
+                        if first == 0 || first > last {
+                            return Err(bad);
+                        }
+                        policy.ports.push((first, last, hit));
+                    }
+                }
+                "IP-CIDR" | "IP-CIDR6" if parts.len() == 4 => {
+                    let (addr, len) = value.split_once('/').ok_or(bad)?;
+                    let addr: IpAddr = addr.parse().map_err(|_| bad)?;
+                    if (kind == "IP-CIDR") != addr.is_ipv4() {
+                        return Err(bad);
+                    }
+                    let nets = if addr.is_ipv4() {
+                        &mut policy.v4
+                    } else {
+                        &mut policy.v6
+                    };
+                    nets.insert(addr, len.parse().map_err(|_| bad)?, hit)
+                        .ok_or(bad)?;
+                }
+                _ => return Err(bad),
+            }
+        }
+        if policy.default.line == usize::MAX {
+            return Err(InvalidLine(text.lines().count() + 1));
+        }
+        Ok(policy)
+    }
+
+    fn lookup(&self, host: &Host, port: u16) -> &(String, Exit) {
+        // The earliest rule wins even across indices. A longer suffix need not win.
+        let mut best = self.default;
+        match host {
+            Host::Ip(ip) if ip.is_ipv4() => self.v4.lookup(*ip, &mut best),
+            Host::Ip(ip) => self.v6.lookup(*ip, &mut best),
+            Host::Name(name) => {
+                best.consider(self.exact.get(name));
+                let mut tail = name.as_str();
+                loop {
+                    best.consider(self.suffix.get(tail));
+                    let Some((_, next)) = tail.split_once('.') else {
+                        break;
+                    };
+                    tail = next;
+                }
+                for (keyword, hit) in &self.keywords {
+                    if hit.line >= best.line {
+                        break;
+                    }
+                    if name.contains(keyword) {
+                        best = *hit;
+                        break;
+                    }
+                }
+            }
+        }
+        for &(lo, hi, hit) in &self.ports {
+            if hit.line >= best.line {
+                break;
+            }
+            if (lo..=hi).contains(&port) {
+                best = hit;
+                break;
+            }
+        }
+        &self.exits[best.exit]
+    }
+
+    pub fn route(&self, host: &str, port: u16) -> Option<&str> {
+        if port == 0 {
+            return None;
+        }
+        Some(&self.lookup(&Host::parse(host)?, port).0)
+    }
+
+    pub(crate) fn exit(&self, host: &Host, port: u16) -> &Exit {
+        &self.lookup(host, port).1
+    }
+}

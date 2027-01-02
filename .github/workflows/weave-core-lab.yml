@@ -1,0 +1,48 @@
+name: Weave Core research
+on:
+  push:
+    branches: [research/weave-core-rust]
+    paths: ['native/weave-core/**', '.github/workflows/weave-core-lab.yml']
+permissions:
+  contents: read
+concurrency:
+  group: weave-core-lab-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    working-directory: native/weave-core
+    shell: bash
+jobs:
+  host:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: native/weave-core
+      - name: Compiler and platform
+        run: rustc -Vv
+      - name: Format and lint
+        if: runner.os == 'Linux'
+        run: |
+          cargo fmt --check
+          cargo clippy --offline --locked --all-targets -- -D warnings
+      - name: Run native policy and transport tests
+        run: |
+          cargo build --locked --offline --release
+          cargo test --locked --offline --release --all-targets
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: native/weave-core
+      - name: Build ARM64 and exercise Android x86_64 on the emulator
+        run: bash validation/android.sh

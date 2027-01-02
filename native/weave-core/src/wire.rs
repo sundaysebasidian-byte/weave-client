@@ -1,0 +1,271 @@
+use crate::policy::{Exit, Host};
+use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream, ToSocketAddrs};
+use std::time::{Duration, Instant};
+
+pub(crate) const HANDSHAKE: Duration = Duration::from_secs(6);
+
+pub(crate) struct Target {
+    pub host: Host,
+    pub port: u16,
+}
+
+pub(crate) enum Protocol {
+    Socks,
+    Http,
+}
+
+fn invalid() -> io::Error {
+    ErrorKind::InvalidData.into()
+}
+
+// A slow peer must not be able to extend the header deadline one byte at a time.
+pub(crate) struct Timed<'a> {
+    stream: &'a TcpStream,
+    deadline: Instant,
+}
+
+impl Read for Timed<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let left = self.deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(ErrorKind::TimedOut.into());
+        }
+        self.stream.set_read_timeout(Some(left))?;
+        self.stream.read(buf)
+    }
+}
+
+pub(crate) fn reader(stream: &TcpStream) -> io::Result<BufReader<Timed<'_>>> {
+    stream.set_nodelay(true)?;
+    stream.set_write_timeout(Some(HANDSHAKE))?;
+    Ok(BufReader::new(Timed {
+        stream,
+        deadline: Instant::now() + HANDSHAKE,
+    }))
+}
+
+fn bytes<const N: usize>(r: &mut impl Read) -> io::Result<[u8; N]> {
+    let mut out = [0; N];
+    r.read_exact(&mut out)?;
+    Ok(out)
+}
+
+fn field(r: &mut impl Read) -> io::Result<Vec<u8>> {
+    let mut data = vec![0; bytes::<1>(r)?[0] as usize];
+    if data.is_empty() {
+        return Err(invalid());
+    }
+    r.read_exact(&mut data)?;
+    Ok(data)
+}
+
+fn address(r: &mut impl Read, kind: u8) -> io::Result<Target> {
+    let host = match kind {
+        1 => Host::Ip(Ipv4Addr::from(bytes::<4>(r)?).into()),
+        4 => Host::Ip(Ipv6Addr::from(bytes::<16>(r)?).into()),
+        3 => Host::parse(std::str::from_utf8(&field(r)?).map_err(|_| invalid())?)
+            .ok_or_else(invalid)?,
+        _ => return Err(invalid()),
+    };
+    Ok(Target {
+        host,
+        port: u16::from_be_bytes(bytes(r)?),
+    })
+}
+
+fn header(input: &mut impl BufRead) -> io::Result<String> {
+    let mut buf = Vec::with_capacity(256);
+    let mut input = input.take(8192);
+    while !buf.ends_with(b"\r\n\r\n") {
+        if input.read_until(b'\n', &mut buf)? == 0 || !buf.ends_with(b"\r\n") {
+            return Err(invalid());
+        }
+    }
+    if buf.contains(&0) {
+        return Err(invalid());
+    }
+    String::from_utf8(buf).map_err(|_| invalid())
+}
+
+fn connect_request(input: &mut impl BufRead) -> io::Result<Target> {
+    let header = header(input)?;
+    let mut words = header.lines().next().ok_or_else(invalid)?.split(' ');
+    let (Some("CONNECT"), Some(authority), Some("HTTP/1.1" | "HTTP/1.0"), None) =
+        (words.next(), words.next(), words.next(), words.next())
+    else {
+        return Err(invalid());
+    };
+    let (name, port) = authority.rsplit_once(':').ok_or_else(invalid)?;
+    let host = if let Some(inner) = name.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+        Host::Ip(IpAddr::V6(inner.parse().map_err(|_| invalid())?))
+    } else {
+        if name.contains(':') {
+            return Err(invalid());
+        }
+        Host::parse(name).ok_or_else(invalid)?
+    };
+    if !port.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(invalid());
+    }
+    Ok(Target {
+        host,
+        port: port.parse().map_err(|_| invalid())?,
+    })
+}
+
+pub(crate) fn inbound(
+    input: &mut impl BufRead,
+    mut out: &TcpStream,
+) -> io::Result<(Protocol, Target)> {
+    if input.fill_buf()?.first() == Some(&5) {
+        input.consume(1);
+        if !field(input)?.contains(&0) {
+            out.write_all(&[5, 255])?;
+            return Err(invalid());
+        }
+        out.write_all(&[5, 0])?;
+        let [version, command, reserved, kind] = bytes(input)?;
+        if version != 5 || reserved != 0 || command != 1 {
+            Protocol::Socks.reject(out, 7)?;
+            return Err(invalid());
+        }
+        match address(input, kind) {
+            Ok(target) if target.port != 0 => Ok((Protocol::Socks, target)),
+            _ => {
+                Protocol::Socks.reject(out, 8)?;
+                Err(invalid())
+            }
+        }
+    } else {
+        match connect_request(input) {
+            Ok(target) if target.port != 0 => Ok((Protocol::Http, target)),
+            _ => {
+                out.write_all(b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n")?;
+                Err(invalid())
+            }
+        }
+    }
+}
+
+impl Protocol {
+    pub(crate) fn reject(&self, mut out: &TcpStream, status: u8) -> io::Result<()> {
+        match self {
+            Self::Socks => out.write_all(&[5, status, 0, 1, 0, 0, 0, 0, 0, 0]),
+            Self::Http if status == 2 => out.write_all(b"HTTP/1.1 403 Forbidden\r\n\r\n"),
+            Self::Http => out.write_all(b"HTTP/1.1 502 Bad Gateway\r\n\r\n"),
+        }
+    }
+    pub(crate) fn ready(&self, mut out: &TcpStream, bound: SocketAddr) -> io::Result<()> {
+        match self {
+            Self::Http => out.write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n"),
+            Self::Socks => {
+                let mut response = vec![5, 0, 0];
+                encode(&mut response, &Host::Ip(bound.ip()), bound.port());
+                out.write_all(&response)
+            }
+        }
+    }
+}
+
+fn encode(buf: &mut Vec<u8>, host: &Host, port: u16) {
+    match host {
+        Host::Ip(IpAddr::V4(v)) => {
+            buf.push(1);
+            buf.extend(v.octets());
+        }
+        Host::Ip(IpAddr::V6(v)) => {
+            buf.push(4);
+            buf.extend(v.octets());
+        }
+        Host::Name(name) => {
+            buf.extend([3, name.len() as u8]);
+            buf.extend(name.as_bytes());
+        }
+    }
+    buf.extend(port.to_be_bytes());
+}
+
+pub(crate) fn dial(exit: &Exit, target: &Target) -> io::Result<TcpStream> {
+    let connect = |addr: SocketAddr| TcpStream::connect_timeout(&addr, HANDSHAKE);
+    match exit {
+        Exit::Reject => Err(ErrorKind::PermissionDenied.into()),
+        Exit::Socks(addr, _) | Exit::Http(addr) => connect(*addr),
+        Exit::Direct => match &target.host {
+            Host::Ip(ip) => connect(SocketAddr::new(*ip, target.port)),
+            Host::Name(name) => {
+                let addrs = (name.as_str(), target.port).to_socket_addrs()?;
+                let until = Instant::now() + HANDSHAKE;
+                let mut last = io::Error::from(ErrorKind::AddrNotAvailable);
+                for addr in addrs {
+                    let remaining = until.saturating_duration_since(Instant::now());
+                    if remaining.is_zero() {
+                        return Err(ErrorKind::TimedOut.into());
+                    }
+                    match TcpStream::connect_timeout(&addr, remaining) {
+                        Ok(stream) => return Ok(stream),
+                        Err(e) => last = e,
+                    }
+                }
+                Err(last)
+            }
+        },
+    }
+}
+
+pub(crate) fn upstream(
+    exit: &Exit,
+    target: &Target,
+    mut stream: &TcpStream,
+) -> io::Result<Vec<u8>> {
+    stream.set_nodelay(true)?;
+    if matches!(exit, Exit::Direct) {
+        return Ok(Vec::new());
+    }
+    let mut input = reader(stream)?;
+    match exit {
+        Exit::Socks(_, auth) => {
+            let method = if auth.is_some() { 2 } else { 0 };
+            stream.write_all(&[5, 1, method])?;
+            if bytes::<2>(&mut input)? != [5, method] {
+                return Err(invalid());
+            }
+            if let Some((user, password)) = auth {
+                let mut frame = vec![1, user.len() as u8];
+                frame.extend(user.as_bytes());
+                frame.push(password.len() as u8);
+                frame.extend(password.as_bytes());
+                stream.write_all(&frame)?;
+                if bytes::<2>(&mut input)? != [1, 0] {
+                    return Err(ErrorKind::PermissionDenied.into());
+                }
+            }
+            let mut request = vec![5, 1, 0];
+            encode(&mut request, &target.host, target.port);
+            stream.write_all(&request)?;
+            let [5, 0, 0, kind] = bytes(&mut input)? else {
+                return Err(invalid());
+            };
+            address(&mut input, kind)?;
+        }
+        Exit::Http(_) => {
+            let authority = match &target.host {
+                Host::Ip(ip) => SocketAddr::new(*ip, target.port).to_string(),
+                Host::Name(name) => format!("{name}:{}", target.port),
+            };
+            write!(
+                stream,
+                "CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\n\r\n"
+            )?;
+            let header = header(&mut input)?;
+            let mut words = header.lines().next().ok_or_else(invalid)?.split(' ');
+            if !matches!(words.next(), Some("HTTP/1.1" | "HTTP/1.0")) || words.next() != Some("200")
+            {
+                return Err(invalid());
+            }
+        }
+        _ => unreachable!(),
+    }
+    // Data from the peer may be in the very same TCP segment as the reply.
+    Ok(input.buffer().to_vec())
+}
