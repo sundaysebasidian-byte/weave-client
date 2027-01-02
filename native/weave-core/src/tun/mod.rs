@@ -15,7 +15,7 @@ use crate::{
 };
 use dial::{Connected, Dialers, Job, Work};
 pub use names::TunAddresses;
-use names::{Dns, Names, Response};
+use names::{Client, Dns, Names, Response};
 use packet::{Flow, Segment, Transport, ACK, RST, SYN};
 use std::collections::HashMap;
 use std::io::{self, ErrorKind};
@@ -215,6 +215,7 @@ impl Tun {
             active_tcp: self.engine.tcp.len(),
             active_udp: self.engine.udp.len(),
             connecting: self.engine.pending.len(),
+            overloaded: self.stats.overloaded + self.engine.names.overloaded,
             ..self.stats
         }
     }
@@ -243,7 +244,11 @@ impl Tun {
             .read()
             .unwrap()
             .resolver()
-            .map(crate::Resolver::stats)
+            .map(|resolver| {
+                let mut stats = resolver.stats();
+                stats.coalesced += self.engine.names.coalesced;
+                stats
+            })
     }
 
     /// Only when network and TLS trust are unchanged. Move matching idle
@@ -260,6 +265,7 @@ impl Tun {
         let e = &mut self.engine;
         e.shared.replace_policy(policy);
         e.pending.clear();
+        e.names.reload();
         e.queued_bytes = 0;
         e.fragments = fragment::Groups::default();
         e.udp.clear();
@@ -618,26 +624,34 @@ impl Engine {
                 let live = resolved.generation.as_ptr()
                     == Arc::as_ptr(&self.shared.policy.read().unwrap());
                 let answer = resolved.answer.as_ref().filter(|_| live);
-                let data = resolved.query.reply(answer, now);
-                match id.1 {
-                    Network::Udp => {
-                        out.stats.dns_questions += 1;
-                        out.udp(id.0, &data);
-                    }
-                    Network::Tcp => {
-                        if let Some(tcp) = self.tcp.get_mut(&id.0) {
-                            let mut dns = Dns {
-                                names: &mut self.names,
-                                shared: &self.shared,
-                                workers: &mut self.dialers,
-                            };
-                            if tcp
-                                .complete_dns(done.ticket, data, &mut dns, now, out)
-                                .is_err()
-                            {
-                                out.stats.failed += 1;
-                                tcp.reset(out);
-                                self.tcp.remove(&id.0);
+                let first = Client {
+                    flow: id.0,
+                    network: id.1,
+                    ticket: done.ticket,
+                    query: resolved.query,
+                };
+                for client in self.names.complete(first) {
+                    let data = client.query.reply(answer, now);
+                    match client.network {
+                        Network::Udp => {
+                            out.stats.dns_questions += 1;
+                            out.udp(client.flow, &data);
+                        }
+                        Network::Tcp => {
+                            if let Some(tcp) = self.tcp.get_mut(&client.flow) {
+                                let mut dns = Dns {
+                                    names: &mut self.names,
+                                    shared: &self.shared,
+                                    workers: &mut self.dialers,
+                                };
+                                if tcp
+                                    .complete_dns(client.ticket, data, &mut dns, now, out)
+                                    .is_err()
+                                {
+                                    out.stats.failed += 1;
+                                    tcp.reset(out);
+                                    self.tcp.remove(&client.flow);
+                                }
                             }
                         }
                     }

@@ -1046,3 +1046,148 @@ fn only_the_outstanding_syn_wakes_after_the_stream_table_shrinks() {
     tun.poll(Duration::ZERO, |_| panic!()).unwrap();
     assert_eq!(tun.stats().active_tcp, 0);
 }
+
+#[test]
+fn repeated_dns_misses_share_one_worker_across_udp_and_tcp() {
+    let (mut tun, server) = real_dns();
+    let mut flow = from_client("198.18.0.2:53".parse().unwrap());
+    let mut packet = Vec::new();
+    for n in 0..128u16 {
+        flow.remote.set_port(15000 + n);
+        let mut q = dns_frame(
+            if n % 2 == 0 { "Real.Test" } else { "real.test" },
+            if n % 4 == 1 { 28 } else { 1 },
+        );
+        q[..2].copy_from_slice(&n.to_be_bytes());
+        flow.udp(&mut packet, &q);
+        tun.input(&packet, |_| panic!("early answer for query {n}"))
+            .unwrap();
+    }
+    let syn = send(&mut tun, flow, hello());
+    let start = segment(&syn[0]);
+    let q = dns_frame("REAL.TEST", 1);
+    let mut data = (q.len() as u16).to_be_bytes().to_vec();
+    data.extend(q);
+    let ack = send(
+        &mut tun,
+        flow,
+        Segment {
+            seq: start.ack,
+            ack: start.seq.wrapping_add(1),
+            flags: ACK,
+            mss: None,
+            window: u16::MAX,
+            data: &data,
+        },
+    );
+    assert_eq!(ack.len(), 1);
+    assert!(segment(&ack[0]).data.is_empty());
+    // A different name must still have room to reach the server.
+    assert!(local_lookup(&mut tun, "printer.lan", 1).is_none());
+    tun.trim_memory();
+    upstream_answer(&server, 0);
+    upstream_answer(&server, 0);
+    let mut tcp = 0;
+    let mut other = 0;
+    let mut seen = std::collections::HashSet::new();
+    let until = Instant::now() + WAIT;
+    while tcp + other + seen.len() < 130 {
+        assert!(Instant::now() < until);
+        tun.poll(Duration::from_millis(20), |frame| {
+            let (key, kind) = packet::parse(frame).unwrap();
+            match kind {
+                Transport::Udp(body) if body[..2] == [0x1e, 0xce] => {
+                    assert_eq!(&body[body.len() - 4..], &[192, 0, 2, 20]);
+                    other += 1;
+                }
+                Transport::Udp(body) => {
+                    let n = u16::from_be_bytes(body[..2].try_into().unwrap());
+                    assert!(seen.insert(n));
+                    assert_eq!(key.remote.port(), 15000 + n);
+                    assert_eq!(body[3], 0x80);
+                    assert_eq!(body[13], if n % 2 == 0 { b'R' } else { b'r' });
+                    assert_eq!(body[7], u8::from(n % 4 != 1));
+                }
+                Transport::Tcp(msg) => {
+                    assert_eq!(key, flow);
+                    assert_eq!(&msg.data[2..4], &[0x1e, 0xce]);
+                    assert_eq!(&msg.data[msg.data.len() - 4..], &[192, 0, 2, 20]);
+                    tcp += 1;
+                }
+                _ => panic!(),
+            }
+        })
+        .unwrap();
+    }
+    let stats = tun.dns_stats().unwrap();
+    assert_eq!((tcp, other, seen.len()), (1, 1, 128));
+    assert_eq!(
+        (stats.udp_queries, stats.coalesced, stats.errors),
+        (2, 128, 0)
+    );
+    assert_eq!(tun.stats().dns_questions, 130);
+}
+
+#[test]
+fn coalesced_clients_are_not_transferred_to_a_new_dns_policy() {
+    let (mut tun, old) = real_dns();
+    let new = UdpSocket::bind((LOCAL, 0)).unwrap();
+    new.set_read_timeout(Some(WAIT)).unwrap();
+    for _ in 0..3 {
+        assert!(local_lookup(&mut tun, "real.test", 1).is_none());
+    }
+    // Establish that the old generation is already awaiting its answer.
+    let mut q = [0; 512];
+    old.peek_from(&mut q).unwrap();
+    tun.reload_rules(&format!(
+        "DNS,{},A\nDNS-REAL,+.real.test\nMATCH,REJECT",
+        new.local_addr().unwrap()
+    ))
+    .unwrap();
+    for _ in 0..2 {
+        assert!(local_lookup(&mut tun, "real.test", 1).is_none());
+    }
+    upstream_answer(&old, 0);
+    upstream_answer(&new, 0);
+    let mut replies = vec![];
+    let until = Instant::now() + WAIT;
+    while replies.len() < 5 {
+        assert!(Instant::now() < until);
+        tun.poll(Duration::from_millis(20), |frame| replies.push(frame[31]))
+            .unwrap();
+    }
+    replies.sort_unstable();
+    assert_eq!(replies, [0x80, 0x80, 0x82, 0x82, 0x82]);
+    let stats = tun.dns_stats().unwrap();
+    assert_eq!(
+        (stats.udp_queries, stats.coalesced, stats.entries),
+        (1, 1, 1)
+    );
+}
+
+#[test]
+fn dns_waiter_limit_reports_overload_then_releases_all_slots() {
+    let (mut tun, server) = real_dns();
+    for name in ["one.real.test", "two.real.test"] {
+        for _ in 0..513 {
+            assert!(local_lookup(&mut tun, name, 1).is_none());
+        }
+        let overflow = local_lookup(&mut tun, name, 1).unwrap();
+        assert_eq!((overflow[3], overflow[7]), (0x82, 0));
+        upstream_answer(&server, 0);
+        let mut count = 0;
+        let until = Instant::now() + WAIT;
+        while count < 513 {
+            assert!(Instant::now() < until);
+            tun.poll(Duration::from_millis(20), |frame| {
+                assert_eq!(&frame[frame.len() - 4..], &[192, 0, 2, 20]);
+                count += 1;
+            })
+            .unwrap();
+        }
+        assert_eq!(count, 513);
+    }
+    assert_eq!(tun.stats().overloaded, 2);
+    assert_eq!(tun.stats().dns_questions, 1028);
+    assert_eq!(tun.dns_stats().unwrap().coalesced, 1024);
+}

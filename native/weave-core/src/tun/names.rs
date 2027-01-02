@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const LIMIT: usize = 4096;
+const MAX_FOLLOWERS: usize = 512;
 const LEASE: Duration = Duration::from_secs(300);
 const TTL: u32 = 60;
 const FIRST: u16 = 4;
@@ -107,6 +108,11 @@ pub(super) struct Names {
     pub addresses: TunAddresses,
     next: u16,
     request_id: u64,
+    pending: HashMap<String, u64>,
+    followers: HashMap<u64, Vec<Client>>,
+    queued: usize,
+    pub coalesced: u64,
+    pub overloaded: u64,
     hosts: HashMap<Arc<str>, u16>,
     leases: HashMap<u16, Lease>,
 }
@@ -116,6 +122,11 @@ impl Names {
             addresses: TunAddresses::default(),
             next: FIRST,
             request_id: 0,
+            pending: HashMap::new(),
+            followers: HashMap::new(),
+            queued: 0,
+            coalesced: 0,
+            overloaded: 0,
             hosts: HashMap::new(),
             leases: HashMap::new(),
         }
@@ -175,8 +186,26 @@ impl Names {
 
     pub fn trim_memory(&mut self, now: Instant) {
         self.expire(now);
+        self.pending.shrink_to_fit();
+        self.followers.shrink_to_fit();
         self.hosts.shrink_to_fit();
         self.leases.shrink_to_fit();
+    }
+
+    pub fn reload(&mut self) {
+        // Old clients keep their tickets until the old worker reports SERVFAIL.
+        // They cannot join a lookup using a replacement resolver.
+        self.pending.clear();
+        self.coalesced = 0;
+    }
+
+    pub fn complete(&mut self, first: Client) -> impl Iterator<Item = Client> {
+        if self.pending.get(&first.query.name) == Some(&first.ticket) {
+            self.pending.remove(&first.query.name);
+        }
+        let followers = self.followers.remove(&first.ticket).unwrap_or_default();
+        self.queued -= followers.len();
+        std::iter::once(first).chain(followers)
     }
 
     pub fn host(&mut self, ip: IpAddr, now: Instant) -> Option<Host> {
@@ -327,6 +356,13 @@ pub(super) enum Response {
     Waiting(u64),
 }
 
+pub(super) struct Client {
+    pub flow: Flow,
+    pub network: Network,
+    pub ticket: u64,
+    pub query: Real,
+}
+
 pub(super) struct Dns<'a> {
     pub names: &'a mut Names,
     pub shared: &'a Shared,
@@ -358,6 +394,26 @@ impl Dns<'_> {
         }
         self.names.request_id = self.names.request_id.wrapping_add(1);
         let ticket = self.names.request_id;
+        if let Some(&leader) = self.names.pending.get(&query.name) {
+            if self.names.queued == MAX_FOLLOWERS {
+                self.names.overloaded += 1;
+                return Some(Response::Ready(query.reply(None, now)));
+            }
+            self.names
+                .followers
+                .entry(leader)
+                .or_default()
+                .push(Client {
+                    flow,
+                    network,
+                    ticket,
+                    query,
+                });
+            self.names.queued += 1;
+            self.names.coalesced += 1;
+            return Some(Response::Waiting(ticket));
+        }
+        let name = query.name.clone();
         let job = Job {
             key: (flow, network),
             ticket,
@@ -366,8 +422,14 @@ impl Dns<'_> {
             until: now + crate::dns::TIMEOUT,
         };
         match self.workers.submit(job) {
-            Ok(()) => Some(Response::Waiting(ticket)),
-            Err(Work::Resolve(query)) => Some(Response::Ready(query.reply(None, now))),
+            Ok(()) => {
+                self.names.pending.insert(name, ticket);
+                Some(Response::Waiting(ticket))
+            }
+            Err(Work::Resolve(query)) => {
+                self.names.overloaded += 1;
+                Some(Response::Ready(query.reply(None, now)))
+            }
             Err(_) => unreachable!(),
         }
     }

@@ -53,7 +53,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(contains(github.event.head_commit.message, '[live-utun]') && '["macos-26"]' || '["windows-2025","macos-26"]') }}
+        os: ${{ fromJSON(contains(github.event.head_commit.message, '[live-utun]') && '["macos-26"]' || contains(github.event.head_commit.message, '[intel]') && '["windows-2025","macos-26-intel"]' || '["windows-2025","macos-26"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 355
     env:

@@ -379,6 +379,53 @@ fn frame(ip: [u8; 4], port: u16, data: &[u8]) -> Vec<u8> {
     packet
 }
 
+fn shared_query(tun: &mut weave_core::Tun, proto: &str) {
+    let start = Instant::now();
+    let before = tun.dns_stats().unwrap();
+    let mut seen = [false; 128];
+    let mut accept = |data: &[u8]| {
+        let answer = &data[28..];
+        let id = usize::from(u16::from_be_bytes([answer[0], answer[1]]));
+        assert!(!std::mem::replace(&mut seen[id], true));
+        assert_eq!(&answer[2..8], &[129, 128, 0, 1, 0, 1]);
+        assert_eq!(&answer[12..23], b"\x04real\x04test\0");
+        if id % 2 == 0 {
+            assert_eq!(answer[24], 1);
+            assert!(answer.ends_with(&LOCAL.octets()));
+        } else {
+            assert_eq!(answer[24], 28);
+            assert!(answer.ends_with(&std::net::Ipv6Addr::LOCALHOST.octets()));
+        }
+    };
+    let count = tun.stats().dns_questions;
+    let mut q = *b"\0\0\x01\0\0\x01\0\0\0\0\0\0\x04real\x04test\0\0\x01\0\x01";
+    for id in 0..128 {
+        q[1] = id;
+        q[24] = if id % 2 == 0 { 1 } else { 28 };
+        tun.input(&frame([198, 18, 0, 2], 53, &q), &mut accept)
+            .unwrap();
+    }
+    while tun.stats().dns_questions - count < 128 {
+        assert!(start.elapsed() < WAIT);
+        tun.poll(Duration::from_millis(50), &mut accept).unwrap();
+    }
+    assert!(seen.into_iter().all(|v| v));
+    let stats = tun.dns_stats().unwrap();
+    let reuse = stats.tls_reused - before.tls_reused;
+    let merged = stats.coalesced - before.coalesced;
+    let hits = stats.hits - before.hits;
+    assert_eq!(stats.tls_opened, before.tls_opened);
+    assert_eq!(
+        (reuse, stats.misses - before.misses, hits + merged),
+        (1, 1, 127)
+    );
+    assert_eq!(
+        stats.dot_queries + stats.doh_queries - before.dot_queries - before.doh_queries,
+        2
+    );
+    println!("TLS_TUN_SHARED {proto} clients=128 upstream=2 opened=0 reused={reuse} coalesced={merged} hits={hits} total_us={}",start.elapsed().as_micros());
+}
+
 fn encrypted_tunnel(tls: Callbacks, port: u16, proto: &str, path: &str) {
     let ip = fixture_ip();
     let cfg = format!("DNS,{ip}:{port},DUAL,{proto},resolver.test{path}\nDNS-REAL,+.real.test\nDNS-REAL,four.test\nDNS-REAL,ipv6.test\nDNS-POLICY,four.test,{ip}:{port},A,{proto},resolver.test{path}\nDNS-POLICY,ipv6.test,{ip}:{port},AAAA,{proto},resolver.test{path}\nDOMAIN-SUFFIX,test,DIRECT\nMATCH,REJECT");
@@ -428,7 +475,8 @@ fn encrypted_tunnel(tls: Callbacks, port: u16, proto: &str, path: &str) {
     server.join().unwrap();
     let total = start.elapsed().as_micros();
     elapsed[1..].sort_unstable();
-    for (label, kind) in [(b"real", 1u8), (b"real", 28), (b"four", 1), (b"ipv6", 28)] {
+    shared_query(&mut tun, proto);
+    for (label, kind) in [(b"real", 28u8), (b"four", 1), (b"ipv6", 28)] {
         let mut question = b"\0\x42\x01\0\0\x01\0\0\0\0\0\0\x04real\x04test\0\0\x01\0\x01".to_vec();
         question[13..17].copy_from_slice(label);
         question[24] = kind;
@@ -458,8 +506,14 @@ fn encrypted_tunnel(tls: Callbacks, port: u16, proto: &str, path: &str) {
     }
     let s = tun.dns_stats().unwrap();
     assert_eq!(
-        (s.errors, s.udp_queries, s.tcp_queries, s.misses, s.hits),
-        (0, 0, 0, 15, 1)
+        (
+            s.errors,
+            s.udp_queries,
+            s.tcp_queries,
+            s.misses,
+            s.hits + s.coalesced
+        ),
+        (0, 0, 0, 15, 128)
     );
     assert_eq!(s.dot_queries + s.doh_queries, 28);
     assert_eq!(
@@ -485,7 +539,7 @@ fn encrypted_tunnel(tls: Callbacks, port: u16, proto: &str, path: &str) {
             t.failed,
             t.udp_dropped
         ),
-        (12, 12, 16, 0, 0)
+        (12, 12, 143, 0, 0)
     );
     let before = Instant::now();
     assert_eq!(
@@ -535,7 +589,7 @@ fn encrypted_tunnel(tls: Callbacks, port: u16, proto: &str, path: &str) {
         (0, 0, 0)
     );
     println!("TLS_TRIM {proto} host=tun entries=0 idle=0");
-    println!("TLS_TUN {proto} domains=15 queries=28 real=4 opened={} reused={} pipelined={} udp=12 cleartext=0 virtual_us={total} first_us={} warm_p50_us={} warm_max_us={}",s.tls_opened,s.tls_reused,s.dot_pipelined + s.doh_pipelined,elapsed[0],elapsed[6],elapsed[11]);
+    println!("TLS_TUN {proto} domains=15 queries=28 real=131 opened={} reused={} pipelined={} udp=12 cleartext=0 virtual_us={total} first_us={} warm_p50_us={} warm_max_us={}",s.tls_opened,s.tls_reused,s.dot_pipelined + s.doh_pipelined,elapsed[0],elapsed[6],elapsed[11]);
 }
 
 fn pair_latency(tls: Callbacks, port: u16, proto: &str, path: &str) {
