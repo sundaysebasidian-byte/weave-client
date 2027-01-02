@@ -172,6 +172,21 @@ fn check_udp(
                 "TUN_UDP_MISS stage={stage} sequence={sequence} port={}",
                 socket.local_addr().unwrap().port()
             );
+            #[cfg(feature = "device-test")]
+            {
+                // Observe once without sending again. This still fails the trial.
+                socket.set_nonblocking(true).unwrap();
+                match socket.recv(received) {
+                    Ok(n) => {
+                        assert_eq!(data, &received[..n]);
+                        timing::elapsed("queued_at_timeout", &received[..n]);
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        eprintln!("TUN_UDP_EMPTY stage={stage} sequence={sequence}");
+                    }
+                    Err(e) => panic!("{e}"),
+                }
+            }
             false
         }
         Err(e) => panic!("{e}"),
@@ -264,7 +279,6 @@ fn measure(version: &str, scale: bool) {
     #[cfg(target_os = "macos")]
     darwin::counters(&channels[..8], version);
     let mut datagrams = Vec::new();
-    let mut lost_setup = 0;
     for i in 0..8u8 {
         let local: IpAddr = if addr.is_ipv4() {
             Ipv4Addr::UNSPECIFIED.into()
@@ -278,7 +292,8 @@ fn measure(version: &str, scale: bool) {
         socket.set_write_timeout(Some(LIMIT)).unwrap();
         socket.connect(addr).unwrap();
         if !check_udp(&socket, &[i; 1200], &mut [0; 1300], "open", usize::from(i)) {
-            lost_setup += 1;
+            println!("TUN_UDP_ABORT ip={version} stage=open lane={i}");
+            return hold_sample();
         }
         datagrams.push(socket);
     }
@@ -300,10 +315,12 @@ fn measure(version: &str, scale: bool) {
         if check_udp(&datagrams[n % 8], &data, &mut [0; 1300], "sequential", n) {
             samples.push(now.elapsed().as_micros());
         } else {
-            assert!(n - samples.len() < 2, "repeated sequential timeouts");
+            // A late datagram must never be mistaken for the next reply.
+            println!("TUN_UDP_ABORT ip={version} stage=sequential sequence={n}");
+            return hold_sample();
         }
     }
-    let lost_seq = trials - samples.len();
+
     let (p50, p95) = percentiles(&mut samples);
     let lost = std::sync::atomic::AtomicUsize::new(0);
     let start = Instant::now();
@@ -321,10 +338,11 @@ fn measure(version: &str, scale: bool) {
                         "parallel",
                         lane * 256 + usize::from(sequence),
                     ) {
-                        assert!(
-                            lost.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 8,
-                            "repeated parallel timeouts"
+                        lost.fetch_add(
+                            256 - usize::from(sequence),
+                            std::sync::atomic::Ordering::Relaxed,
                         );
+                        break;
                     }
                 }
             });
@@ -332,9 +350,9 @@ fn measure(version: &str, scale: bool) {
     });
     let lost_parallel = lost.into_inner();
     let rate = (2048 - lost_parallel) as f64 / start.elapsed().as_secs_f64();
-    let missed = lost_setup + lost_seq + lost_parallel;
+    let missed = lost_parallel;
     let verified = 8 + trials + 2048 - missed;
-    println!("TUN_UDP ip={version} open=8 samples={} p50_us={p50} p95_us={p95} echo_per_sec={rate:.1} verified={verified} lost_setup={lost_setup} lost_seq={lost_seq} lost_parallel={lost_parallel}",samples.len());
+    println!("TUN_UDP ip={version} open=8 samples={} p50_us={p50} p95_us={p95} echo_per_sec={rate:.1} verified={verified} lost_setup=0 lost_seq=0 lost_parallel={lost_parallel}",samples.len());
     if missed > 0 {
         eprintln!("TUN_UDP_LOSS ip={version} missing={missed}");
     }

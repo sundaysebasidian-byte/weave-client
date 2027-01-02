@@ -15,12 +15,14 @@ ASSETS = {
     "Linux": ("linux-amd64-v1", "9380a643f794c115f4ac25ee6a78267e88992290222dea2b3e3523ae5e622ccb"),
     "Windows": ("windows-amd64-v1", "41c6bb95874d4975a4438e7afbebbb148cfc3167bf81d421a7243ceb9a338962"),
     "Darwin": ("darwin-arm64", "82964a173f0c8741e22cf361dd9b78da1e8840c02ec0a1af6b5aa849a684aed7"),
+    "Darwin-x86_64": ("darwin-amd64-v1", "567882f7d0d037947046a572c5c89e647f9e1fb4d66274f6ecb3d31e880acc4d"),
     "Android": ("android-amd64", "b1ebbd021eef483d04395cd51178ac2e875f31aeabb6325fbcc9bed852f21692"),
 }
 
 
 def fetch(directory, os_name):
-    tag, digest = ASSETS[os_name]
+    key = "Darwin-x86_64" if os_name == "Darwin" and platform.machine() == "x86_64" else os_name
+    tag, digest = ASSETS[key]
     extension = "zip" if os_name == "Windows" else "gz"
     archive = f"mihomo-{tag}-v1.19.35.{extension}"
     url = f"https://github.com/MetaCubeX/mihomo/releases/download/v1.19.35/{archive}"

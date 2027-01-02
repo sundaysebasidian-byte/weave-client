@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: weave-core-lab-${{ contains(github.event.head_commit.message, '[live-utun]') }}-${{ contains(github.event.head_commit.message, '[wintun]') }}-${{ contains(github.event.head_commit.message, '[utun]') }}-${{ contains(github.event.head_commit.message, '[vpn-only]') }}-${{ contains(github.event.head_commit.message, '[tun-only]') }}-${{ contains(github.event.head_commit.message, '[endurance]') }}-${{ github.ref }}-${{ contains(github.event.head_commit.message, '[soak]') }}-${{ contains(github.event.head_commit.message, '[wide]') }}
+  group: weave-core-lab-${{ contains(github.event.head_commit.message, '[intel]') }}-${{ contains(github.event.head_commit.message, '[live-utun]') }}-${{ contains(github.event.head_commit.message, '[wintun]') }}-${{ contains(github.event.head_commit.message, '[utun]') }}-${{ contains(github.event.head_commit.message, '[vpn-only]') }}-${{ contains(github.event.head_commit.message, '[tun-only]') }}-${{ contains(github.event.head_commit.message, '[endurance]') }}-${{ github.ref }}-${{ contains(github.event.head_commit.message, '[soak]') }}-${{ contains(github.event.head_commit.message, '[wide]') }}
   cancel-in-progress: true
 defaults:
   run:
@@ -60,7 +60,7 @@ jobs:
           exit "$result"
   mac-profiles:
     if: contains(github.event.head_commit.message, '[mac]')
-    runs-on: macos-15
+    runs-on: ${{ contains(github.event.head_commit.message, '[intel]') && 'macos-26-intel' || 'macos-15' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -110,7 +110,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, macos-26, ubuntu-24.04]
+        os: ${{ fromJSON(contains(github.event.head_commit.message, '[intel]') && '["windows-2025","macos-26-intel","ubuntu-24.04"]' || '["windows-2025","macos-26","ubuntu-24.04"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 32
     steps:
@@ -218,7 +218,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: &device_platforms ${{ fromJSON(contains(github.event.head_commit.message, '[wintun]') && '["windows-2025"]' || '["windows-2025","macos-26","ubuntu-24.04"]') }}
+        os: &device_platforms ${{ fromJSON(contains(github.event.head_commit.message, '[wintun]') && '["windows-2025"]' || contains(github.event.head_commit.message, '[intel]') && '["windows-2025","macos-26-intel","ubuntu-24.04"]' || '["windows-2025","macos-26","ubuntu-24.04"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
