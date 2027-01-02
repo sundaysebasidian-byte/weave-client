@@ -7,7 +7,7 @@ tools="$ANDROID_HOME/build-tools/36.0.0"
 sdk="$ANDROID_HOME/platforms/android-35/android.jar"
 dst="$PWD/target/vpn-test"
 mkdir -p "$dst"/{classes,lib/x86_64}
-javac --release 8 -classpath "$sdk" -d "$dst/classes" validation/vpn/VpnProbe.java bridge/DnsTls.java
+javac --release 8 -classpath "$sdk" -d "$dst/classes" validation/vpn/VpnProbe.java validation/vpn/LocalDns.java bridge/DnsTls.java
 "$tools/d8" --release --min-api 26 --lib "$sdk" --output "$dst" \
     "$dst"/classes/io/weave/lab/*.class
 "$tools/aapt2" link --manifest validation/vpn/AndroidManifest.xml -I "$sdk" -o "$dst/base.apk"
@@ -42,6 +42,12 @@ else
     mkdir -p "$dst/assets"
     printf '%s\n%s\n' "$1" "$duration" > "$dst/assets/tls-port"
     cp "$2" "$dst/assets/lab.der"
+    if ((duration == 0)); then
+        # Only this disposable test APK receives the one-run server identity.
+        issuer=$(dirname "$2")
+        openssl x509 -in "$issuer/lab.pem" -outform DER -out "$dst/assets/peer.der"
+        openssl pkcs8 -topk8 -nocrypt -in "$issuer/leaf.key" -outform DER -out "$dst/assets/peer.pk8"
+    fi
 fi
 (
     cd "$dst"
