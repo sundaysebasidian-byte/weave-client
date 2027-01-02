@@ -236,6 +236,9 @@ jobs:
               cargo build --offline --locked --release --features device-test --example tun_bench --example tun_device
               if [[ "${{ contains(github.event.head_commit.message, '[udp-scale]') }}" == true ]]; then
                 export WEAVE_UDP_SCALE_TRIALS=16384
+                if [[ "${{ contains(github.event.head_commit.message, '[udp-counts]') }}" == true ]]; then
+                  export WEAVE_UDP_COUNTERS=1
+                fi
               else
                 export WEAVE_TUN_UDP_TRIALS=16384
               fi

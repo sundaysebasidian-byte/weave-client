@@ -81,7 +81,18 @@ fn trace(stage: &str, packet: &[u8]) {
         92 | 112 => 64,
         _ => return,
     };
-    timing::elapsed(stage, &packet[packet.len() - size..]);
+    let data = &packet[packet.len() - size..];
+    if &data[4..8] == b"LAB6" && stage == "output" {
+        // Independently check the final synthetic UDP checksum at the driver boundary.
+        let header = packet.len() - size - 8;
+        let addresses = if header == 20 { 12 } else { 8 };
+        let mut total = 17 + size as u32 + 8;
+        for pair in packet[addresses..].chunks_exact(2) {
+            total += u32::from(u16::from_be_bytes([pair[0], pair[1]]));
+        }
+        assert_eq!(total % 65535, 0);
+    }
+    timing::elapsed(stage, data);
 }
 
 // Count ambient link services without retaining host addresses or payloads.

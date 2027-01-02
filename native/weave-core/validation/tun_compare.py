@@ -192,6 +192,8 @@ def run_engine(directory, reference, weave, port, mode, index, queue=None, batch
                         assert measure(engine, tag, version, scale=True)
                 if reference is not None and not measure(engine, tag, "dual"):
                     losses.append(f"{tag} ip=dual")
+                if os.environ.get("WEAVE_UDP_COUNTERS") == "1":
+                    subprocess.run(["pktmon", "counters", "--type", "drop", "--drop-reason"], check=True)
                 if mode == "weave":
                     engine.communicate("stop\n", timeout=10)
                     assert engine.returncode == 0
@@ -204,6 +206,22 @@ def run_engine(directory, reference, weave, port, mode, index, queue=None, batch
                 for line in log.read_text(errors="replace").splitlines():
                     if line.startswith("DEVICE_STATS") or "Tun adapter listening" in line or "level=info" not in line:
                         print(line[:420], flush=True)
+
+
+@contextmanager
+def udp_counters():
+    if os.environ.get("WEAVE_UDP_COUNTERS") != "1":
+        yield
+        return
+    assert SYSTEM == "Windows" and os.environ["GITHUB_ACTIONS"] == "true"
+    # Counters only. Restrict this disposable VM to our two fixture destinations.
+    for name, address in (("Weave4", V4), ("Weave6", V6)):
+        subprocess.run(["pktmon", "filter", "add", name, "-i", address, "-t", "UDP", "-p", "43434"], check=True)
+    subprocess.run(["pktmon", "start", "--capture", "--counters-only"], check=True)
+    try:
+        yield
+    finally:
+        subprocess.run(["pktmon", "stop"], check=True)
 
 
 def main(directory):
@@ -290,5 +308,5 @@ if __name__ == "__main__":
         reference_dir.mkdir(exist_ok=True)
         compare.fetch(reference_dir, SYSTEM)
     else:
-        with tempfile.TemporaryDirectory(dir=BIN) as root:
+        with tempfile.TemporaryDirectory(dir=BIN) as root, udp_counters():
             main(owned(Path(root)))
