@@ -3,7 +3,9 @@ set -euo pipefail
 binary="$(realpath linux/ui/target/debug/weave-linux-desktop)"
 work="$(mktemp -d "${TMPDIR:-/tmp}/weave-linux-smoke.XXXXXXXX")"
 pid=''
+clip_pid=''
 cleanup() {
+  if [[ -n "$clip_pid" ]]; then kill "$clip_pid" 2>/dev/null || true; wait "$clip_pid" 2>/dev/null || true; fi
   if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi
   rm -rf -- "$work"
 }
@@ -95,17 +97,19 @@ open_chooser() {
   sleep .5
 }
 wait_result() {
-  local expected="$1"
+  local expected="$1" previous="$2" actual
   for _ in $(seq 1 80); do
-    if grep -Fxq "WEAVE_CONFIG_FILE_PREVIEW_RESULT $expected" "$work/preview.log"; then return 0; fi
+    actual="$(grep "^WEAVE_CONFIG_FILE_PREVIEW_RESULT " "$work/preview.log" | tail -n +$((previous+1)) | head -n1 || true)"
+    if [[ "$actual" == "WEAVE_CONFIG_FILE_PREVIEW_RESULT $expected" ]]; then return 0; fi
+    if [[ -n "$actual" ]]; then echo "unexpected fixed result: $actual" >&2; cat "$work/preview.log"; return 1; fi
     kill -0 "$pid"
     sleep .1
   done
   echo "WEAVE_CONFIG_CHOOSER_STAGE timeout-$expected" >&2
   cat "$work/preview.log"
   if command -v import >/dev/null && command -v convert >/dev/null && [[ -n "$chooser" ]]; then
-    if import -window "$chooser" "$work/failure.png" 2>/dev/null; then
-      convert "$work/failure.png" -strip -quality 70 "$work/failure.jpg"
+    if timeout 3s import -window "$chooser" "$work/failure.png" 2>/dev/null; then
+      timeout 3s convert "$work/failure.png" -strip -quality 70 "$work/failure.jpg"
       echo WEAVE_CONFIG_CHOOSER_FAILURE_SCREEN_BEGIN
       base64 -w 120 "$work/failure.jpg"
       echo WEAVE_CONFIG_CHOOSER_FAILURE_SCREEN_END
@@ -114,7 +118,8 @@ wait_result() {
   return 1
 }
 select_file() {
-  local path="$1" expected="$2"
+  local path="$1" expected="$2" previous
+  previous="$(grep -c "^WEAVE_CONFIG_FILE_PREVIEW_RESULT " "$work/preview.log" || true)"
   echo "WEAVE_CONFIG_CHOOSER_STAGE select-$expected"
   open_chooser
   # GTK documents slash as the location-popup binding; unlike Ctrl+L,
@@ -122,26 +127,37 @@ select_file() {
   xdotool key --clearmodifiers slash
   sleep .2
   xdotool key --clearmodifiers ctrl+a
-  xdotool type --clearmodifiers --delay 3 -- "$path"
+  # Atomic paste prevents filename autocomplete from editing a partly typed path.
+  # The clipboard exists only in the disposable Xvfb session.
+  printf '%s' "$path" | xclip -selection clipboard -in -quiet >/dev/null 2>&1 &
+  clip_pid=$!
+  sleep .15
+  kill -0 "$clip_pid"
+  xdotool key --clearmodifiers ctrl+v
+  sleep .25
   xdotool key --clearmodifiers Return
   # Some GTK versions move back to the file list on the first Enter.
   # Only activate the same still-visible chooser, and only if no result arrived.
   sleep .6
-  if ! grep -Fxq "WEAVE_CONFIG_FILE_PREVIEW_RESULT $expected" "$work/preview.log" &&
+  if [[ "$(grep -c "^WEAVE_CONFIG_FILE_PREVIEW_RESULT " "$work/preview.log" || true)" == "$previous" ]] &&
      xdotool search --onlyvisible --name '^选择本地配置文件$' 2>/dev/null | grep -Fxq "$chooser"; then
     xdotool windowfocus "$chooser"
     xdotool key --clearmodifiers Return
   fi
-  wait_result "$expected"
+  wait_result "$expected" "$previous"
+  grep -Fxq "WEAVE_CONFIG_FILE_SELECTION $expected" "$work/preview.log"
+  kill "$clip_pid" 2>/dev/null || true; wait "$clip_pid" 2>/dev/null || true
+  clip_pid=''
   sleep .3
 }
 select_file "$valid" verified
 select_file "$bad" unsupported
 select_file "$large" too-large
 echo WEAVE_CONFIG_CHOOSER_STAGE cancel
+previous="$(grep -c "^WEAVE_CONFIG_FILE_PREVIEW_RESULT " "$work/preview.log" || true)"
 open_chooser
 xdotool key --clearmodifiers Escape
-wait_result cancelled
+wait_result cancelled "$previous"
 test "$(app_state)" = "$app_before"
 test "$(sha256sum "$valid" "$bad" "$large")" = "$input_before"
 for forbidden in TEST_ONLY "$valid" "$bad" "$large"; do
@@ -152,5 +168,6 @@ for forbidden in TEST_ONLY "$valid" "$bad" "$large"; do
 done
 # Desktop chooser history is isolated in this disposable XDG_DATA_HOME.
 # Weave does not manage or purge a real user's desktop recent-file list.
+grep '^WEAVE_CONFIG_FILE_SELECTION ' "$work/preview.log"
 grep '^WEAVE_CONFIG_FILE_PREVIEW_RESULT ' "$work/preview.log"
 echo 'WEAVE_CONFIG_FILE_PREVIEW_NATIVE_GREEN actual-chooser verified-unsupported-oversize-cancel unchanged-input-and-app-state'

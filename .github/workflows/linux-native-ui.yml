@@ -32,7 +32,7 @@ jobs:
       - name: Install official Ubuntu native dependencies
         run: |
           sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 update
-          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 install --no-install-recommends -y libgtk-4-dev xvfb xauth xdotool imagemagick dbus-x11 at-spi2-core fonts-noto-cjk desktop-file-utils libglib2.0-bin weston python3-pyatspi
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 install --no-install-recommends -y libgtk-4-dev xvfb xauth xdotool xclip imagemagick dbus-x11 at-spi2-core fonts-noto-cjk desktop-file-utils libglib2.0-bin weston python3-pyatspi
           pkg-config --modversion gtk4
           fc-match 'Noto Sans CJK SC'
       - name: Compile pinned desktop prototype
@@ -118,7 +118,7 @@ jobs:
         run: |
           test "$(uname -m)" = aarch64
           sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 update
-          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 install --no-install-recommends -y libgtk-4-dev xvfb xauth xdotool dbus-x11 at-spi2-core fonts-noto-cjk desktop-file-utils libglib2.0-bin
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 install --no-install-recommends -y libgtk-4-dev xvfb xauth xdotool xclip dbus-x11 at-spi2-core fonts-noto-cjk desktop-file-utils libglib2.0-bin
           pkg-config --modversion gtk4
       - name: Build and test native ARM64
         run: |

@@ -233,6 +233,14 @@ impl Diagnostics {
                 h.finish_file_preview(config_preview_file::State::UnsafeFile);
                 return;
             };
+            if std::env::var("WEAVE_UI_SMOKE").ok().as_deref()==Some("config-preview") {
+                let test_root=std::path::PathBuf::from(std::env::var_os("WEAVE_SMOKE_ROOT").expect("guarded synthetic root"));
+                let marker=if path==test_root.join("weave-valid-template.yaml") { "verified" }
+                    else if path==test_root.join("weave-unsupported-template.yaml") { "unsupported" }
+                    else if path==test_root.join("weave-oversize-template.yaml") { "too-large" }
+                    else { "other" };
+                eprintln!("WEAVE_CONFIG_FILE_SELECTION {marker}");
+            }
             h.preview_status.set_text("正在读取有限的本地模板…");
             let task=h.clone();
             glib::MainContext::default().spawn_local(async move {
