@@ -347,7 +347,7 @@ impl Session {
     pub fn input(
         &mut self,
         seg: Segment<'_>,
-        streams: usize,
+        segments: u16,
         names: &mut Dns<'_>,
         now: Instant,
         out: &mut Output<'_>,
@@ -444,12 +444,7 @@ impl Session {
                 }
                 if self.remote.is_some() {
                     if n >= usize::from(self.local_mss / 2) {
-                        self.target = if streams > 32 {
-                            self.local_mss
-                                .saturating_mul((UPLOAD_SEGMENTS / streams).max(2) as u16)
-                        } else {
-                            u16::MAX
-                        };
+                        self.target = self.local_mss.saturating_mul(segments);
                     }
                     // Only retire credit for bytes already forwarded. The right
                     // edge advertised to the sender must never move backwards.

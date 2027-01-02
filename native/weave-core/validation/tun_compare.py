@@ -133,7 +133,7 @@ def measure(engine, tag, version, scale=False):
                 client.terminate()
 
 
-def run_engine(directory, reference, weave, port, mode, index, queue=None, batch=None, shallow=0):
+def run_engine(directory, reference, weave, port, mode, index, queue=None, batch=None, shallow=0, scale_only=False):
     label = "weave" if mode == "weave" else f"mihomo-{mode}"
     tag = f"round={index} engine={label}"
     if queue:
@@ -153,11 +153,14 @@ def run_engine(directory, reference, weave, port, mode, index, queue=None, batch
             (path / "config.yaml").write_text(config(port, mode, name, fd))
             owned(path / "config.yaml")
             args = [reference, "-d", path]
+        settings = {}
+        if scale_only:
+            settings["WEAVE_UTUN_QUEUE"] = f"{queue[0]},{queue[1]}"
         with subprocess.Popen(args, cwd=path, text=True, stdin=subprocess.PIPE, stdout=stream,
                               stderr=stream, pass_fds=(fd,) if fd else (),
                               # The Windows runner has no IPv6 address before this isolated adapter exists.
                               env=dict(os.environ, GOGC="50", SKIP_SYSTEM_IPV6_CHECK="true", WEAVE_UTUN_SHALLOW=str(shallow),
-                                       HOME=str(path)), **CHILD) as engine:
+                                       HOME=str(path), **settings), **CHILD) as engine:
             try:
                 marker = b"DEVICE_READY" if mode == "weave" else b"Tun adapter listening at"
                 deadline = time.monotonic() + 30
@@ -169,7 +172,7 @@ def run_engine(directory, reference, weave, port, mode, index, queue=None, batch
                     windows_routes(name, mode == "weave")
                 if SYSTEM == "Darwin":
                     with socket.fromfd(fd, socket.PF_SYSTEM, socket.SOCK_DGRAM, socket.SYSPROTO_CONTROL) as dev:
-                        if queue:
+                        if queue and not scale_only:
                             dev.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, queue[0]*1024)
                             dev.setsockopt(socket.SYSPROTO_CONTROL, 16, queue[1])
                         pending = dev.getsockopt(socket.SYSPROTO_CONTROL, 16)
@@ -177,8 +180,8 @@ def run_engine(directory, reference, weave, port, mode, index, queue=None, batch
                         print(f"UTUN_ACTIVE {tag} rxbuf={rxbuf} pending={pending}", flush=True)
                 time.sleep(0.75)
                 print("TUN_BEGIN", tag, "idle_kib=" + str(memory(engine.pid)), flush=True)
-                losses = [f"{tag} ip={v}" for v in (4, 6) if not measure(engine, tag, v)]
-                if reference is not None:
+                losses = [] if scale_only else [f"{tag} ip={v}" for v in (4, 6) if not measure(engine, tag, v)]
+                if reference is not None or scale_only:
                     for version in (4, 6):
                         assert measure(engine, tag, version, scale=True)
                 if mode == "weave":
@@ -200,7 +203,7 @@ def main(directory):
         raise RuntimeError("requires an isolated test runner")
     if SYSTEM == "Linux" and [name for _, name in socket.if_nameindex()] != ["lo"]:
         raise RuntimeError("start in a fresh network namespace")
-    tune = sys.argv[1:] in (["--utun-queues"], ["--utun-batch"], ["--utun-adaptive"])
+    tune = sys.argv[1:] in (["--utun-queues"], ["--utun-batch"], ["--utun-adaptive"], ["--utun-scale"])
     if tune and SYSTEM != "Darwin":
         raise RuntimeError("utun queue comparison requires macOS")
     reference = None if tune else Path(os.environ["WEAVE_TEST_MIHOMO"]).resolve()
@@ -215,7 +218,17 @@ def main(directory):
             assert ready == "FIXTURE"
             engines = ["weave", "mixed", "gvisor"]
             losses = []
-            if sys.argv[1:] == ["--utun-adaptive"]:
+            if sys.argv[1:] == ["--utun-scale"]:
+                configs = [(1024,256,64), (2048,512,64), (4096,1024,64),
+                           (6144,1536,64), (6144,2048,64), (4096,1024,16)]
+                index = 0
+                for _ in range(4):
+                    for rx, frames, batch in configs:
+                        index += 1
+                        losses.extend(run_engine(directory, None, weave, int(number), "weave", index,
+                                                 queue=(rx,frames), batch=batch, scale_only=True))
+                    configs = configs[1:] + configs[:1]
+            elif sys.argv[1:] == ["--utun-adaptive"]:
                 shallow = [0, 1, 2, 4, 8, 64]
                 index = 0
                 for _ in range(3):

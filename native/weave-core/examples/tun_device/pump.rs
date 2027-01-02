@@ -29,7 +29,16 @@ fn run(
     let device = unsafe { std::fs::File::from_raw_fd(fd) };
     #[cfg(target_os = "macos")]
     let offset = {
-        tun.prepare_utun(device.as_fd())?;
+        if let Ok(request) = std::env::var("WEAVE_UTUN_QUEUE") {
+            let (rx_kib, frames) = request.split_once(',').unwrap();
+            tun.prepare_utun_queue(
+                device.as_fd(),
+                rx_kib.parse().unwrap(),
+                frames.parse().unwrap(),
+            )?;
+        } else {
+            tun.prepare_utun(device.as_fd())?;
+        }
         if let Some((mtu, count)) = batch {
             return utun::run(tun, &device, stop, mtu, count);
         }

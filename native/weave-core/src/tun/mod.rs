@@ -145,6 +145,7 @@ struct Engine {
     buffer: Vec<u8>,
     next: u64,
     limit: usize,
+    upload_segments: usize,
     mtu: usize,
 }
 
@@ -188,6 +189,7 @@ impl Tun {
                 buffer: vec![0; 65535],
                 next: 0,
                 limit,
+                upload_segments: tcp::UPLOAD_SEGMENTS,
                 mtu,
             },
             frame: Vec::with_capacity(mtu),
@@ -341,23 +343,41 @@ impl Tun {
     /// Configure queue limits on a connected macOS utun control socket once
     /// before starting the packet pump. Does not modify addresses or routes.
     #[cfg(target_os = "macos")]
-    pub fn prepare_utun(&self, device: BorrowedFd<'_>) -> io::Result<()> {
+    pub fn prepare_utun(&mut self, device: BorrowedFd<'_>) -> io::Result<()> {
+        self.prepare_utun_queue(device, 4096, tcp::UPLOAD_SEGMENTS)
+    }
+
+    /// Match TCP upload credit to the host's utun queue. Configure before input.
+    #[cfg(target_os = "macos")]
+    pub fn prepare_utun_queue(
+        &mut self,
+        device: BorrowedFd<'_>,
+        rx_kib: usize,
+        frames: usize,
+    ) -> io::Result<()> {
+        if self.stats.received != 0
+            || !(512..=6144).contains(&rx_kib)
+            || !(2..=2048).contains(&frames)
+        {
+            return Err(ErrorKind::InvalidInput.into());
+        }
         const SOL_SOCKET: i32 = 0xffff;
         const SO_RCVBUF: i32 = 0x1002;
         const SYSPROTO_CONTROL: i32 = 2;
         const UTUN_OPT_MAX_PENDING_PACKETS: i32 = 16;
-        const RECEIVE_BYTES: i32 = 4 * 1024 * 1024;
+        let receive_bytes = (rx_kib * 1024) as i32;
         // XNU pauses output once the packet count hits this independent limit
         // (one by default), even with room in the socket receive buffer.
-        let pending =
-            (RECEIVE_BYTES / 2 / (self.engine.mtu as i32 + 4)).min(tcp::UPLOAD_SEGMENTS as i32);
-        crate::darwin::set_option(device, SOL_SOCKET, SO_RCVBUF, RECEIVE_BYTES)?;
+        let pending = (receive_bytes / 2 / (self.engine.mtu as i32 + 4)).min(frames as i32);
+        crate::darwin::set_option(device, SOL_SOCKET, SO_RCVBUF, receive_bytes)?;
         crate::darwin::set_option(
             device,
             SYSPROTO_CONTROL,
             UTUN_OPT_MAX_PENDING_PACKETS,
             pending,
-        )
+        )?;
+        self.engine.upload_segments = pending as usize;
+        Ok(())
     }
 
     /// Wait on the borrowed Wintun read event and outbound sockets on the
@@ -551,7 +571,12 @@ impl Engine {
                 shared: &self.shared,
                 workers: &mut self.dialers,
             };
-            match tcp.input(seg, streams, &mut dns, now, out) {
+            let credit = if streams > 32 {
+                (self.upload_segments / streams).max(2) as u16
+            } else {
+                u16::MAX
+            };
+            match tcp.input(seg, credit, &mut dns, now, out) {
                 Ok(true) => return Ok(()),
                 Ok(false) => (),
                 Err(_) => {

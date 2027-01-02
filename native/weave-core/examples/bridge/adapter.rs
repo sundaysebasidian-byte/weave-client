@@ -193,7 +193,7 @@ pub unsafe extern "C" fn weave_lab_tun_close(handle: *mut Tun) {
 #[cfg(target_os = "macos")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weave_lab_tun_prepare_utun(handle: *mut Tun, fd: i32) -> i32 {
-    let Some(tun) = (unsafe { handle.as_ref() }) else {
+    let Some(tun) = (unsafe { handle.as_mut() }) else {
         return -1;
     };
     if fd < 0 {
