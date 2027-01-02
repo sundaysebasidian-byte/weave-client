@@ -117,6 +117,33 @@ for _ in $(seq 1 120); do
 done
 test "$ready" = 1
 old_started="$(grep -c '^WEAVE_CORE_UI_EVENT Started ' "$work/ui.log")"
+# Actual held readiness: fixed owned child and local listener exist, but
+# generation has not published ready. Native cancellation must reap it.
+xdotool key --clearmodifiers alt+h
+ready=0
+for _ in $(seq 1 70); do
+  if grep -Fq 'WEAVE_RUST_CORE_START_HELD actual-owned-child-loopback-ready-not-published' "$work/ui.log"; then ready=1; break; fi
+  if ! kill -0 "$pid" 2>/dev/null; then break; fi
+  sleep 0.1
+done
+test "$ready" = 1
+test "$(grep -c '^WEAVE_CORE_UI_EVENT Started ' "$work/ui.log")" = "$old_started"
+xdotool key --clearmodifiers alt+c
+ready=0
+for _ in $(seq 1 80); do
+  if grep -Fq 'WEAVE_CORE_UI_START_CANCELLED no-ready-published idle restart-enabled' "$work/ui.log"; then ready=1; break; fi
+  if ! kill -0 "$pid" 2>/dev/null; then break; fi
+  sleep 0.1
+done
+test "$ready" = 1
+grep -Fq 'WEAVE_CORE_UI_CANCEL_REQUEST_ACCEPTED' "$work/ui.log"
+grep -Fq 'WEAVE_RUST_CORE_START_CANCEL_OK owned-runtime-cleaned=true no-ready-published' "$work/ui.log"
+test "$(grep -c '^WEAVE_CORE_UI_EVENT Started ' "$work/ui.log")" = "$old_started"
+for comm in /proc/[0-9]*/comm; do
+  if grep -Fxq mihomo "$comm" 2>/dev/null; then echo "owned core survived startup cancellation" >&2; exit 1; fi
+done
+echo WEAVE_CORE_UI_START_CANCEL_NATIVE_GREEN actual-held-child-reaped no-stale-ready idle
+old_verified="$(grep -c '^WEAVE_CORE_UI_EVENT Verified ' "$work/ui.log")"
 xdotool key --clearmodifiers alt+b
 ready=0
 for _ in $(seq 1 150); do
@@ -125,6 +152,15 @@ for _ in $(seq 1 150); do
   sleep 0.1
 done
 test "$ready" = 1
+xdotool key --clearmodifiers alt+v
+ready=0
+for _ in $(seq 1 150); do
+  new_verified="$(grep -c '^WEAVE_CORE_UI_EVENT Verified ' "$work/ui.log")"
+  if [[ "$new_verified" -gt "$old_verified" ]]; then ready=1; break; fi
+  sleep 0.1
+done
+test "$ready" = 1
+echo WEAVE_CORE_UI_START_CANCEL_RESTART_GREEN actual-normal-start-reverified
 xdotool key --clearmodifiers alt+q
 ready=0
 for _ in $(seq 1 150); do
@@ -142,8 +178,8 @@ done
 echo "WEAVE_CORE_UI_GRACEFUL_CLOSE_OK real-x11-keyboard-stop-restart-close no-owned-core-left"
 
 # A second private native window proves that closing a submitted Start cannot
-# be overwritten by that operation's later successful worker receipt. The
-# existing established close lifecycle above remains unchanged.
+# be overwritten by that operation's terminal cancellation receipt. The
+# existing established active-child close lifecycle above remains unchanged.
 WEAVE_UI_SMOKE=core-ui WEAVE_UI_CORE_FIXTURE=1 WEAVE_UI_CORE_PENDING_CLOSE_TEST=1 /fixture/weave-linux-desktop >"$work/pending-close.log" 2>&1 &
 pid=$!
 ready=0
@@ -156,8 +192,9 @@ test "$ready" = 1
 wait "$pid"
 pid=''
 grep -Fq 'WEAVE_CORE_UI_PENDING_CLOSE_OWNERSHIP_OK real-gtk-close-request-during-pending-start' "$work/pending-close.log"
-grep -Eq 'WEAVE_CORE_UI_COMMAND_TERMINAL ticket=[0-9]+ kind=Started' "$work/pending-close.log"
-grep -Fq 'WEAVE_CORE_UI_STALE_OR_CLOSING_NOTICE_IGNORED kind=Started' "$work/pending-close.log"
+grep -Fq 'WEAVE_CORE_UI_CLOSE_CANCEL_ACCEPTED' "$work/pending-close.log"
+grep -Eq 'WEAVE_CORE_UI_COMMAND_TERMINAL ticket=[0-9]+ kind=Cancelled' "$work/pending-close.log"
+grep -Fq 'WEAVE_CORE_UI_STALE_OR_CLOSING_NOTICE_IGNORED kind=Cancelled' "$work/pending-close.log"
 grep -Fq 'WEAVE_CORE_UI_CLOSED graceful=true' "$work/pending-close.log"
 if grep -Eq '^WEAVE_CORE_UI_EVENT (Started|Verified)' "$work/pending-close.log"; then
   echo 'closing window accepted a stale operation result' >&2; exit 1

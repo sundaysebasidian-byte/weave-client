@@ -10,7 +10,7 @@ use std::{
     os::unix::fs::DirBuilderExt,
     path::{Path, PathBuf},
     process::{Child, Command, ExitStatus, Stdio},
-    sync::{Arc, atomic::{AtomicBool, AtomicUsize, Ordering}},
+    sync::{Arc, atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering}},
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -24,6 +24,31 @@ const TIMEOUT: Duration = Duration::from_secs(8);
 pub type FixtureResult<T> = std::result::Result<T, &'static str>;
 type Result<T> = FixtureResult<T>;
 fn fail<T>(_: T) -> &'static str { "local fixture I/O failed" }
+
+// One cancellation/settlement lease per submitted start. Atomic transition
+// decides whether cancellation was accepted before readiness publication.
+const START_OPEN:u8=0;
+const START_CANCELLED:u8=1;
+const START_SETTLED:u8=2;
+struct StartInner { state:AtomicU8, claimed:AtomicBool }
+#[derive(Clone)]
+pub struct StartControl(Arc<StartInner>);
+impl StartControl {
+    pub fn new()->Self { Self(Arc::new(StartInner{state:AtomicU8::new(START_OPEN),claimed:AtomicBool::new(false)})) }
+    pub fn can_cancel(&self)->bool {self.0.state.load(Ordering::Acquire)==START_OPEN}
+    pub fn request_cancel(&self)->bool {
+        self.0.state.compare_exchange(START_OPEN,START_CANCELLED,Ordering::AcqRel,Ordering::Acquire).is_ok()
+    }
+    fn cancelled(&self)->bool {self.0.state.load(Ordering::Acquire)==START_CANCELLED}
+    fn claim(&self)->bool {self.0.claimed.compare_exchange(false,true,Ordering::AcqRel,Ordering::Acquire).is_ok()}
+    fn settle(&self)->bool {
+        self.0.state.compare_exchange(START_OPEN,START_SETTLED,Ordering::AcqRel,Ordering::Acquire).is_ok()
+    }
+}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum StartPolicy { Normal, HoldReadyForAcceptance }
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum StartOutcome { Ready, Cancelled }
 
 #[derive(Clone, Copy)]
 struct Isolation;
@@ -107,6 +132,18 @@ impl VerifiedCore {
         let mut owned = OwnedProcess::new(child);
         let status = owned.wait_bounded(TIMEOUT)?.ok_or("core validation deadline expired")?;
         Ok(status.success())
+    }
+    fn validate_start(&self,workspace:&Path,configuration:&Path,control:&StartControl)->Result<Option<bool>> {
+        if control.cancelled(){return Ok(None);}
+        let child=self.command(workspace,configuration,true).spawn().map_err(fail)?;
+        let mut owned=OwnedProcess::new(child);
+        let started=Instant::now();
+        loop {
+            if control.cancelled(){owned.stop()?;return Ok(None);}
+            if let Some(status)=owned.poll()?{return Ok(Some(status.success()));}
+            if started.elapsed()>=TIMEOUT{return Err("core validation deadline expired");}
+            thread::sleep(Duration::from_millis(25));
+        }
     }
     fn start(&self, workspace: &Path, configuration: &Path) -> Result<OwnedProcess> {
         let child = self.command(workspace, configuration, false).spawn().map_err(fail)?;
@@ -283,13 +320,22 @@ fn observed_fixture_response(port: u16, origin: &Origin) -> bool {
     result.unwrap_or(false) && origin.requests() > before
 }
 
-fn wait_ready(child: &mut OwnedProcess, port: u16) -> Result<()> {
-    let start = Instant::now();
-    while start.elapsed() < TIMEOUT {
-        if child.poll()?.is_some() { return Err("owned runtime exited during startup"); }
-        if TcpStream::connect_timeout(&endpoint(port).into(), Duration::from_millis(100)).is_ok() { return Ok(()); }
+fn wait_ready(child:&mut OwnedProcess,port:u16,control:&StartControl,policy:StartPolicy)->Result<StartOutcome> {
+    let start=Instant::now();
+    let mut held=false;
+    while start.elapsed()<TIMEOUT {
+        if control.cancelled(){return Ok(StartOutcome::Cancelled);}
+        if child.poll()?.is_some(){return Err("owned runtime exited during startup");}
+        if !held && TcpStream::connect_timeout(&endpoint(port).into(),Duration::from_millis(100)).is_ok(){
+            if policy==StartPolicy::Normal{return Ok(StartOutcome::Ready);}
+            // Only guarded network-none acceptance can use this policy.
+            // The actual child/listener are alive, but ready stays unpublished.
+            held=true;
+            eprintln!("WEAVE_RUST_CORE_START_HELD actual-owned-child-loopback-ready-not-published");
+        }
         thread::sleep(Duration::from_millis(30));
     }
+    if control.cancelled(){return Ok(StartOutcome::Cancelled);}
     Err("owned runtime never became locally ready")
 }
 
@@ -303,23 +349,52 @@ fn check(model: &mut DesktopState, port: u16, origin: &Origin) -> Result<()> {
     Ok(())
 }
 
-fn launch(model: &mut DesktopState, core: &VerifiedCore, ws: &Path, cfg: &Path, port: u16) -> Result<(Attempt, OwnedProcess)> {
-    let Effect::Begin(attempt) = model.request(Request::Begin) else { return Err("model refused fixture start"); };
-    let result = (|| {
-        if !core.validate(ws, cfg)? { return Err("synthetic config failed validation"); }
-        let mut child = core.start(ws, cfg)?;
-        wait_ready(&mut child, port)?;
-        Ok(child)
+enum Launch { Ready(OwnedProcess), CancelledBeforeRuntime, CancelledOwnedRuntime }
+fn launch(model:&mut DesktopState,core:&VerifiedCore,ws:&Path,cfg:&Path,port:u16,control:&StartControl,policy:StartPolicy)
+    ->Result<Option<(Attempt,OwnedProcess)>> {
+    if !control.claim(){return Err("start control already used");}
+    let Effect::Begin(attempt)=model.request(Request::Begin) else{return Err("model refused fixture start");};
+    let result=(|| {
+        match core.validate_start(ws,cfg,control)? {
+            None=>return Ok(Launch::CancelledBeforeRuntime),
+            Some(false)=>return Err("synthetic config failed validation"),
+            Some(true)=>{}
+        }
+        if control.cancelled(){return Ok(Launch::CancelledBeforeRuntime);}
+        let mut child=core.start(ws,cfg)?;
+        match wait_ready(&mut child,port,control,policy) {
+            Ok(StartOutcome::Ready) if control.settle()=>Ok(Launch::Ready(child)),
+            Ok(_)=>{
+                child.stop()?;
+                if child.poll()?.is_none() || !listener_closed(port){return Err("cancelled owned runtime cleanup unconfirmed");}
+                Ok(Launch::CancelledOwnedRuntime)
+            }
+            Err(error)=>{
+                child.stop()?;
+                if !listener_closed(port){return Err("failed owned runtime cleanup unconfirmed");}
+                Err(error)
+            }
+        }
     })();
     match result {
-        Ok(child) => {
+        Ok(Launch::Ready(child))=>{
             model.observe(Event::RuntimeReady(attempt));
-            if model.presentation().phase != Phase::ReadyUnverified {
-                return Err("readiness wrongly represented as verification");
-            }
-            Ok((attempt, child))
+            if model.presentation().phase!=Phase::ReadyUnverified{return Err("readiness wrongly represented as verification");}
+            Ok(Some((attempt,child)))
         }
-        Err(error) => {
+        Ok(cancelled @ (Launch::CancelledBeforeRuntime|Launch::CancelledOwnedRuntime))=>{
+            if model.request(Request::Stop)!=Effect::Stop(attempt){return Err("wrong cancellation attempt");}
+            let owned=matches!(cancelled,Launch::CancelledOwnedRuntime);
+            model.observe(if owned {Event::RuntimeEnded(attempt)}else{Event::StartFailed(attempt)});
+            let view=model.presentation();
+            if view.phase!=Phase::Idle || view.active.is_some() || view.failure.is_some(){
+                return Err("cancelled start did not settle idle");
+            }
+            eprintln!("WEAVE_RUST_CORE_START_CANCEL_OK owned-runtime-cleaned={owned} no-ready-published");
+            Ok(None)
+        }
+        Err(error)=>{
+            control.settle();
             model.observe(Event::StartFailed(attempt));
             Err(error)
         }
@@ -430,14 +505,22 @@ impl FixtureSession {
         Ok(())
     }
 
-    pub fn start(&mut self) -> FixtureResult<()> {
-        self.poll_exit()?;
-        if self.child.is_some() { return Err("owned fixture already active"); }
-        let fixed = &self.profiles[self.selected_profile()?.index()];
-        let (attempt, child) = launch(&mut self.model, &self.core, &self.workspace.0, &fixed.configuration, fixed.port)?;
-        self.child = Some((attempt, child));
-        Ok(())
+    pub fn start(&mut self)->FixtureResult<()> {
+        match self.start_cancellable(&StartControl::new(),StartPolicy::Normal)? {
+            StartOutcome::Ready=>Ok(()),
+            StartOutcome::Cancelled=>Err("unexpected cancellation of ordinary fixture start"),
+        }
     }
+    pub fn start_cancellable(&mut self,control:&StartControl,policy:StartPolicy)->FixtureResult<StartOutcome> {
+        self.poll_exit()?;
+        if self.child.is_some(){return Err("owned fixture already active");}
+        let fixed=&self.profiles[self.selected_profile()?.index()];
+        match launch(&mut self.model,&self.core,&self.workspace.0,&fixed.configuration,fixed.port,control,policy)? {
+            Some(child)=>{self.child=Some(child);Ok(StartOutcome::Ready)}
+            None=>Ok(StartOutcome::Cancelled),
+        }
+    }
+
     pub fn verify(&mut self) -> FixtureResult<()> {
         self.poll_exit()?;
         if self.child.is_none() { return Err("no owned fixture session"); }
@@ -537,6 +620,13 @@ pub fn run_isolated_acceptance() -> FixtureResult<()> {
     if session.core.validate(&session.workspace.0, &session.invalid)? {
         return Err("malformed fixture accepted");
     }
+    let cancelled=StartControl::new();
+    if !cancelled.request_cancel() || session.start_cancellable(&cancelled,StartPolicy::Normal)?!=StartOutcome::Cancelled
+        || session.child.is_some() || session.presentation().phase!=Phase::Idle
+        || session.start_cancellable(&cancelled,StartPolicy::Normal).is_ok() {
+        return Err("pre-start cancellation or lease reuse violated ownership");
+    }
+    println!("WEAVE_RUST_CORE_PRESTART_CANCEL_OK no-child idle single-use-lease");
     session.start()?;
     let first = session.child.as_ref().ok_or("owned session missing")?.0;
     session.verify()?;
@@ -591,6 +681,15 @@ pub fn run_isolated_acceptance() -> FixtureResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn start_control_linearizes_cancel_and_ready_and_is_single_use() {
+        let early=StartControl::new();let ui=early.clone();
+        assert!(ui.request_cancel());assert!(early.claim());assert!(!early.claim());
+        assert!(early.cancelled());assert!(!early.settle());assert!(!ui.request_cancel());
+        let ready=StartControl::new();let ui=ready.clone();
+        assert!(ready.claim());assert!(ready.settle());assert!(!ui.request_cancel());
+        assert!(!ui.can_cancel());assert!(!ready.cancelled());assert!(!ready.claim());
+    }
     #[test]
     fn binary_verifier_checks_bytes_digest_and_type_before_use() {
         let workspace = Workspace::create().unwrap();

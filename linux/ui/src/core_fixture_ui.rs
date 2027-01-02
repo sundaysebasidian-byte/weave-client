@@ -3,17 +3,16 @@
 use gtk::{glib, prelude::*};
 use futures_util::StreamExt;
 use std::{cell::RefCell, rc::Rc, sync::mpsc, thread, time::{Duration, Instant}};
-use weave_linux_core_runtime_check::{FixtureSession, FixtureResult, LocalTestProfile};
+use weave_linux_core_runtime_check::{FixtureSession, FixtureResult, LocalTestProfile, StartControl, StartOutcome, StartPolicy};
 use weave_linux_foundation::{Phase, Presentation, ProfileId};
 mod command_lane;
 use command_lane::{Lane, Source};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Action { SelectProfile(LocalTestProfile), Start, Verify, RejectResponse, Reject, Crash, Stop, Shutdown }
-#[derive(Clone, Copy, Debug)]
-struct Command { ticket: u64, action: Action }
+enum Action { SelectProfile(LocalTestProfile), Start, StartHeld, Verify, RejectResponse, Reject, Crash, Stop, Shutdown }
+struct Command { ticket: u64, action: Action, control:Option<StartControl> }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind { Initial, Selected, Started, Verified, Unconfirmed, Rejected, Failed, Stopped, Error, Closed }
+enum Kind { Initial, Selected, Started, Cancelled, Verified, Unconfirmed, Rejected, Failed, Stopped, Error, Closed }
 
 struct Notice {
     source: Source,
@@ -60,7 +59,14 @@ fn worker(commands: mpsc::Receiver<Command>, notices: futures_channel::mpsc::Unb
         };
         let result: FixtureResult<(Kind, &'static str, Option<bool>)> = match request.action {
             Action::SelectProfile(profile) => session.select_profile(profile).map(|_| (Kind::Selected, "固定项目已选择、配置已校验；请明确启动新项目，尚未检测连接。", None)),
-            Action::Start => session.start().map(|_| (Kind::Started, "真实核心就绪；仍须独立核验本机响应。", None)),
+            Action::Start | Action::StartHeld => match request.control.as_ref() {
+                Some(control)=>session.start_cancellable(control,if request.action==Action::StartHeld {StartPolicy::HoldReadyForAcceptance}else{StartPolicy::Normal})
+                    .map(|outcome|match outcome {
+                        StartOutcome::Ready=>(Kind::Started,"真实核心就绪；仍须独立核验本机响应。",None),
+                        StartOutcome::Cancelled=>(Kind::Cancelled,"启动已取消；拥有的本地子进程已清理，未公布就绪。",None),
+                    }),
+                None=>Err("missing start cancellation ownership"),
+            },
             Action::Verify => session.verify().map(|_| (Kind::Verified, "实际本机合成响应匹配。未检测真实外部网络。", None)),
             Action::RejectResponse => session.reject_response_acceptance().map(|_| (Kind::Unconfirmed, "实际本机响应未验证；拥有的核心仍运行，可重新核验，无需重启。", None)),
             Action::Reject => session.reject_invalid_candidate().map(|_| (Kind::Rejected, "无效配置已拒绝，旧本地会话仍验证通过。", None)),
@@ -102,6 +108,8 @@ struct Controls {
     select_a: gtk::Button,
     select_b: gtk::Button,
     start: gtk::Button,
+    start_held: gtk::Button,
+    cancel: gtk::Button,
     verify: gtk::Button,
     reject_response: gtk::Button,
     invalid: gtk::Button,
@@ -112,6 +120,7 @@ struct State {
     view: Option<Presentation>,
     lane: Lane,
     last: Option<Kind>,
+    pending_start:Option<StartControl>,
     window: glib::WeakRef<gtk::ApplicationWindow>,
 }
 
@@ -159,6 +168,8 @@ fn display(state: &Rc<RefCell<State>>, controls: &Controls) {
     controls.select_a.set_sensitive(enabled && select_a);
     controls.select_b.set_sensitive(enabled && select_b);
     controls.start.set_sensitive(enabled && start);
+    controls.start_held.set_sensitive(enabled && start);
+    controls.cancel.set_sensitive(!state.lane.closing()&&!state.lane.closed()&&state.pending_start.as_ref().is_some_and(StartControl::can_cancel));
     controls.verify.set_sensitive(enabled && verify);
     controls.stop.set_sensitive(enabled && stop);
     controls.reject_response.set_sensitive(enabled && active);
@@ -167,15 +178,18 @@ fn display(state: &Rc<RefCell<State>>, controls: &Controls) {
 }
 
 fn submit(state: &Rc<RefCell<State>>, controls: &Controls, commands: &mpsc::Sender<Command>, action: Action) {
-    let ticket={
+    let (ticket,control)={
         let mut state=state.borrow_mut();
         let Some(ticket)=state.lane.begin() else {return;};
         state.last=None;
-        ticket
+        let control=matches!(action,Action::Start|Action::StartHeld).then(StartControl::new);
+        state.pending_start=control.clone();
+        (ticket,control)
     };
     controls.title.set_text(match action {
         Action::SelectProfile(_) => "正在校验新项目，确认旧核心停止…",
         Action::Start => "正在启动拥有的本地核心…",
+        Action::StartHeld => "正在执行受控启动等待…",
         Action::Verify => "正在核验真实本机响应…",
         Action::RejectResponse => "正在验证本机响应被拒绝…",
         Action::Reject => "正在验证无效候选…",
@@ -183,12 +197,26 @@ fn submit(state: &Rc<RefCell<State>>, controls: &Controls, commands: &mpsc::Send
         Action::Stop => "正在停止拥有的核心…",
         Action::Shutdown => "正在关闭隔离验证…",
     });
-    if commands.send(Command {ticket,action}).is_err() {
+    if commands.send(Command {ticket,action,control}).is_err() {
         let mut state = state.borrow_mut();
         state.lane.terminated_without_receipt();
+        state.pending_start=None;
         controls.summary.set_text("隔离工作进程已关闭。");
     }
     display(state, controls);
+}
+
+fn cancel_start(state:&Rc<RefCell<State>>,controls:&Controls){
+    let accepted={
+        let s=state.borrow();
+        if s.lane.closing()||s.lane.closed(){return;}
+        s.pending_start.as_ref().is_some_and(StartControl::request_cancel)
+    };
+    if accepted{
+        controls.title.set_text("正在取消启动，等待拥有的子进程清理…");
+        eprintln!("WEAVE_CORE_UI_CANCEL_REQUEST_ACCEPTED");
+    }
+    display(state,controls);
 }
 
 pub fn build() -> (gtk::Box, Harness) {
@@ -213,9 +241,11 @@ pub fn build() -> (gtk::Box, Harness) {
     primary.set_homogeneous(true);
     let start = gtk::Button::with_label("启动本地核心");
     start.add_css_class("primary");
+    let cancel = gtk::Button::with_label("取消启动");
     let verify = gtk::Button::with_label("核验本机响应");
     let stop = gtk::Button::with_label("停止核心");
     primary.append(&start);
+    primary.append(&cancel);
     primary.append(&verify);
     primary.append(&stop);
     card.append(&primary);
@@ -223,6 +253,8 @@ pub fn build() -> (gtk::Box, Harness) {
     let recovery = super::card(10);
     recovery.append(&super::section_title("受控失败与恢复"));
     recovery.append(&super::label("区分实际响应未核实、无效候选与拥有的子进程退出。", "muted"));
+    let start_held=gtk::Button::with_label("受控启动等待演练");
+    recovery.append(&start_held);
     let reject_response = gtk::Button::with_label("受控响应未确认演练");
     recovery.append(&reject_response);
     let negative = gtk::Box::new(gtk::Orientation::Horizontal, 8);
@@ -234,8 +266,8 @@ pub fn build() -> (gtk::Box, Harness) {
     recovery.append(&negative);
     page.append(&recovery);
 
-    let controls = Controls { title, summary, profile_state, select_a, select_b, start, verify, reject_response, invalid, crash, stop };
-    let state = Rc::new(RefCell::new(State { view: None, lane: Lane::new(), last: None,
+    let controls = Controls { title, summary, profile_state, select_a, select_b, start, start_held,cancel,verify, reject_response, invalid, crash, stop };
+    let state = Rc::new(RefCell::new(State { view: None, lane: Lane::new(), last: None,pending_start:None,
         window: glib::WeakRef::new() }));
     let (commands, requests) = mpsc::channel();
     let (notices_tx, mut notices_rx) = futures_channel::mpsc::unbounded();
@@ -243,7 +275,7 @@ pub fn build() -> (gtk::Box, Harness) {
 
     for (button, action) in [(&controls.select_a,Action::SelectProfile(LocalTestProfile::A)),
         (&controls.select_b,Action::SelectProfile(LocalTestProfile::B)),
-        (&controls.start, Action::Start), (&controls.verify, Action::Verify),
+        (&controls.start, Action::Start), (&controls.start_held,Action::StartHeld), (&controls.verify, Action::Verify),
         (&controls.reject_response, Action::RejectResponse), (&controls.invalid, Action::Reject),
         (&controls.crash, Action::Crash), (&controls.stop, Action::Stop)] {
         let state = state.clone();
@@ -252,13 +284,21 @@ pub fn build() -> (gtk::Box, Harness) {
         button.connect_clicked(move |_| submit(&state, &controls, &commands, action));
     }
     {
+        let state=state.clone();
+        let controls2=controls.clone();
+        controls.cancel.connect_clicked(move |_|cancel_start(&state,&controls2));
+    }
+    {
         let state = state.clone();
         let controls = controls.clone();
         glib::MainContext::default().spawn_local(async move {
             while let Some(notice) = notices_rx.next().await {
                 let (should_close, window) = {
                     let mut state = state.borrow_mut();
-                    if !state.lane.observe(notice.source) {
+                    let retires_start=matches!(notice.source,Source::Reply(ticket) if state.lane.pending()==Some(ticket));
+                    let accepted=state.lane.observe(notice.source);
+                    if retires_start || state.lane.closed(){state.pending_start=None;}
+                    if !accepted {
                         eprintln!("WEAVE_CORE_UI_STALE_OR_CLOSING_NOTICE_IGNORED kind={:?}",notice.kind);
                         continue;
                     }
@@ -268,6 +308,12 @@ pub fn build() -> (gtk::Box, Harness) {
                 };
                 controls.summary.set_text(notice.text);
                 eprintln!("WEAVE_CORE_UI_EVENT {:?} graceful={:?}", notice.kind, notice.graceful);
+                if notice.kind==Kind::Cancelled {
+                    let view=state.borrow().view.expect("cancelled fixture presentation");
+                    assert!(view.phase==Phase::Idle && view.active.is_none() && view.failure.is_none());
+                    assert!(controls.start.is_sensitive()&&!controls.cancel.is_sensitive()&&!controls.verify.is_sensitive());
+                    eprintln!("WEAVE_CORE_UI_START_CANCELLED no-ready-published idle restart-enabled");
+                }
                 if notice.kind == Kind::Stopped {
                     eprintln!("WEAVE_CORE_UI_STOP_OK graceful={}", notice.graceful == Some(true));
                 }
@@ -299,7 +345,7 @@ pub fn build() -> (gtk::Box, Harness) {
             let (terminal, should_close, window)={
                 let mut st=state.borrow_mut();
                 let terminal=st.lane.terminated_without_receipt();
-                if terminal {st.view=None;st.last=Some(Kind::Error);}
+                if terminal {st.view=None;st.last=Some(Kind::Error);st.pending_start=None;}
                 (terminal,st.lane.closing(),st.window.upgrade())
             };
             if terminal {
@@ -320,6 +366,8 @@ impl Harness {
         for (name, shortcut, button) in [("fixture-select-a", "<Alt>j", self.controls.select_a.clone()),
                                         ("fixture-select-b", "<Alt>k", self.controls.select_b.clone()),
                                         ("fixture-start", "<Alt>b", self.controls.start.clone()),
+                                        ("fixture-held-start","<Alt>h",self.controls.start_held.clone()),
+                                        ("fixture-cancel-start","<Alt>c",self.controls.cancel.clone()),
                                         ("fixture-response-failure", "<Alt>f", self.controls.reject_response.clone()),
                                         ("fixture-verify", "<Alt>v", self.controls.verify.clone()),
                                         ("fixture-stop", "<Alt>s", self.controls.stop.clone())] {
@@ -345,7 +393,10 @@ impl Harness {
             if s.lane.closed() { return glib::Propagation::Proceed; }
             if let Some(ticket)=s.lane.begin_close() {
                 controls.title.set_text("正在确认拥有的核心已停止…");
-                if commands.send(Command {ticket,action:Action::Shutdown}).is_err() {
+                if s.pending_start.as_ref().is_some_and(StartControl::request_cancel){
+                    eprintln!("WEAVE_CORE_UI_CLOSE_CANCEL_ACCEPTED");
+                }
+                if commands.send(Command {ticket,action:Action::Shutdown,control:None}).is_err() {
                     s.lane.terminated_without_receipt();
                     return glib::Propagation::Proceed;
                 }
@@ -377,12 +428,12 @@ impl Harness {
         let h = self.clone();
         glib::MainContext::default().spawn_local(async move {
             h.wait_kind(Kind::Initial, Phase::Idle).await;
-            h.controls.start.emit_clicked();
+            let pending_close=std::env::var("WEAVE_UI_CORE_PENDING_CLOSE_TEST").ok().as_deref()==Some("1");
+            if pending_close {h.controls.start_held.emit_clicked();}else{h.controls.start.emit_clicked();}
             assert!(h.state.borrow().lane.busy());
-            // This branch is inside the existing compiled, synthetic-root,
-            // fixed-core network-none fixture only. Close in the same GTK
-            // main-context turn, before any worker receipt can retire Start.
-            if std::env::var("WEAVE_UI_CORE_PENDING_CLOSE_TEST").ok().as_deref()==Some("1") {
+            // Close during a held start deterministically before any ready
+            // result can be published, while preserving ordinary active close.
+            if pending_close {
                 let window={
                     let s=h.state.borrow();
                     assert!(s.lane.pending().is_some());
