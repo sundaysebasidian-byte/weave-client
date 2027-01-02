@@ -42,8 +42,10 @@ struct SettingsView: View {
                 about
             }
         }
-        .onChange(of: active) { _, visible in if !visible { MonetArt.releasePreviews() } }
-        .onDisappear { MonetArt.releasePreviews() }
+        .onChange(of: active) { _, visible in
+            if !visible { MonetArt.releasePreviews(); PaletteArtwork.releaseStaticPreviews() }
+        }
+        .onDisappear { MonetArt.releasePreviews(); PaletteArtwork.releaseStaticPreviews() }
     }
 
     private var preferences: AppPreferences { model.preferences }
