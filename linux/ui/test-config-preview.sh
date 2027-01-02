@@ -22,13 +22,29 @@ for _ in $(seq 1 100); do
   sleep .1
 done
 cat "$work/preview.log"
-grep -Fq 'WEAVE_UI_SMOKE_OK page=diagnostics' "$work/preview.log"
+grep -Fq 'WEAVE_UI_SMOKE_OK page=configuration' "$work/preview.log"
 grep -Fxq 'WEAVE_CONFIG_PREVIEW_ADVERSE_OK unsupported-field restricted-value oversize no-input-echo' "$work/preview.log"
 grep -Fxq 'WEAVE_CONFIG_PREVIEW_NATIVE_OK typed-canonical-encoding read-only-no-execution' "$work/preview.log"
 mapfile -t windows < <(xdotool search --onlyvisible --name '^Weave Linux$')
 test "${#windows[@]}" = 1
 window="${windows[0]}"
 xdotool windowfocus "$window"
+# Actual dedicated navigation, with configuration no longer in diagnostics.
+navigate() {
+  local key="$1" page="$2" before count
+  before="$(grep -Fxc "WEAVE_NATIVE_NAV $page" "$work/preview.log" || true)"
+  xdotool key --clearmodifiers "$key"
+  for _ in $(seq 1 80); do
+    count="$(grep -Fxc "WEAVE_NATIVE_NAV $page" "$work/preview.log" || true)"
+    [[ "$count" -gt "$before" ]] && break
+    if ! kill -0 "$pid" 2>/dev/null; then cat "$work/preview.log"; return 1; fi
+    sleep .1
+  done
+  test "$count" = "$((before+1))"
+}
+navigate alt+5 diagnostics
+navigate alt+6 configuration
+echo WEAVE_CONFIGURATION_PAGE_NAV_NATIVE_OK actual-alt5-alt6 distinct-diagnostics
 state() {
   if [[ -d "$XDG_CONFIG_HOME" ]]; then
     find "$XDG_CONFIG_HOME" -type f -print0 | sort -z | xargs -0 -r sha256sum
@@ -240,11 +256,11 @@ restart_app() {
   env -u GSK_RENDERER WEAVE_UI_SMOKE=config-preview "$binary" >"$work/preview.log" 2>&1 &
   pid=$!
   for _ in $(seq 1 100); do
-    if grep -Fq 'WEAVE_UI_SMOKE_OK page=diagnostics' "$work/preview.log"; then break; fi
+    if grep -Fq 'WEAVE_UI_SMOKE_OK page=configuration' "$work/preview.log"; then break; fi
     kill -0 "$pid"
     sleep .1
   done
-  grep -Fq 'WEAVE_UI_SMOKE_OK page=diagnostics' "$work/preview.log"
+  grep -Fq 'WEAVE_UI_SMOKE_OK page=configuration' "$work/preview.log"
   mapfile -t windows < <(xdotool search --onlyvisible --name '^Weave Linux$')
   test "${#windows[@]}" = 1
   window="${windows[0]}"

@@ -481,7 +481,7 @@ fn build(app: &gtk::Application) {
         _ => (Preferences::default(), PreferenceHealth::Invalid),
     };
     let template_directory=preferences_path().and_then(|p|p.parent().map(|p|p.join("template-data")));
-    let (diagnostic_page, diagnostics) = diagnostics_ui::Diagnostics::build(pref_health,template_directory);
+    let (diagnostic_page, configuration_page, diagnostics) = diagnostics_ui::Diagnostics::build(pref_health,template_directory);
     let state = Rc::new(RefCell::new(AppState { desktop: DesktopState::new(), preferences: prefs }));
     let root = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     root.add_css_class("weave");
@@ -500,14 +500,15 @@ fn build(app: &gtk::Application) {
     stack.set_hexpand(true);
     stack.set_vexpand(true);
     let nav_home = gtk::Button::with_label("连接");
+    let nav_configuration = gtk::Button::with_label("本地配置");
     let nav_profiles = gtk::Button::with_label("演示项目");
     let nav_settings = gtk::Button::with_label("设置");
     let nav_catalog = gtk::Button::with_label("本地资料");
     let nav_diagnostics = gtk::Button::with_label("诊断");
-    for (nav,key) in [(&nav_home,"Alt+1"),(&nav_profiles,"Alt+2"),(&nav_settings,"Alt+3"),(&nav_catalog,"Alt+4"),(&nav_diagnostics,"Alt+5")] {
+    for (nav,key) in [(&nav_home,"Alt+1"),(&nav_configuration,"Alt+6"),(&nav_profiles,"Alt+2"),(&nav_settings,"Alt+3"),(&nav_catalog,"Alt+4"),(&nav_diagnostics,"Alt+5")] {
         nav.update_property(&[gtk::accessible::Property::KeyShortcuts(key)]);
     }
-    for (nav, name) in [(&nav_home, "home"), (&nav_profiles, "profiles"), (&nav_catalog, "catalog"), (&nav_diagnostics, "diagnostics"), (&nav_settings, "settings")] {
+    for (nav, name) in [(&nav_home, "home"), (&nav_configuration,"configuration"), (&nav_profiles, "profiles"), (&nav_catalog, "catalog"), (&nav_diagnostics, "diagnostics"), (&nav_settings, "settings")] {
         nav.add_css_class("nav");
         if let Some(child) = nav.child() {
             if let Ok(text) = child.downcast::<gtk::Label>() { text.set_xalign(0.0); }
@@ -517,7 +518,7 @@ fn build(app: &gtk::Application) {
         nav.connect_clicked(move |_| stack.set_visible_child_name(name));
     }
     // Keep selection visible on all navigation paths, including keyboard.
-    let nav_items = [(nav_home.clone(), "home"), (nav_profiles.clone(), "profiles"), (nav_catalog.clone(), "catalog"), (nav_diagnostics.clone(), "diagnostics"), (nav_settings.clone(), "settings")];
+    let nav_items = [(nav_home.clone(), "home"), (nav_configuration.clone(),"configuration"), (nav_profiles.clone(), "profiles"), (nav_catalog.clone(), "catalog"), (nav_diagnostics.clone(), "diagnostics"), (nav_settings.clone(), "settings")];
     let smoke_nav = smoke.is_some();
     stack.connect_visible_child_name_notify(move |stack| {
         let current = stack.visible_child_name();
@@ -534,7 +535,7 @@ fn build(app: &gtk::Application) {
             eprintln!("WEAVE_NATIVE_NAV {}", current.unwrap_or_default());
         }
     });
-    for (action_name, shortcut, page) in [("home", "<Alt>1", "home"), ("profiles", "<Alt>2", "profiles"), ("settings", "<Alt>3", "settings"), ("catalog", "<Alt>4", "catalog"), ("diagnostics", "<Alt>5", "diagnostics")] {
+    for (action_name, shortcut, page) in [("home", "<Alt>1", "home"), ("configuration","<Alt>6","configuration"), ("profiles", "<Alt>2", "profiles"), ("settings", "<Alt>3", "settings"), ("catalog", "<Alt>4", "catalog"), ("diagnostics", "<Alt>5", "diagnostics")] {
         let action = gio::SimpleAction::new(action_name, None);
         let stack = stack.clone();
         action.connect_activate(move |_, _| stack.set_visible_child_name(page));
@@ -546,7 +547,7 @@ fn build(app: &gtk::Application) {
         let stack=stack.clone();
         let diagnostics=diagnostics.clone();
         action.connect_activate(move |_,_| {
-            if stack.visible_child_name().as_deref()==Some("diagnostics") { diagnostics.activate_preview(); }
+            if stack.visible_child_name().as_deref()==Some("configuration") { diagnostics.activate_preview(); }
         });
     }
     app.add_action(&action);
@@ -556,7 +557,7 @@ fn build(app: &gtk::Application) {
         let stack=stack.clone();
         let diagnostics=diagnostics.clone();
         action.connect_activate(move |_,_| {
-            if stack.visible_child_name().as_deref()==Some("diagnostics") { diagnostics.activate_file_preview(); }
+            if stack.visible_child_name().as_deref()==Some("configuration") { diagnostics.activate_file_preview(); }
         });
     }
     app.add_action(&action);
@@ -565,7 +566,7 @@ fn build(app: &gtk::Application) {
         let command=gio::SimpleAction::new(name,None);
         let stack=stack.clone();let diagnostics=diagnostics.clone();
         command.connect_activate(move |_,_| {
-            if stack.visible_child_name().as_deref()==Some("diagnostics") {
+            if stack.visible_child_name().as_deref()==Some("configuration") {
                 match action {0=>diagnostics.activate_template_save(),1=>diagnostics.activate_template_list(),3=>diagnostics.activate_template_apply(),4=>diagnostics.focus_template_manual(),5=>diagnostics.review_template_create(),6=>diagnostics.review_template_replace(),7=>diagnostics.activate_template_export(),_=>unreachable!()}
             }
         });
@@ -574,7 +575,7 @@ fn build(app: &gtk::Application) {
     let spacer = gtk::Box::new(gtk::Orientation::Vertical, 0);
     spacer.set_vexpand(true);
     sidebar.append(&spacer);
-    sidebar.append(&label("仅本地演示", "muted"));
+    sidebar.append(&label("本地开发预览", "muted"));
     #[cfg(feature = "isolated-core-fixture")]
     let core_harness = if core_mode {
         let (fixture_page, harness) = core_fixture_ui::build(installed_core_mode);
@@ -596,12 +597,20 @@ fn build(app: &gtk::Application) {
     root.append(&sidebar);
     root.append(&stack);
     stack.add_named(&page(&diagnostic_page), Some("diagnostics"));
+    stack.add_named(&page(&configuration_page),Some("configuration"));
+    {
+        let stack=stack.clone();diagnostics.connect_configuration_navigation(move ||stack.set_visible_child_name("configuration"));
+    }
 
     let content = gtk::Box::new(gtk::Orientation::Vertical, 16);
     content.add_css_class("content");
     content.append(&label("连接", "page-title"));
-    let intro = label("连接体验预览", "muted");
-    content.append(&intro);
+    let intro = label("连接体验预览；实际外部连接尚未启用。", "muted");
+    intro.set_hexpand(true);
+    let intro_row=gtk::Box::new(gtk::Orientation::Horizontal,10);
+    let configure=gtk::Button::with_label("打开本地配置 (Alt+6)");
+    {let stack=stack.clone();configure.connect_clicked(move |_|stack.set_visible_child_name("configuration"));}
+    intro_row.append(&intro);intro_row.append(&configure);content.append(&intro_row);
 
     let hero = card(12);
     let status = label("未连接", "status-title");
@@ -872,7 +881,7 @@ fn build(app: &gtk::Application) {
         delete_key.connect_key_pressed(move |_,key,_,state|{
             let alt=state.contains(gdk::ModifierType::ALT_MASK)
                 && !state.intersects(gdk::ModifierType::CONTROL_MASK|gdk::ModifierType::SHIFT_MASK|gdk::ModifierType::SUPER_MASK);
-            if alt && matches!(key,gdk::Key::d|gdk::Key::D) && stack.visible_child_name().as_deref()==Some("diagnostics") {
+            if alt && matches!(key,gdk::Key::d|gdk::Key::D) && stack.visible_child_name().as_deref()==Some("configuration") {
                 if std::env::var("WEAVE_UI_SMOKE").ok().as_deref()==Some("config-preview"){eprintln!("WEAVE_TEMPLATE_DELETE_KEY_CAPTURED");}
                 diagnostics.activate_template_delete();
                 glib::Propagation::Stop
@@ -955,10 +964,10 @@ fn build(app: &gtk::Application) {
             let actual_renderer = window.renderer().map(|r| r.type_().name().to_owned()).unwrap_or_default();
             eprintln!("WEAVE_GSK_RENDERER {actual_renderer}");
             if target == "config-preview" {
-                nav_diagnostics.emit_clicked();
-                assert_eq!(stack.visible_child_name().as_deref(), Some("diagnostics"));
+                nav_configuration.emit_clicked();
+                assert_eq!(stack.visible_child_name().as_deref(), Some("configuration"));
                 diagnostics.verify_preview_adverse();
-                eprintln!("WEAVE_UI_SMOKE_OK page=diagnostics width={} height={}",window.width(),window.height());
+                eprintln!("WEAVE_UI_SMOKE_OK page=configuration width={} height={}",window.width(),window.height());
                 return;
             }
             if target.starts_with("core-custody-") {
@@ -971,7 +980,7 @@ fn build(app: &gtk::Application) {
                     _=>panic!("unknown fixed custody smoke case"),
                 };
                 nav_diagnostics.emit_clicked();
-                diagnostics.verify_custody(expected);
+                diagnostics.verify_custody(expected,||nav_configuration.emit_clicked(),||nav_diagnostics.emit_clicked());
                 return;
             }
             if target == "diagnostics-invalid" || target == "diagnostics-repair" {

@@ -15,6 +15,7 @@ pub struct Diagnostics {
     core_state: Rc<Cell<Option<core_custody::State>>>,
     core_status: gtk::Label,
     core_check: gtk::Button,
+    open_configuration:gtk::Button,
     preview_status: gtk::Label,
     preview_button: gtk::Button,
     file_button: gtk::Button,
@@ -28,7 +29,7 @@ struct Data {
     prefs: PreferenceHealth,
 }
 impl Diagnostics {
-    pub fn build(prefs: PreferenceHealth, template_directory: Option<std::path::PathBuf>) -> (gtk::Box, Self) {
+    pub fn build(prefs: PreferenceHealth, template_directory: Option<std::path::PathBuf>) -> (gtk::Box, gtk::Box, Self) {
         let mut journal = Journal::default();
         journal.record(DiagnosticEvent::SessionOpened);
         match prefs {
@@ -56,7 +57,14 @@ impl Diagnostics {
         let core_check=gtk::Button::with_label("检查本机核心");
         custody.append(&core_status);
         custody.append(&core_check);
+        let open_configuration=gtk::Button::with_label("管理本地配置 (Alt+6)");
+        custody.append(&super::label("保存、导入、编辑及导出直连模板位于独立配置页。","muted"));
+        custody.append(&open_configuration);
         page.append(&custody);
+        let configuration=gtk::Box::new(gtk::Orientation::Vertical,16);
+        configuration.add_css_class("content");
+        configuration.append(&super::label("本地配置", "page-title"));
+        configuration.append(&super::label("管理明确的本地直连模板。配置和本机核心检查不代表已连接；常规外部连接尚未启用。","muted"));
         let preview=super::card(10);
         preview.append(&super::section_title("离线配置预览"));
         preview.append(&super::label("仅支持内置示例或明确禁用扩展功能的本地直连模板（不超过 256 字节）。可调整字段顺序、空行和 LF/CRLF；不支持订阅、节点、凭据或通用 YAML。预览不会保存或启用配置；系统文件选择器可能保留最近访问记录。", "muted"));
@@ -104,7 +112,7 @@ impl Diagnostics {
             }
         });
         preview.append(&template_controls);
-        page.append(&preview);
+        configuration.append(&preview);
         let history = super::card(10);
         history.append(&super::section_title("本次操作记录"));
         history.append(&super::label("最近 6 条。仅当前会话，最多保留 16 条固定类型事件。", "muted"));
@@ -124,7 +132,7 @@ impl Diagnostics {
         history.append(&feedback);
         page.append(&history);
         let handle = Self { data, environment, recent, feedback, copy, clear,
-            core_state: Rc::new(Cell::new(None)), core_status, core_check, preview_status, preview_button,
+            core_state: Rc::new(Cell::new(None)), core_status, core_check, open_configuration, preview_status, preview_button,
             file_button,file_dialog:Rc::new(RefCell::new(None)),templates };
         {
             let h=handle.clone();
@@ -159,7 +167,10 @@ impl Diagnostics {
             });
         }
         handle.refresh();
-        (page, handle)
+        (page, configuration, handle)
+    }
+    pub fn connect_configuration_navigation(&self,action:impl Fn()+'static){
+        self.open_configuration.connect_clicked(move |_|action());
     }
     pub fn report(&self) -> String {
         let s = self.data.borrow();
@@ -183,7 +194,7 @@ impl Diagnostics {
         });
     }
     /// Guarded native smoke, exercising the same visible default GTK action.
-    pub fn verify_custody(&self, expected: core_custody::State) {
+    pub fn verify_custody(&self, expected: core_custody::State, show_configuration:impl FnOnce(), show_diagnostics:impl FnOnce()) {
         self.core_check.emit_clicked();
         assert!(!self.core_check.is_sensitive());
         let end=std::time::Instant::now()+std::time::Duration::from_secs(8);
@@ -195,7 +206,9 @@ impl Diagnostics {
         assert_eq!(self.core_state.get(),Some(expected));
         assert_eq!(self.core_status.text().as_str(),expected.text());
         assert!(self.report().contains(expected.text()));
+        show_configuration();
         self.templates.verify_readiness(expected);
+        show_diagnostics();
         eprintln!("WEAVE_CORE_CUSTODY_NATIVE_UI_OK {:?} read-only-no-execution",expected);
     }
     fn render_fixture_preview(&self, bytes: &[u8]) -> bool {
