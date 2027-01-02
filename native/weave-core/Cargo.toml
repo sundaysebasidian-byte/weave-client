@@ -1,6 +1,6 @@
 [package]
 name = "weave-core"
-version = "0.1.0-research.1"
+version = "0.1.0-research.2"
 edition = "2021"
 rust-version = "1.85"
 license = "GPL-3.0-or-later"

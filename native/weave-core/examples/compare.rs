@@ -145,7 +145,95 @@ fn start_proxy(
     (child, addr)
 }
 
-fn interop(rust: &str, reference: &str, dir: &Path, dest: SocketAddr) {
+fn udp_echo() -> SocketAddr {
+    let listener = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let addr = listener.local_addr().unwrap();
+    thread::spawn(move || {
+        let mut bytes = [0u8; 2048];
+        loop {
+            let (n, peer) = listener.recv_from(&mut bytes).unwrap();
+            listener.send_to(&bytes[..n], peer).unwrap();
+        }
+    });
+    addr
+}
+
+struct Datagram {
+    _control: TcpStream,
+    socket: UdpSocket,
+    frame: [u8; 1210],
+}
+
+impl Datagram {
+    fn open(proxy: SocketAddr, dest: SocketAddr) -> Self {
+        let mut control = TcpStream::connect_timeout(&proxy, LIMIT).unwrap();
+        control.set_nodelay(true).unwrap();
+        control.set_read_timeout(Some(LIMIT)).unwrap();
+        control.write_all(&[5, 1, 0]).unwrap();
+        let mut method = [0; 2];
+        control.read_exact(&mut method).unwrap();
+        assert_eq!(method, [5, 0]);
+        control.write_all(&[5, 3, 0, 1, 0, 0, 0, 0, 0, 0]).unwrap();
+        let mut reply = [0; 10];
+        control.read_exact(&mut reply).unwrap();
+        assert_eq!(&reply[..4], &[5, 0, 0, 1]);
+        assert!(reply[4..8] == [0, 0, 0, 0] || reply[4..8] == [127, 0, 0, 1]);
+        let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        socket.set_read_timeout(Some(LIMIT)).unwrap();
+        socket
+            .connect((
+                Ipv4Addr::LOCALHOST,
+                u16::from_be_bytes([reply[8], reply[9]]),
+            ))
+            .unwrap();
+        let mut frame = [0xa5; 1210];
+        frame[..8].copy_from_slice(&[0, 0, 0, 1, 127, 0, 0, 1]);
+        frame[8..10].copy_from_slice(&dest.port().to_be_bytes());
+        frame[10..12].copy_from_slice(&socket.local_addr().unwrap().port().to_be_bytes());
+        Self {
+            _control: control,
+            socket,
+            frame,
+        }
+    }
+
+    fn round_trip(&mut self, seq: u32) {
+        self.frame[12..16].copy_from_slice(&seq.to_be_bytes());
+        self.socket.send(&self.frame).unwrap();
+        let mut buf = [0u8; 1211];
+        let n = self.socket.recv(&mut buf).unwrap();
+        assert!(buf[..n] == self.frame, "invalid UDP response at {seq}");
+    }
+}
+
+fn udp_measure(proxy: SocketAddr, dest: SocketAddr, pid: u32, round: usize, label: &str) {
+    let mut peers: Vec<_> = (0..16).map(|_| Datagram::open(proxy, dest)).collect();
+    for peer in &mut peers {
+        peer.round_trip(0);
+    }
+    let memory = rss(pid);
+    let mut samples = Vec::with_capacity(1024);
+    for i in 1..=1024 {
+        let now = Instant::now();
+        peers[0].round_trip(i);
+        samples.push(now.elapsed().as_micros());
+    }
+    samples.sort_unstable();
+    let now = Instant::now();
+    thread::scope(|scope| {
+        for peer in &mut peers {
+            scope.spawn(move || {
+                for i in 1025..=1280 {
+                    peer.round_trip(i);
+                }
+            });
+        }
+    });
+    let rate = 4096.0 / now.elapsed().as_secs_f64();
+    println!("DATAGRAM round={round} engine={label} open16_kib={memory} p50_us={} p95_us={} echo_per_sec={rate:.0} verified=5136",samples[511],samples[972]);
+}
+
+fn interop(rust: &str, reference: &str, dir: &Path, dest: SocketAddr, udp: SocketAddr) {
     let direct = "IP-CIDR,127.0.0.0/8,DIRECT,no-resolve\nMATCH,REJECT\n";
     for kind in ["SOCKS5", "HTTP"] {
         {
@@ -154,22 +242,35 @@ fn interop(rust: &str, reference: &str, dir: &Path, dest: SocketAddr) {
             let (_outer, front) = start_proxy(rust, dir, true, &policy, "");
             drop(tunnel(front, dest));
             println!("INTEROP weave -> mihomo {kind} OK");
+            if kind == "SOCKS5" {
+                Datagram::open(front, udp).round_trip(1);
+                println!("INTEROP weave -> mihomo UDP OK");
+            }
         }
         {
             let (_inner, server) = start_proxy(rust, dir, true, direct, "");
+            let enable_udp = if kind == "SOCKS5" {
+                "    udp: true\n"
+            } else {
+                ""
+            };
             let nodes = format!(
-                "proxies:\n  - name: rust\n    type: {}\n    server: 127.0.0.1\n    port: {}\n",
+                "proxies:\n  - name: rust\n    type: {}\n    server: 127.0.0.1\n    port: {}\n{enable_udp}",
                 kind.to_ascii_lowercase(),
                 server.port()
             );
             let (_outer, front) = start_proxy(reference, dir, false, "MATCH,rust\n", &nodes);
             drop(tunnel(front, dest));
             println!("INTEROP mihomo -> weave {kind} OK");
+            if kind == "SOCKS5" {
+                Datagram::open(front, udp).round_trip(2);
+                println!("INTEROP mihomo -> weave UDP OK");
+            }
         }
     }
 }
 
-fn measure(program: &str, dir: &Path, rust: bool, round: usize, dest: SocketAddr) {
+fn measure(program: &str, dir: &Path, rust: bool, round: usize, dest: SocketAddr, udp: SocketAddr) {
     let label = if rust { "weave" } else { "mihomo" };
     let mut lines = String::new();
     for i in 0..10_000 {
@@ -217,6 +318,7 @@ fn measure(program: &str, dir: &Path, rust: bool, round: usize, dest: SocketAddr
     sleep(SETTLE);
     let after = rss(pid);
     println!("RESULT round={round} engine={label} idle_kib={idle} open32_kib={loaded} after_kib={after} setup_p50_us={} setup_p95_us={} echo_mib_s={rate:.2}",samples[39],samples[75]);
+    udp_measure(addr, udp, pid, round, label);
 }
 
 fn main() {
@@ -230,10 +332,11 @@ fn main() {
     assert!(dir.is_absolute());
     fs::create_dir(dir).unwrap();
     let dest = echo();
-    interop(&args[1], &args[2], dir, dest);
+    let udp = udp_echo();
+    interop(&args[1], &args[2], dir, dest, udp);
     for round in 1..=3 {
         for rust in [round % 2 == 1, round % 2 == 0] {
-            measure(&args[if rust { 1 } else { 2 }], dir, rust, round, dest);
+            measure(&args[if rust { 1 } else { 2 }], dir, rust, round, dest, udp);
         }
     }
 }

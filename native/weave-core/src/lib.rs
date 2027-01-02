@@ -1,7 +1,10 @@
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
 mod policy;
-pub use policy::{InvalidLine, Policy};
+pub use policy::{InvalidLine, Network, Policy};
+#[allow(unsafe_code)]
+mod ready;
+mod udp;
 mod wire;
 
 use policy::Exit;
@@ -54,6 +57,10 @@ pub struct Stats {
     pub failed: u64,
     pub overloaded: u64,
     pub completed: u64,
+    pub udp_sent: u64,
+    pub udp_received: u64,
+    pub udp_dropped: u64,
+    pub udp_errors: u64,
     pub uploaded: u64,
     pub downloaded: u64,
 }
@@ -203,7 +210,17 @@ fn accept_loop(listener: TcpListener, shared: Arc<Shared>, limit: usize) -> io::
 
 fn session(shared: &Shared, id: u64, mut client: &TcpStream) -> io::Result<Option<(u64, u64)>> {
     let mut input = wire::reader(client, shared)?;
-    let (proto, target) = wire::inbound(&mut input, client)?;
+    let (proto, target) = match wire::inbound(&mut input, client)? {
+        wire::Request::Connect(protocol, target) => (protocol, target),
+        wire::Request::Associate(source) => {
+            if !input.buffer().is_empty() {
+                wire::Protocol::Socks.reject(client, 1)?;
+                return Ok(None);
+            }
+            drop(input);
+            return udp::associate(shared, id, client, source);
+        }
+    };
     let snapshot = shared.policy.read().unwrap().clone();
     let exit = snapshot.exit(&target.host, target.port);
     if matches!(exit, Exit::Reject) {

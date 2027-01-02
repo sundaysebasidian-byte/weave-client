@@ -62,6 +62,29 @@ impl Hit {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Network {
+    Tcp,
+    Udp,
+}
+
+impl Network {
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "TCP" => Some(Self::Tcp),
+            "UDP" => Some(Self::Udp),
+            _ => None,
+        }
+    }
+}
+
+struct PortRule {
+    lo: u16,
+    hi: u16,
+    network: Option<Network>,
+    hit: Hit,
+}
+
 pub struct Policy {
     exits: Vec<(String, Exit)>,
     exact: HashMap<String, Hit>,
@@ -69,7 +92,7 @@ pub struct Policy {
     keywords: Vec<(String, Hit)>,
     v4: Networks,
     v6: Networks,
-    ports: Vec<(u16, u16, Hit)>,
+    ports: Vec<PortRule>,
     default: Hit,
 }
 
@@ -91,6 +114,7 @@ pub(crate) fn domain(input: &str) -> Option<String> {
     Some(value.to_ascii_lowercase())
 }
 
+#[derive(PartialEq, Eq)]
 pub(crate) enum Host {
     Name(String),
     Ip(IpAddr),
@@ -175,7 +199,12 @@ impl Policy {
                 continue;
             }
             in_rules = true;
+            let mut network = None;
             let (kind, value, label) = match parts.as_slice() {
+                ["AND", "((NETWORK", proto, "(DST-PORT", ports, label] => {
+                    network = Some(Network::parse(proto.strip_suffix(')').ok_or(bad)?).ok_or(bad)?);
+                    ("DST-PORT", ports.strip_suffix("))").ok_or(bad)?, *label)
+                }
                 ["MATCH", label] => ("MATCH", "", *label),
                 ["IP-CIDR" | "IP-CIDR6", value, label, "no-resolve"] => (parts[0], *value, *label),
                 [kind, value, label] if *kind != "MATCH" => (*kind, *value, *label),
@@ -198,6 +227,12 @@ impl Policy {
                 "DOMAIN-KEYWORD" if !value.is_empty() && value.is_ascii() => {
                     policy.keywords.push((value.to_ascii_lowercase(), hit));
                 }
+                "NETWORK" => policy.ports.push(PortRule {
+                    lo: 1,
+                    hi: u16::MAX,
+                    network: Some(Network::parse(value).ok_or(bad)?),
+                    hit,
+                }),
                 "DST-PORT" => {
                     for range in value.split('/') {
                         let (first, last) = range.split_once('-').unwrap_or((range, range));
@@ -206,7 +241,12 @@ impl Policy {
                         if first == 0 || first > last {
                             return Err(bad);
                         }
-                        policy.ports.push((first, last, hit));
+                        policy.ports.push(PortRule {
+                            lo: first,
+                            hi: last,
+                            network,
+                            hit,
+                        });
                     }
                 }
                 "IP-CIDR" | "IP-CIDR6" if parts.len() == 4 => {
@@ -232,7 +272,7 @@ impl Policy {
         Ok(policy)
     }
 
-    fn lookup(&self, host: &Host, port: u16) -> &(String, Exit) {
+    pub(crate) fn lookup(&self, host: &Host, port: u16, protocol: Network) -> &(String, Exit) {
         // The earliest rule wins even across indices. A longer suffix need not win.
         let mut best = self.default;
         match host {
@@ -259,11 +299,17 @@ impl Policy {
                 }
             }
         }
-        for &(lo, hi, hit) in &self.ports {
+        for &PortRule {
+            lo,
+            hi,
+            network,
+            hit,
+        } in &self.ports
+        {
             if hit.line >= best.line {
                 break;
             }
-            if (lo..=hi).contains(&port) {
+            if network.is_none_or(|n| n == protocol) && (lo..=hi).contains(&port) {
                 best = hit;
                 break;
             }
@@ -272,13 +318,17 @@ impl Policy {
     }
 
     pub fn route(&self, host: &str, port: u16) -> Option<&str> {
+        self.route_network(host, port, Network::Tcp)
+    }
+
+    pub fn route_network(&self, host: &str, port: u16, network: Network) -> Option<&str> {
         if port == 0 {
             return None;
         }
-        Some(&self.lookup(&Host::parse(host)?, port).0)
+        Some(&self.lookup(&Host::parse(host)?, port, network).0)
     }
 
     pub(crate) fn exit(&self, host: &Host, port: u16) -> &Exit {
-        &self.lookup(host, port).1
+        &self.lookup(host, port, Network::Tcp).1
     }
 }

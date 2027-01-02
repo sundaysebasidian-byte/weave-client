@@ -5,6 +5,12 @@ use std::time::{Duration, Instant};
 
 pub(crate) const HANDSHAKE: Duration = Duration::from_secs(6);
 
+pub(crate) enum Request {
+    Connect(Protocol, Target),
+    Associate(Target),
+}
+
+#[derive(PartialEq, Eq)]
 pub(crate) struct Target {
     pub host: Host,
     pub port: u16,
@@ -73,7 +79,7 @@ fn field(r: &mut impl Read) -> io::Result<Vec<u8>> {
     Ok(data)
 }
 
-fn address(r: &mut impl Read, kind: u8) -> io::Result<Target> {
+pub(crate) fn address(r: &mut impl Read, kind: u8) -> io::Result<Target> {
     let host = match kind {
         1 => Host::Ip(Ipv4Addr::from(bytes::<4>(r)?).into()),
         4 => Host::Ip(Ipv6Addr::from(bytes::<16>(r)?).into()),
@@ -127,10 +133,7 @@ fn connect_request(input: &mut impl BufRead) -> io::Result<Target> {
     })
 }
 
-pub(crate) fn inbound(
-    input: &mut impl BufRead,
-    mut out: &TcpStream,
-) -> io::Result<(Protocol, Target)> {
+pub(crate) fn inbound(input: &mut impl BufRead, mut out: &TcpStream) -> io::Result<Request> {
     if input.fill_buf()?.first() == Some(&5) {
         input.consume(1);
         if !field(input)?.contains(&0) {
@@ -139,12 +142,13 @@ pub(crate) fn inbound(
         }
         out.write_all(&[5, 0])?;
         let [version, command, reserved, kind] = bytes(input)?;
-        if version != 5 || reserved != 0 || command != 1 {
+        if version != 5 || reserved != 0 || !matches!(command, 1 | 3) {
             Protocol::Socks.reject(out, 7)?;
             return Err(invalid());
         }
         match address(input, kind) {
-            Ok(target) if target.port != 0 => Ok((Protocol::Socks, target)),
+            Ok(target) if command == 3 => Ok(Request::Associate(target)),
+            Ok(target) if target.port != 0 => Ok(Request::Connect(Protocol::Socks, target)),
             _ => {
                 Protocol::Socks.reject(out, 8)?;
                 Err(invalid())
@@ -152,7 +156,7 @@ pub(crate) fn inbound(
         }
     } else {
         match connect_request(input) {
-            Ok(target) if target.port != 0 => Ok((Protocol::Http, target)),
+            Ok(target) if target.port != 0 => Ok(Request::Connect(Protocol::Http, target)),
             _ => {
                 out.write_all(b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n")?;
                 Err(invalid())
@@ -181,7 +185,7 @@ impl Protocol {
     }
 }
 
-fn encode(buf: &mut Vec<u8>, host: &Host, port: u16) {
+pub(crate) fn encode(buf: &mut Vec<u8>, host: &Host, port: u16) {
     match host {
         Host::Ip(IpAddr::V4(v)) => {
             buf.push(1);
@@ -239,28 +243,7 @@ pub(crate) fn upstream(
     let mut input = reader(stream, shared)?;
     match exit {
         Exit::Socks(_, auth) => {
-            let method = if auth.is_some() { 2 } else { 0 };
-            stream.write_all(&[5, 1, method])?;
-            if bytes::<2>(&mut input)? != [5, method] {
-                return Err(invalid());
-            }
-            if let Some((user, password)) = auth {
-                let mut frame = vec![1, user.len() as u8];
-                frame.extend(user.as_bytes());
-                frame.push(password.len() as u8);
-                frame.extend(password.as_bytes());
-                stream.write_all(&frame)?;
-                if bytes::<2>(&mut input)? != [1, 0] {
-                    return Err(ErrorKind::PermissionDenied.into());
-                }
-            }
-            let mut request = vec![5, 1, 0];
-            encode(&mut request, &target.host, target.port);
-            stream.write_all(&request)?;
-            let [5, 0, 0, kind] = bytes(&mut input)? else {
-                return Err(invalid());
-            };
-            address(&mut input, kind)?;
+            socks_request(&mut input, stream, auth.as_ref(), 1, target)?;
         }
         Exit::Http(_) => {
             let authority = match &target.host {
@@ -282,4 +265,35 @@ pub(crate) fn upstream(
     }
     // Data from the peer may be in the very same TCP segment as the reply.
     Ok(input.buffer().to_vec())
+}
+
+pub(crate) fn socks_request(
+    input: &mut impl Read,
+    mut stream: &TcpStream,
+    auth: Option<&(String, String)>,
+    command: u8,
+    target: &Target,
+) -> io::Result<Target> {
+    let method = if auth.is_some() { 2 } else { 0 };
+    stream.write_all(&[5, 1, method])?;
+    if bytes::<2>(input)? != [5, method] {
+        return Err(invalid());
+    }
+    if let Some((user, password)) = auth {
+        let mut frame = vec![1, user.len() as u8];
+        frame.extend(user.as_bytes());
+        frame.push(password.len() as u8);
+        frame.extend(password.as_bytes());
+        stream.write_all(&frame)?;
+        if bytes::<2>(input)? != [1, 0] {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
+    }
+    let mut request = vec![5, command, 0];
+    encode(&mut request, &target.host, target.port);
+    stream.write_all(&request)?;
+    let [5, 0, 0, kind] = bytes(input)? else {
+        return Err(invalid());
+    };
+    address(input, kind)
 }

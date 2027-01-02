@@ -187,7 +187,7 @@ fn reject_invalid_requests_and_unsupported_commands() {
     let c = core("MATCH,REJECT");
     for (input, response) in [
         (&[5, 1, 2][..], &[5, 255][..]),
-        (&[5, 1, 0, 5, 3, 0, 1], &[5, 0, 5, 7]),
+        (&[5, 1, 0, 5, 2, 0, 1], &[5, 0, 5, 7]),
         (&[5, 1, 0, 5, 1, 0, 9], &[5, 0, 5, 8]),
         (&[5, 1, 0, 5, 1, 0, 1, 127, 0, 0, 1, 0, 80], &[5, 0, 5, 2]),
         (b"GET / HTTP/1.1\r\n\r\n", b"HTTP/1.1 400 "),

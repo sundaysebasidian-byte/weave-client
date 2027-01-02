@@ -1,0 +1,313 @@
+use crate::{
+    policy::{Exit, Host},
+    ready::Ready,
+    wire::{self, Protocol, Target},
+    Network, Policy, Shared,
+};
+use std::io::{self, ErrorKind};
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream, ToSocketAddrs, UdpSocket};
+use std::sync::{Arc, Weak};
+use std::time::{Duration, Instant};
+
+const MAX_PATHS: usize = 32;
+const EXPIRE: Duration = Duration::from_secs(60);
+const MAX_PACKET: usize = 65507;
+
+enum Via {
+    Direct {
+        target: Target,
+        header: Vec<u8>,
+    },
+    Socks {
+        label: String,
+        control: Arc<TcpStream>,
+    },
+}
+
+struct Path {
+    via: Via,
+    socket: UdpSocket,
+    used: Instant,
+    data_index: usize,
+    control_index: Option<usize>,
+}
+
+fn decode(packet: &[u8]) -> Option<(Target, &[u8])> {
+    let [0, 0, 0, kind, rest @ ..] = packet else {
+        return None;
+    };
+    let mut payload = rest;
+    let target = wire::address(&mut payload, *kind).ok()?;
+    (target.port != 0).then_some((target, payload))
+}
+
+fn connected(remote: SocketAddr) -> io::Result<UdpSocket> {
+    let socket = if remote.is_ipv4() {
+        UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?
+    } else {
+        UdpSocket::bind((Ipv6Addr::UNSPECIFIED, 0))?
+    };
+    socket.connect(remote)?;
+    socket.set_nonblocking(true)?;
+    Ok(socket)
+}
+
+impl Path {
+    fn matches(&self, target: &Target, label: &str, exit: &Exit) -> bool {
+        match (&self.via, exit) {
+            (Via::Direct { target: saved, .. }, Exit::Direct) => saved == target,
+            (Via::Socks { label: saved, .. }, Exit::Socks(..)) => saved == label,
+            _ => false,
+        }
+    }
+
+    fn open(
+        shared: &Shared,
+        id: u64,
+        target: Target,
+        label: &str,
+        exit: &Exit,
+    ) -> io::Result<Self> {
+        let (via, remote) = match exit {
+            Exit::Direct => {
+                let remote = match &target.host {
+                    Host::Ip(ip) => SocketAddr::new(*ip, target.port),
+                    Host::Name(name) => (name.as_str(), target.port)
+                        .to_socket_addrs()?
+                        .next()
+                        .ok_or(ErrorKind::AddrNotAvailable)?,
+                };
+                let mut header = vec![0, 0, 0];
+                wire::encode(&mut header, &Host::Ip(remote.ip()), remote.port());
+                (Via::Direct { target, header }, remote)
+            }
+            Exit::Socks(server, auth) => {
+                let control = Arc::new(wire::dial(exit, &target)?);
+                // Allow stop() to interrupt an in-flight handshake, just as for TCP.
+                {
+                    let mut state = shared.state.lock().unwrap();
+                    if state.stopping {
+                        return Err(ErrorKind::Interrupted.into());
+                    }
+                    state.sessions.get_mut(&id).unwrap().remote = Some(control.clone());
+                }
+                let bound = (|| {
+                    let mut input = wire::reader(&control, shared)?;
+                    let source = Target {
+                        host: Host::Ip(Ipv4Addr::UNSPECIFIED.into()),
+                        port: 0,
+                    };
+                    wire::socks_request(&mut input, &control, auth.as_ref(), 3, &source)
+                })();
+                shared
+                    .state
+                    .lock()
+                    .unwrap()
+                    .sessions
+                    .get_mut(&id)
+                    .unwrap()
+                    .remote = None;
+                let bound = bound?;
+                let Host::Ip(ip) = bound.host else {
+                    return Err(ErrorKind::InvalidData.into());
+                };
+                if bound.port == 0 || !(ip.is_unspecified() || ip == server.ip()) {
+                    return Err(ErrorKind::InvalidData.into());
+                }
+                let remote = SocketAddr::new(server.ip(), bound.port);
+                (
+                    Via::Socks {
+                        label: label.into(),
+                        control,
+                    },
+                    remote,
+                )
+            }
+            _ => unreachable!(),
+        };
+        Ok(Self {
+            via,
+            socket: connected(remote)?,
+            used: Instant::now(),
+            data_index: 0,
+            control_index: None,
+        })
+    }
+
+    fn watch(&mut self, ready: &mut Ready) {
+        self.data_index = ready.watch(&self.socket);
+        if let Via::Socks { control, .. } = &self.via {
+            self.control_index = Some(ready.watch(control.as_ref()));
+        }
+    }
+
+    fn receive(&mut self, buf: &mut [u8]) -> io::Result<Option<(usize, usize)>> {
+        let result = match &self.via {
+            Via::Direct { header, .. } => {
+                let n = self.socket.recv(&mut buf[header.len()..])?;
+                buf[..header.len()].copy_from_slice(header);
+                Some((header.len() + n, n))
+            }
+            Via::Socks { .. } => {
+                let n = self.socket.recv(buf)?;
+                decode(&buf[..n]).map(|(_, payload)| (n, payload.len()))
+            }
+        };
+        self.used = Instant::now();
+        Ok(result.filter(|&(n, _)| n <= MAX_PACKET))
+    }
+}
+
+struct Association<'a> {
+    shared: &'a Shared,
+    id: u64,
+    relay: UdpSocket,
+    client: SocketAddr,
+    paths: Vec<Path>,
+}
+
+impl Association<'_> {
+    fn send(
+        &mut self,
+        source: SocketAddr,
+        packet: &[u8],
+        policy: &Policy,
+    ) -> io::Result<Option<usize>> {
+        if source.ip() != self.client.ip()
+            || (self.client.port() != 0 && self.client.port() != source.port())
+        {
+            return Ok(None);
+        }
+        let Some((target, payload)) = decode(packet) else {
+            return Ok(None);
+        };
+        let (label, exit) = policy.lookup(&target.host, target.port, Network::Udp);
+        if matches!(exit, Exit::Http(_) | Exit::Reject) {
+            return Ok(None);
+        }
+        self.client = source;
+        let path = if let Some(i) = self
+            .paths
+            .iter()
+            .position(|p| p.matches(&target, label, exit))
+        {
+            &mut self.paths[i]
+        } else {
+            if self.paths.len() >= MAX_PATHS {
+                return Ok(None);
+            }
+            let path = Path::open(self.shared, self.id, target, label, exit)?;
+            self.paths.push(path);
+            self.paths.last_mut().unwrap()
+        };
+        let data = if matches!(exit, Exit::Direct) {
+            payload
+        } else {
+            packet
+        };
+        path.socket.send(data)?;
+        path.used = Instant::now();
+        Ok(Some(payload.len()))
+    }
+
+    fn run(&mut self, control: &TcpStream) -> io::Result<Option<(u64, u64)>> {
+        let mut ready = Ready::default();
+        let mut generation = Weak::new();
+        // Leave room to prepend an IPv6 source header to a full datagram.
+        let mut buffer = vec![0; 65535 + 22];
+        let (mut up, mut down) = (0, 0);
+        loop {
+            self.paths.retain(|p| p.used.elapsed() < EXPIRE);
+            ready.clear();
+            let client_control = ready.watch(control);
+            let inbound = ready.watch(&self.relay);
+            for path in &mut self.paths {
+                path.watch(&mut ready);
+            }
+            let timeout = if cfg!(windows) {
+                1000
+            } else if self.paths.is_empty() {
+                -1
+            } else {
+                let oldest = self.paths.iter().map(|p| p.used.elapsed()).max().unwrap();
+                EXPIRE.saturating_sub(oldest).as_millis() as i32 + 1
+            };
+            match ready.wait(timeout) {
+                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                result => result?,
+            }
+            if ready.signaled(client_control) || self.shared.state.lock().unwrap().stopping {
+                return Ok(Some((up, down)));
+            }
+            let policy = self.shared.policy.read().unwrap().clone();
+            // A reload must invalidate cached routes and late replies from old exits.
+            if generation.as_ptr() != Arc::as_ptr(&policy) {
+                self.paths.clear();
+                generation = Arc::downgrade(&policy);
+            }
+            self.paths.retain_mut(|path| {
+                if path.control_index.is_some_and(|i| ready.signaled(i)) {
+                    return false;
+                }
+                if !ready.signaled(path.data_index) {
+                    return true;
+                }
+                match path.receive(&mut buffer) {
+                    Ok(Some((n, bytes))) => {
+                        if self.relay.send_to(&buffer[..n], self.client).is_ok() {
+                            self.shared.state.lock().unwrap().stats.udp_received += 1;
+                            down += bytes as u64;
+                        } else {
+                            self.shared.state.lock().unwrap().stats.udp_errors += 1;
+                        }
+                    }
+                    Ok(None) => self.shared.state.lock().unwrap().stats.udp_dropped += 1,
+                    Err(e) if e.kind() == ErrorKind::WouldBlock => (),
+                    Err(_) => {
+                        self.shared.state.lock().unwrap().stats.udp_errors += 1;
+                        return false;
+                    }
+                }
+                true
+            });
+            if ready.signaled(inbound) {
+                let (n, source) = match self.relay.recv_from(&mut buffer) {
+                    Err(e) if e.kind() == ErrorKind::WouldBlock => continue,
+                    r => r?,
+                };
+                match self.send(source, &buffer[..n], &policy) {
+                    Ok(Some(bytes)) => {
+                        self.shared.state.lock().unwrap().stats.udp_sent += 1;
+                        up += bytes as u64;
+                    }
+                    Ok(None) => self.shared.state.lock().unwrap().stats.udp_dropped += 1,
+                    Err(_) => self.shared.state.lock().unwrap().stats.udp_errors += 1,
+                }
+            }
+        }
+    }
+}
+
+pub(super) fn associate(
+    shared: &Shared,
+    id: u64,
+    control: &TcpStream,
+    source: Target,
+) -> io::Result<Option<(u64, u64)>> {
+    let peer = control.peer_addr()?.ip();
+    if !matches!(source.host,Host::Ip(ip) if ip.is_unspecified() || ip==peer) {
+        Protocol::Socks.reject(control, 2)?;
+        return Ok(None);
+    }
+    let relay = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?;
+    relay.set_nonblocking(true)?;
+    Protocol::Socks.ready(control, relay.local_addr()?)?;
+    Association {
+        shared,
+        id,
+        relay,
+        client: SocketAddr::new(peer, source.port),
+        paths: Vec::new(),
+    }
+    .run(control)
+}
