@@ -67,8 +67,6 @@ jobs:
         os: [ubuntu-24.04, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 8
-    env:
-      CARGO_TARGET_DIR: ${{ runner.temp }}/weave-rustls-closure-qa-target
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -80,10 +78,14 @@ jobs:
           cargo --version
           cargo fetch --locked
       - name: Offline locked source compilation
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/weave-rustls-closure-qa-target
         working-directory: native/weave-core/validation/rustls-closure-qa
         run: |
           cargo clippy --offline --locked -- -D warnings
           cargo build --release --offline --locked
       - name: Owned no-socket TLS closure acceptance
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/weave-rustls-closure-qa-target
         working-directory: native/weave-core
         run: python validation/run_rustls_closure_qa.py
