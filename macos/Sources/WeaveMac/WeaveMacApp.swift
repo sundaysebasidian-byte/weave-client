@@ -13,6 +13,7 @@ struct WeaveMacApp: App {
         Localization.current = model.preferences.language
         WeavePalette.current = model.preferences.palette
         _model = StateObject(wrappedValue: model)
+        WeaveAppDelegate.model = model
     }
 
     var body: some Scene {
@@ -21,7 +22,9 @@ struct WeaveMacApp: App {
                 .environmentObject(model)
                 .environmentObject(model.vault)
                 .onAppear {
-                    appDelegate.model = model
+                    let open = openWindow
+                    WindowPresence.shared.openWith { open(id: "main") }
+                    WeaveAppDelegate.model = model
                     model.preferences.apply()
                     model.startAutomaticUpdates()
                 }
@@ -33,7 +36,10 @@ struct WeaveMacApp: App {
                     guard firstLaunch, !Task.isCancelled, model.preferences.canStartInMenu,
                           model.vault.isLoaded, !model.vault.isReadOnly, !model.subscriptions.isEmpty,
                           let window = WindowPresence.shared.mainWindow, window.attachedSheet == nil,
-                          !window.styleMask.contains(.fullScreen) else { return }
+                          !window.styleMask.contains(.fullScreen) else {
+                        WindowPresence.shared.stay()
+                        return
+                    }
                     window.performClose(nil)
                 }
         }
@@ -71,6 +77,7 @@ struct WeaveMacApp: App {
 private struct MenuBarStatusLabel: View {
     @ObservedObject var model: AppModel
     @ObservedObject var exit: LiveMeter.ExitStatus
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         let state = model.connectionPresentation(latency: exit.latency)
@@ -78,6 +85,11 @@ private struct MenuBarStatusLabel: View {
         Image(systemName: locked ? "lock.fill" : state.state.isConnected
               ? "point.3.filled.connected.trianglepath.dotted" : "point.3.connected.trianglepath.dotted")
             .accessibilityLabel(locked ? "Weave" : "Weave · " + L(state.headline))
+            .onAppear {
+                // The window may never have been up, when macOS restores an app closed without it.
+                let open = openWindow
+                WindowPresence.shared.openWith { open(id: "main") }
+            }
     }
 }
 
@@ -133,10 +145,7 @@ private struct MenuBarMenu: View {
                 NSApp.activate(ignoringOtherApps: true)
             }
         }
-        Button(L("打开 Weave")) {
-            openWindow(id: "main")
-            NSApplication.shared.activate(ignoringOtherApps: true)
-        }
+        Button(L("打开 Weave")) { WindowPresence.shared.open() }
         Button(L("退出 Weave")) { NSApplication.shared.terminate(nil) }.keyboardShortcut("q")
     }
 }
@@ -191,7 +200,6 @@ struct MiniStatus: View {
     @ObservedObject var model: AppModel
     @ObservedObject var exit: LiveMeter.ExitStatus
     @ObservedObject var manager: CoreServiceManager
-    @Environment(\.openWindow) private var openWindow
 
     init(model: AppModel) {
         _model = ObservedObject(wrappedValue: model)
@@ -271,10 +279,7 @@ struct MiniStatus: View {
     }
 
     private var openButton: some View {
-        WeaveIconButton(symbol: "macwindow", label: "打开 Weave") {
-            openWindow(id: "main")
-            NSApp.activate(ignoringOtherApps: true)
-        }
+        WeaveIconButton(symbol: "macwindow", label: "打开 Weave") { WindowPresence.shared.open() }
     }
 
     private struct FloatingWindow: NSViewRepresentable {
@@ -324,11 +329,23 @@ private struct LiveRates: View {
 
 @MainActor
 final class WeaveAppDelegate: NSObject, NSApplicationDelegate {
-    weak var model: AppModel?
+    /// The app's one model, known before any window is.
+    static weak var model: AppModel?
+    private var model: AppModel? { Self.model }
     private var terminating = false
     private weak var statusMenu: NSMenu?
 
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        guard let preferences = model?.preferences else { return }
+        WindowPresence.shared.manageDock(startingInMenu: preferences.canStartInMenu) { [weak preferences] in preferences?.menuBar == true }
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // macOS can start an app without the window it was quit without, and the library is read behind it.
+        Task {
+            try? await Task.sleep(for: .seconds(3))
+            if WindowPresence.shared.mainWindow == nil, !terminating { WindowPresence.shared.open() }
+        }
         for name in [NSWorkspace.screensDidSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
             NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(lock), name: name, object: nil)
         }
@@ -357,6 +374,12 @@ final class WeaveAppDelegate: NSObject, NSApplicationDelegate {
     @objc private func lock() {
         model?.preferences.lock()
         if model?.preferences.locked == true { model?.core.live.watch(.menu, false) }
+    }
+
+    /// Starting Weave again while it runs in the background, or a click on its Dock icon.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        WindowPresence.shared.open()
+        return false
     }
 
     /// Without a menu bar item there would be no way back to a closed window.

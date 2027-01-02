@@ -30,6 +30,8 @@ final class AppPreferences: ObservableObject {
         guard value != menuBar else { return }
         if !value && startInMenu { startInMenu = false }
         menuBar = value
+        // The icon in the Dock is the way back to a closed window once this one is gone.
+        WindowPresence.shared.updateDock()
     }
     @Published var startInMenu: Bool {
         didSet { defaults.set(startInMenu, forKey: "weave.macos.start-in-menu") }

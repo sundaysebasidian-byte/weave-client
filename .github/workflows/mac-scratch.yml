@@ -6,31 +6,92 @@ on:
     paths: ['.github/workflows/mac-scratch.yml']
 permissions:
   contents: read
+  actions: read
+env:
+  GH_TOKEN: ${{ github.token }}
+concurrency:
+  group: mac-scratch
+  cancel-in-progress: true
 jobs:
-  old-qr:
+  earlier:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          gh run download 53175228547 -R "$GITHUB_REPOSITORY" -D a; cd a/*; ls
+          cat processes.csv
+          for f in $(ls *new*connected-{window-open,toured,window-closed,after-downloads}-WeaveMac.memory.txt | grep -v painted | head -4); do echo "=== $f"; cat "$f"; done
+          f=$(ls *new*window-closed-mihomo.memory.txt | head -1); echo "=== $f"; head -60 "$f"
+  tests:
     runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: swift build --package-path macos --build-tests 2>&1 | grep -E "error|warning: (var|unused|main)|Compiling|Build" | tail -60; test "${PIPESTATUS[0]}" = 0
+      - if: '!cancelled()'
+        run: bash macos/test.sh --filter 'QRCodeImporterTests|WindowPresenceTests|LANTransferClientTests|PreferencesTests|RoutingTests|BackupD' 2>&1 | tail -150; test "${PIPESTATUS[0]}" = 0
+      - if: '!cancelled()'
+        env:
+          GITHUB_EVENT_NAME: pull_request
+        run: WEAVE_UI_SNAPSHOT_DIR="$RUNNER_TEMP/ui" GITHUB_EVENT_NAME=pull_request bash macos/test.sh --filter 'HomeScreenTests/snapshots' 2>&1 | grep -E "FIXTURE-(power|connected-(light|dark))|✘|error|✔" ; true
+  build:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash macos/build-app.sh 2>&1 | tail -20
+      - uses: actions/upload-artifact@v4
+        with:
+          name: new-app
+          path: macos/build/package.*/Weave-macos-arm64.zip
+  background:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: |
-          swiftc -swift-version 6 -parse-as-library -O macos/scratch/old-qr.swift -o /tmp/old-qr
-          /tmp/old-qr; echo "exit $?"
-          sleep 5; for f in ~/Library/Logs/DiagnosticReports/old-qr*; do grep -A40 '"triggered":true' "$f" | head -60; done; true
+          gh run download "$GITHUB_RUN_ID" -n new-app -D "$RUNNER_TEMP/new"
+          ditto -x -k "$(find "$RUNNER_TEMP/new" -name '*.zip')" "$RUNNER_TEMP/new"
+          bash macos/test-background.sh "$RUNNER_TEMP/new/Weave.app" "$RUNNER_TEMP/e"; echo "exit $?"
+          for f in "$RUNNER_TEMP"/e/*.png; do sips -s format jpeg -s formatOptions 50 -Z 900 "$f" --out /tmp/x.jpg >/dev/null; printf "FIXTURE-%s " "$(basename "$f" .png)"; base64 -i /tmp/x.jpg | tr -d '\n'; echo; done
         shell: bash {0}
-  baseline:
-    runs-on: macos-15
-    timeout-minutes: 30
-    env:
-      GH_TOKEN: ${{ github.token }}
+  measure:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        which: [old, new]
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: |
-          mkdir "$RUNNER_TEMP/old"
-          gh release download macos-v0.5.1 -p '*.zip' -D "$RUNNER_TEMP/old"
-          ditto -x -k "$RUNNER_TEMP/old"/*.zip "$RUNNER_TEMP/old"
-          csrutil status
-          MEASURE_TOUR=1 MEASURE_CYCLES=12 MEASURE_STATES=connected MEASURE_SECONDS=10 bash macos/measure-resources.sh "$RUNNER_TEMP/m" \
-            "Weave-0.5.1=$RUNNER_TEMP/old/Weave.app" "Weave-0.5.1-painted=$RUNNER_TEMP/old/Weave.app" 
-          cd "$RUNNER_TEMP/m"; ls
-          for f in Weave-0.5.1-connected-{window-open,toured,window-closed,cycled-12}-WeaveMac.memory.txt; do echo "=== $f"; cat "$f" | head -150; done
-          for f in *.leaks.txt; do echo "=== $f"; head -120 "$f"; done
+          mkdir "$RUNNER_TEMP/a"
+          if [ "${{ matrix.which }}" = old ]; then gh release download macos-v0.5.1 -p '*.zip' -D "$RUNNER_TEMP/a"; else gh run download "$GITHUB_RUN_ID" -n new-app -D "$RUNNER_TEMP/a"; fi
+          ditto -x -k "$(find "$RUNNER_TEMP/a" -name '*.zip')" "$RUNNER_TEMP/a"
+          mkdir "$RUNNER_TEMP/m"
+          MEASURE_TOUR=1 MEASURE_CYCLES=12 MEASURE_DOWNLOADS=200 MEASURE_STATES=connected MEASURE_SECONDS=10 bash macos/measure-resources.sh "$RUNNER_TEMP/m" \
+            "Weave-${{ matrix.which }}=$RUNNER_TEMP/a/Weave.app" > "$RUNNER_TEMP/m/log.txt" 2>&1; echo "exit $?"
+        shell: bash {0}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m-${{ matrix.which }}-${{ matrix.os }}
+          path: ${{ runner.temp }}/m
+  show:
+    needs: measure
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -p 'm-*' -D a; cd a
+          for d in m-*; do echo "##### $d"; cat $d/log.txt; done
+          for d in m-*-macos-15; do for f in $d/*-{toured,window-closed,cycled-12}-WeaveMac.memory.txt; do echo "=== $f"; cat $f; done; head -150 $d/*.leaks.txt; done

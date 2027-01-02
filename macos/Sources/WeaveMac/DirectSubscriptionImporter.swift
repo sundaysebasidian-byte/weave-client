@@ -46,7 +46,7 @@ enum DirectSubscriptionImporter {
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         panel.message = L("选择订阅或配置文件")
-        guard panel.runModal() == .OK, let url = panel.url else { return nil }
+        guard await panel.choose() == .OK, let url = panel.url else { return nil }
         return try await Task.detached(priority: .userInitiated) {
             let values = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
             guard values.isRegularFile == true else {

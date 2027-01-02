@@ -330,9 +330,9 @@ enum BackupDocument {
                 return checked
             }
             content.routing = mac.routing
-            content.ruleEntries = Dictionary(uniqueKeysWithValues: mac.ruleEntries.compactMap { key, value in
+            content.ruleEntries = Dictionary(mac.ruleEntries.compactMap { key, value in
                 UUID(uuidString: key).map { ($0, value) }
-            })
+            }, uniquingKeysWith: { first, _ in first })
             content.palette = mac.palette.flatMap(WeavePalette.init(rawValue:))
             content.updateHours = mac.updateHours
             content.selectedSubscription = mac.selectedSubscription

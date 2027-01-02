@@ -21,7 +21,7 @@ if [[ -n "${WEAVE_UI_SNAPSHOT_DIR:-}" && "${GITHUB_EVENT_NAME:-}" == pull_reques
   thumb="$(mktemp -d)"
   trap 'rm -f "$thumb/example.jpg"; rmdir "$thumb"' EXIT
   printf '%s\n' '::group::Connection fixture thumbnails (JPEG)'
-  for fixture in connected-light connected-dark failed-light painted-waterLilies-light painted-twilight-dark connected-de connected-ar mini mini-locked ring-connected-2x frame-12 frame-38 frame-55 frame-67 frame-87; do
+  for fixture in power-system-light power-system-dark connected-light connected-dark failed-light painted-waterLilies-light painted-twilight-dark connected-de connected-ar mini mini-locked ring-connected-2x frame-12 frame-38 frame-55 frame-67 frame-87; do
     file="$WEAVE_UI_SNAPSHOT_DIR/$fixture.png"
     [[ -f "$file" ]] || continue
     sips -s format jpeg -s formatOptions 66 -Z 672 "$file" --out "$thumb/example.jpg" >/dev/null

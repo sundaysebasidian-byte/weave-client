@@ -75,6 +75,17 @@ defaults write com.apple.universalaccess reduceMotion -bool false || sudo defaul
 killall cfprefsd || true
 echo "reduceMotion: $(defaults read com.apple.universalaccess reduceMotion 2>&1 || true)"
 
+# A display with two pixels to the point, as Macs have; what windows and pictures cost depends on it.
+cat > "$w/sharp.swift" <<'SWIFT'
+import CoreGraphics
+let display = CGMainDisplayID()
+let modes = (CGDisplayCopyAllDisplayModes(display, [kCGDisplayShowDuplicateLowResolutionModes: true] as CFDictionary) as? [CGDisplayMode] ?? [])
+let sharp = modes.filter { $0.pixelWidth == 2 * $0.width && $0.width >= 1280 && $0.height >= 800 }.min { $0.width < $1.width }
+if let sharp { CGDisplaySetDisplayMode(display, sharp, nil) }
+if let mode = CGDisplayCopyDisplayMode(display) { print("display \(mode.width)x\(mode.height) at \(mode.pixelWidth / mode.width)x") }
+SWIFT
+swiftc "$w/sharp.swift" -o "$w/sharp" && { "$w/sharp" & sleep 3; } || true
+
 running() { pgrep -f "$1/Contents/|com.apple.WebKit\\.(WebContent|GPU|Networking)" || true; }
 cputime() { { ps -o cputime= -p "$1" 2>/dev/null || true; } | awk -F: '{ s = 0; for (i = 1; i <= NF; i++) s = s * 60 + $i; if (NF) printf "%.2f", s }'; }
 measure() { # name state app
@@ -100,6 +111,10 @@ measure() { # name state app
     command="$(basename "$(ps -o comm= -p "$pid" || echo gone)")"
     { sudo footprint -p "$pid"; sudo vmmap -summary "$pid"; } > "$out/$1-$2-$command.memory.txt" 2>&1 || true
   done
+  # What is in use and what is freed but not given back, in each malloc zone of the app.
+  pid="$(pgrep -n -f "$3/Contents/MacOS/" || true)"
+  echo "$1 $2 malloc zones:"
+  sed -n '/MALLOC ZONE/,$p' "$out/$1-$2-$(basename "$(ps -o comm= -p "$pid" || echo gone)").memory.txt" 2>/dev/null || true
   screencapture -x "$out/$1-$2.png" || true
   echo "$1,$2,TOTAL,$sum_cpu,$sum_memory" | tee -a "$out/processes.csv"
 }
