@@ -1,0 +1,26 @@
+name: macOS real close and reopen lifecycle QA
+on:
+  push:
+    branches: ['qa/macos-window-relief-20270102']
+    paths: ['.github/workflows/macos-window-relief-qa.yml']
+permissions:
+  contents: read
+jobs:
+  focused-native:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - name: Verify exact independent source and standard native toolchain
+        run: |
+          source="d78e6f120e91ac47ae225d5eca93e61a05d7ef1a"
+          test "$(git rev-parse "$source^{tree}")" = "7bad0ffc843fb603a8f0ec0aeea450393e231fd5"
+          git merge-base --is-ancestor "$source" HEAD
+          git diff --name-only "$source" HEAD | grep -Fx '.github/workflows/macos-window-relief-qa.yml'
+          test "$(git diff --name-only "$source" HEAD | wc -l | tr -d ' ')" = 1
+          swift --version
+      - name: Actual native window close and reopen with existing shell and ring regressions
+        run: bash macos/test.sh --filter 'WindowPresenceTests|ContentPresentationTests|PageResidenceTests'
