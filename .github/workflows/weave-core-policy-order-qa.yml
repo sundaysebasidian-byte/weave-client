@@ -2,7 +2,14 @@ name: Weave Core offline policy compatibility
 on:
   push:
     branches: ['ci/weave-core-policy-order-20270102']
-    paths: ['native/weave-core/src/policy.rs', 'native/weave-core/tests/policy.rs', '.github/workflows/weave-core-policy-order-qa.yml']
+    paths:
+      - 'native/weave-core/src/policy.rs'
+      - 'native/weave-core/src/policy/**'
+      - 'native/weave-core/tests/policy.rs'
+      - 'native/weave-core/src/main.rs'
+      - 'native/weave-core/tests/check_cli.rs'
+      - 'native/weave-core/README.md'
+      - '.github/workflows/weave-core-policy-order-qa.yml'
 
 permissions:
   contents: read
@@ -20,4 +27,4 @@ jobs:
         run: |
           rustc --version
           cargo fmt --check
-          cargo test --release --offline --locked --test policy
+          cargo test --release --offline --locked --test policy --test check_cli

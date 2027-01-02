@@ -5,12 +5,24 @@ use std::{
 };
 use weave_core::{Core, Policy};
 
-fn rules(path: &str) -> io::Result<String> {
+fn read_policy(source: impl Read) -> io::Result<String> {
     let mut text = String::new();
-    fs::File::open(path)?
-        .take(8 * 1024 * 1024 + 1)
-        .read_to_string(&mut text)?;
+    source.take(8 * 1024 * 1024 + 1).read_to_string(&mut text)?;
     Ok(text)
+}
+
+fn rules(path: &str) -> io::Result<String> {
+    read_policy(fs::File::open(path)?)
+}
+
+/// Compile exactly the ordinary standalone policy without starting a listener.
+/// Input is read only from the caller's standard input; errors never echo it.
+fn check_stdin() -> Result<(), Box<dyn std::error::Error>> {
+    let text = read_policy(io::stdin().lock()).map_err(|_| "CHECK_ERROR invalid input")?;
+    Policy::compile(&text).map_err(|e| format!("CHECK_ERROR invalid policy line {}", e.0))?;
+    println!("CHECK_OK");
+    io::stdout().flush()?;
+    Ok(())
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -18,6 +30,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let path = args
         .next()
         .ok_or("usage: weave-core POLICY [PORT [RELAY_THREADS [LIMIT]]]")?;
+    if path == "--check" {
+        if args.next().is_some() {
+            return Err("CHECK_ERROR unexpected arguments".into());
+        }
+        return check_stdin();
+    }
     let port = args.next().map(|s| s.parse()).transpose()?.unwrap_or(0);
     let relays = args.next().map(|s| s.parse()).transpose()?;
     let limit = args.next().map(|s| s.parse()).transpose()?.unwrap_or(128);

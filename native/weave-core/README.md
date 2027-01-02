@@ -79,6 +79,14 @@ python3 validation/encrypted.py
 cargo run --release --offline --locked -- validation/loopback.rules
 ~~~
 
+仅检查配置而不启动监听时，使用标准输入（不接受文件路径参数）：
+
+~~~sh
+printf 'MATCH,REJECT\n' | cargo run --release --offline --locked -- --check
+~~~
+
+成功仅输出 CHECK_OK 并退出。无效输入或配置以非零状态退出，仅报告固定摘要或行号，不回显内容。检查与独立命令行使用同一编译器，不发起 DNS 查询或监听；缺少宿主 TLS 回调的加密 DNS 配置仍被拒绝。输入最多 8 MiB，不表示三端产品已完成配置兼容性验收。
+
 程序打印 READY 和系统分配的地址，也可在文件名后指定端口。研究命令行可以在端口后提供 1 到 8 的 TCP 转发线程数，如 weave-core validation/loopback.rules 0 8。线程数后可附加容量，如在 Windows 上运行 weave-core validation/loopback.rules 0 4 512。线程数不能超过容量。标准输入支持 stats、dns、reload 和 stop。关闭标准输入也会停止。stats 的字节数只累计正常结束的双向会话。测试文件只允许 IPv4 和 IPv6 回环目标。
 
 ### 研究配置
