@@ -5,7 +5,11 @@ edition = "2021"
 rust-version = "1.85"
 publish = false
 
+[features]
+default = []
+tls = ["dep:rustls"]
+
 [dependencies]
-rustls = { version = "=0.23.49", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+rustls = { version = "=0.23.49", optional = true, default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 
 [workspace]

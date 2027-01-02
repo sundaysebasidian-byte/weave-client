@@ -80,18 +80,31 @@ jobs:
           rustc --version
           cargo --version
           cargo fetch --locked
-      - name: Offline locked release lint
+      - name: Offline dependency-free default lint
         env:
-          CARGO_TARGET_DIR: ${{ runner.temp }}/weave-rustls-closure-qa-target
+          CARGO_TARGET_DIR: ${{ runner.temp }}/weave-rustls-plain-target
         working-directory: native/weave-core/validation/rustls-closure-qa
-        run: cargo clippy --release --offline --locked -- -D warnings
-      - name: Measured offline locked release build
+        run: cargo clippy --release --offline --locked --no-default-features -- -D warnings
+      - name: Measured default build
         env:
-          CARGO_TARGET_DIR: ${{ runner.temp }}/weave-rustls-closure-qa-target
+          CARGO_TARGET_DIR: ${{ runner.temp }}/weave-rustls-plain-target
+          WEAVE_QA_BUILD_VARIANT: plain
         working-directory: native/weave-core
         run: python validation/build_rustls_closure_qa.py
-      - name: Owned no-socket TLS closure acceptance
+      - name: Offline explicitly enabled TLS lint
         env:
-          CARGO_TARGET_DIR: ${{ runner.temp }}/weave-rustls-closure-qa-target
+          CARGO_TARGET_DIR: ${{ runner.temp }}/weave-rustls-tls-target
+        working-directory: native/weave-core/validation/rustls-closure-qa
+        run: cargo clippy --release --offline --locked --no-default-features --features tls -- -D warnings
+      - name: Measured optional TLS build
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/weave-rustls-tls-target
+          WEAVE_QA_BUILD_VARIANT: tls
+        working-directory: native/weave-core
+        run: python validation/build_rustls_closure_qa.py
+      - name: Owned matched loopback and strict closure lifecycle
+        env:
+          WEAVE_QA_PLAIN_TARGET: ${{ runner.temp }}/weave-rustls-plain-target
+          WEAVE_QA_TLS_TARGET: ${{ runner.temp }}/weave-rustls-tls-target
         working-directory: native/weave-core
         run: python validation/run_rustls_closure_qa.py

@@ -38,9 +38,23 @@ def archives():
 
 
 if __name__ == "__main__":
-    archives()
+    variant = os.environ["WEAVE_QA_BUILD_VARIANT"]
+    if variant == "plain":
+        flags = ["--no-default-features"]
+        tree = subprocess.run(["cargo", "tree", "--offline", "--locked",
+                               "--no-default-features", "-e", "normal,build", "--prefix", "none"],
+                              cwd=PACKAGE, check=True, capture_output=True, text=True, timeout=20)
+        lines = [line for line in tree.stdout.splitlines() if line.strip()]
+        if len(lines) != 1 or not lines[0].startswith("weave-rustls-closure-qa v0.0.0 "):
+            raise RuntimeError("default fixture has a dependency")
+        print("WEAVE_QA_DEFAULT_DEPENDENCY_FREE", flush=True)
+    elif variant == "tls":
+        flags = ["--no-default-features", "--features", "tls"]
+        archives()
+    else:
+        raise RuntimeError("unknown fixed QA build variant")
     started = time.perf_counter()
-    subprocess.run(["cargo", "build", "--release", "--offline", "--locked"],
+    subprocess.run(["cargo", "build", "--release", "--offline", "--locked", *flags],
                    cwd=PACKAGE, check=True, timeout=300)
     elapsed = time.perf_counter() - started
     binary = Path(os.environ["CARGO_TARGET_DIR"]) / "release" / (
@@ -48,5 +62,6 @@ if __name__ == "__main__":
     if not binary.is_file():
         raise RuntimeError("locked fixture release binary absent")
     print("WEAVE_RUSTLS_BUILD_MEASURE", json.dumps(
-        {"platform": sys.platform, "release_wall_seconds": elapsed, "fixture_binary_bytes": binary.stat().st_size},
+        {"platform": sys.platform, "variant": variant, "release_wall_seconds": elapsed,
+         "fixture_binary_bytes": binary.stat().st_size},
         sort_keys=True), flush=True)
