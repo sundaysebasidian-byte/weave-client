@@ -29,6 +29,12 @@ pub struct Templates {
     apply:gtk::Button,
     preflight:gtk::Button,
     preflight_status:gtk::Label,
+    manual_input:gtk::Entry,
+    manual_create:gtk::Button,
+    manual_replace:gtk::Button,
+    manual_confirm:gtk::Button,
+    manual_status:gtk::Label,
+    manual_review:Rc<RefCell<Option<(TemplateSnapshot,TemplateMutation)>>>,
     preflight_generation:Rc<Cell<u64>>,
     status:gtk::Label,
 }
@@ -54,13 +60,26 @@ impl Templates {
         let preflight=gtk::Button::with_label("检查选中模板与本机核心");
         let preflight_status=super::label("尚未联合检查。","muted");
         panel.append(&preflight);panel.append(&preflight_status);
+        panel.append(&super::label("手动管理直连端口（1–65535），不会运行或启用连接。","muted"));
+        let manual_input=gtk::Entry::new();
+        manual_input.set_input_purpose(gtk::InputPurpose::Digits);
+        manual_input.set_max_length(5);
+        manual_input.set_placeholder_text(Some("端口 (Alt+N)"));
+        manual_input.update_property(&[gtk::accessible::Property::Label("本地直连模板端口")]);
+        let manual_create=gtk::Button::with_label("审阅新建 (Alt+R)");
+        let manual_replace=gtk::Button::with_label("审阅替换选中 (Alt+E)");
+        let manual_actions=gtk::Box::new(gtk::Orientation::Horizontal,8);
+        manual_actions.set_homogeneous(true);manual_actions.append(&manual_create);manual_actions.append(&manual_replace);
+        let manual_confirm=gtk::Button::with_label("确认修改（点击或空格）");
+        let manual_status=super::label("输入端口后审阅；确认前不会保存。","muted");
+        panel.append(&manual_input);panel.append(&manual_actions);panel.append(&manual_confirm);panel.append(&manual_status);
         panel.set_visible(false);body.append(&panel);
         let status=super::label("尚未保存；查看列表不会创建资料。","muted");
         body.append(&status);
         let h=Self{store,preview:Rc::new(Cell::new(None)),external_preview_busy:Rc::new(Cell::new(false)),
             applied_port:Rc::new(Cell::new(None)),on_preview:Rc::new(on_preview),busy:Rc::new(Cell::new(false)),
             writing:Rc::new(Cell::new(false)),close_after:Rc::new(Cell::new(false)),window:Rc::new(glib::WeakRef::new()),
-            snapshot:Rc::new(RefCell::new(None)),delete_review:Rc::new(Cell::new(None)),save,manage,panel,list,delete,apply,preflight,preflight_status,preflight_generation:Rc::new(Cell::new(0)),status};
+            snapshot:Rc::new(RefCell::new(None)),delete_review:Rc::new(Cell::new(None)),save,manage,panel,list,delete,apply,preflight,preflight_status,manual_input,manual_create,manual_replace,manual_confirm,manual_status,manual_review:Rc::new(RefCell::new(None)),preflight_generation:Rc::new(Cell::new(0)),status};
         {
             let this=h.clone();h.save.connect_clicked(move |_|this.save());
         }
@@ -77,7 +96,20 @@ impl Templates {
             let this=h.clone();h.preflight.connect_clicked(move |_|this.preflight());
         }
         {
+            let this=h.clone();h.manual_input.connect_changed(move |_|{this.clear_manual();this.controls();});
+        }
+        {
+            let this=h.clone();h.manual_create.connect_clicked(move |_|this.review_manual(false));
+        }
+        {
+            let this=h.clone();h.manual_replace.connect_clicked(move |_|this.review_manual(true));
+        }
+        {
+            let this=h.clone();h.manual_confirm.connect_clicked(move |_|this.confirm_manual());
+        }
+        {
             let this=h.clone();h.list.connect_changed(move |_|{
+                this.clear_manual();
                 this.clear_preflight();
                 this.delete_review.set(None);
                 this.delete.set_label("删除选中模板 (Alt+D)");
@@ -99,9 +131,15 @@ impl Templates {
         self.delete.set_sensitive(ready&&self.panel.is_visible()&&self.selected().is_some());
         self.apply.set_sensitive(ready&&!self.external_preview_busy.get()&&self.panel.is_visible()&&self.selected().is_some());
         self.preflight.set_sensitive(ready&&!self.external_preview_busy.get()&&self.panel.is_visible()&&self.selected().is_some());
+        let manual=ready&&!self.external_preview_busy.get()&&self.panel.is_visible()&&self.snapshot.borrow().is_some();
+        self.manual_input.set_sensitive(manual);
+        self.manual_create.set_sensitive(manual);
+        self.manual_replace.set_sensitive(manual&&self.selected().is_some());
+        self.manual_confirm.set_sensitive(manual&&self.manual_review.borrow().is_some());
         self.list.set_sensitive(ready);
     }
     pub fn set_preview(&self,value:Option<FixtureConfig>) {
+        self.clear_manual();
         self.clear_preflight();
         self.preview.set(value);
         self.applied_port.set(None);
@@ -117,6 +155,9 @@ impl Templates {
         self.delete.emit_clicked();
     }
     pub fn activate_apply(&self){ self.apply.emit_clicked(); }
+    pub fn focus_manual(&self){if self.manual_input.is_sensitive(){self.manual_input.grab_focus();if Self::smoke(){assert!(self.manual_input.has_focus());eprintln!("WEAVE_TEMPLATE_MANUAL_ENTRY_FOCUSED");}}}
+    pub fn activate_manual_create(&self){self.manual_create.emit_clicked();}
+    pub fn activate_manual_replace(&self){self.manual_replace.emit_clicked();}
     pub fn set_external_preview_busy(&self,busy:bool){self.external_preview_busy.set(busy);self.controls();}
     fn clear_applied(&self){
         if self.applied_port.take().is_some(){
@@ -125,6 +166,7 @@ impl Templates {
         }
     }
     fn update_list(&self,snapshot:TemplateSnapshot) {
+        self.clear_manual();
         self.clear_preflight();
         let ports=snapshot.ports().to_vec();
         if self.applied_port.get().is_some_and(|port|!ports.contains(&port)){self.clear_applied();}
@@ -143,6 +185,7 @@ impl Templates {
         }
     }
     fn invalidate_list(&self){
+        self.clear_manual();
         self.clear_preflight();
         self.snapshot.borrow_mut().take();
         self.list.remove_all();
@@ -342,6 +385,68 @@ impl Templates {
         assert!(!self.preflight.is_sensitive());
         eprintln!("WEAVE_SAVED_READINESS_STALE_CLEARED exact-snapshot unchanged-by-check");
     }
+    fn clear_manual(&self){
+        self.manual_review.borrow_mut().take();
+        self.manual_confirm.set_sensitive(false);
+        self.manual_status.set_text("输入端口后审阅；确认前不会保存。");
+    }
+    fn review_manual(&self,replacing:bool){
+        if self.busy.get()||!(if replacing{self.manual_replace.is_sensitive()}else{self.manual_create.is_sensitive()}){return;}
+        self.clear_manual();
+        let text=self.manual_input.text();
+        let value=text.parse::<u16>().ok().filter(|p|p.to_string()==text.as_str())
+            .and_then(|p|FixtureConfig::from_port(p).ok());
+        let Some(value)=value else{
+            self.manual_status.set_text("端口必须是 1–65535 的整数；未保存。");
+            if Self::smoke(){eprintln!("WEAVE_TEMPLATE_MANUAL_INVALID");}
+            return;
+        };
+        let Some(expected)=self.snapshot.borrow().clone() else{return;};
+        let old=if replacing{self.selected()}else{None};
+        if replacing&&old.is_none(){return;}
+        if expected.ports().contains(&value.port()){
+            self.manual_status.set_text("该端口已存在或未变化；未修改。");
+            if Self::smoke(){eprintln!("WEAVE_TEMPLATE_MANUAL_DUPLICATE");}
+            return;
+        }
+        let mutation=if let Some(old)=old{
+            self.manual_status.set_text(&format!("将直连端口 {old} 替换为 {}；旧端口仅在确认时移除。未运行核心。",value.port()));
+            TemplateMutation::Replace{old,new:value}
+        }else{
+            self.manual_status.set_text(&format!("将新建直连端口 {}；未保存或运行核心。",value.port()));
+            TemplateMutation::Save(value)
+        };
+        *self.manual_review.borrow_mut()=Some((expected,mutation));
+        self.controls();
+        self.manual_confirm.grab_focus();
+        if Self::smoke(){
+            assert!(self.manual_confirm.has_focus());
+            eprintln!("WEAVE_TEMPLATE_MANUAL_REVIEW {}",if replacing{"replace"}else{"create"});
+        }
+    }
+    fn confirm_manual(&self){
+        if self.busy.get()||!self.manual_confirm.is_sensitive(){return;}
+        let Some(store)=self.store.clone() else{return;};
+        let Some((expected,mutation))=self.manual_review.borrow_mut().take() else{return;};
+        let replacing=matches!(mutation,TemplateMutation::Replace{..});
+        self.begin_write();
+        self.manual_status.set_text("正在提交已审阅的端口修改…");
+        if Self::smoke(){eprintln!("WEAVE_TEMPLATE_MANUAL_DISPATCH {}",if replacing{"replace"}else{"create"});}
+        let h=self.clone();
+        glib::MainContext::default().spawn_local(async move{
+            let result=gio::spawn_blocking(move ||store.mutate(&expected,mutation)).await.unwrap_or(Err(LocalError::Io));
+            let outcome=result.as_ref().map(|_|()).map_err(|e|*e);
+            h.finish_write(result,true);
+            match outcome{
+                Ok(())=>{
+                    h.manual_input.set_text("");
+                    h.manual_status.set_text(if replacing{"端口替换已确认。未运行核心。"}else{"端口新建已确认。未运行核心。"});
+                    if Self::smoke(){eprintln!("WEAVE_TEMPLATE_MANUAL_COMMITTED {}",if replacing{"replace"}else{"create"});}
+                }
+                Err(error)=>h.manual_status.set_text(&format!("端口修改未确认：{}。请刷新后重试。",error.message())),
+            }
+        });
+    }
     fn save(&self) {
         if self.busy.get() || !self.save.is_sensitive() {return;}
         let Some(store)=self.store.clone() else {return;};
@@ -381,6 +486,7 @@ impl Templates {
         });
     }
     fn begin_write(&self){
+        self.clear_manual();
         self.clear_preflight();
         self.busy.set(true);self.writing.set(true);
         self.close_after.set(false);

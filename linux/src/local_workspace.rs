@@ -701,6 +701,7 @@ impl TemplateSnapshot {
 pub enum TemplateMutation {
     Save(crate::fixture_config::FixtureConfig),
     Delete(u16),
+    Replace{old:u16,new:crate::fixture_config::FixtureConfig},
 }
 #[derive(Clone)]
 pub struct TemplateStore { directory:PathBuf }
@@ -822,6 +823,14 @@ impl TemplateStore {
                 let index=ports.binary_search(&port).map_err(|_|LocalError::MissingEntry)?;
                 ports.remove(index);
             }
+            TemplateMutation::Replace{old,new}=>{
+                let index=ports.binary_search(&old).map_err(|_|LocalError::MissingEntry)?;
+                if old==new.port(){return Ok(current);}
+                if ports.binary_search(&new.port()).is_ok(){return Err(LocalError::Duplicate);}
+                ports.remove(index);
+                let index=match ports.binary_search(&new.port()){Err(index)=>index,Ok(_)=>return Err(LocalError::Duplicate)};
+                ports.insert(index,new.port());
+            }
         }
         let mut raw=format!("{TEMPLATE_MAGIC}\n");
         for port in &ports {raw.push_str(&format!("{port}\n"));}
@@ -900,6 +909,35 @@ mod tests {
         assert!(empty.ports().is_empty());
         assert_eq!(fs::read(dir.join("templates")).unwrap(),b"WEAVE_LOCAL_TEMPLATES_V1\n");
         assert_eq!(fs::read(labels.directory.join("catalog")).unwrap(),unchanged);
+    }
+    #[test]
+    fn typed_port_replace_atomic_cas_and_duplicate_refusal(){
+        use crate::fixture_config::FixtureConfig;
+        let root=TestDir::new();
+        let dir=root.0.join("typed-replace");
+        let store=TemplateStore::new(dir.clone()).unwrap();
+        let typed=|port|FixtureConfig::from_port(port).unwrap();
+        let empty=store.load().unwrap();
+        assert_eq!(store.mutate(&empty,TemplateMutation::Replace{old:10,new:typed(11)}),Err(LocalError::MissingEntry));
+        assert!(!dir.exists());
+        let first=store.mutate(&empty,TemplateMutation::Save(typed(10))).unwrap();
+        let both=store.mutate(&first,TemplateMutation::Save(typed(20))).unwrap();
+        let bytes=fs::read(dir.join("templates")).unwrap();
+        assert_eq!(store.mutate(&both,TemplateMutation::Replace{old:10,new:typed(20)}),Err(LocalError::Duplicate));
+        assert_eq!(store.mutate(&both,TemplateMutation::Replace{old:11,new:typed(30)}),Err(LocalError::MissingEntry));
+        assert_eq!(store.mutate(&first,TemplateMutation::Replace{old:10,new:typed(30)}),Err(LocalError::Conflict));
+        assert_eq!(store.mutate(&both,TemplateMutation::Replace{old:10,new:typed(10)}).unwrap(),both);
+        assert_eq!(fs::read(dir.join("templates")).unwrap(),bytes);
+        let lock=TemplateStore::acquire(&LocalStore::open(dir.clone()).unwrap()).unwrap();
+        assert_eq!(store.mutate(&both,TemplateMutation::Replace{old:10,new:typed(30)}),Err(LocalError::Busy));
+        drop(lock);
+        let changed=store.mutate(&both,TemplateMutation::Replace{old:10,new:typed(30)}).unwrap();
+        assert_eq!(changed.ports(),&[20,30]);
+        assert_eq!(fs::read(dir.join("templates")).unwrap(),b"WEAVE_LOCAL_TEMPLATES_V1\n20\n30\n");
+        assert_eq!(store.reviewed_template(&both,10),Err(LocalError::Conflict));
+        assert_eq!(store.reviewed_template(&changed,10),Err(LocalError::MissingEntry));
+        assert_eq!(store.reviewed_template(&changed,30).unwrap(),typed(30));
+        assert_eq!(TemplateStore::new(dir).unwrap().load().unwrap(),changed);
     }
     #[test]
     fn separate_template_store_refuses_unsafe_or_corrupt_files() {

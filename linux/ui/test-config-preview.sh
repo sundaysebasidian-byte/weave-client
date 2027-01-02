@@ -287,11 +287,67 @@ close_app
 restart_app deleted
 xdotool key --clearmodifiers alt+m
 wait_marker 'WEAVE_TEMPLATE_LIST_READY count=0'
+sleep .3
+manual_port() {
+  xdotool windowfocus "$window"
+  xdotool key --clearmodifiers alt+n
+  wait_marker WEAVE_TEMPLATE_MANUAL_ENTRY_FOCUSED
+  xdotool key --clearmodifiers ctrl+a
+  xdotool type --clearmodifiers --delay 20 "$1"
+}
+manual_port 0
+xdotool key --clearmodifiers alt+r
+wait_marker WEAVE_TEMPLATE_MANUAL_INVALID
+cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n') "$template_file"
+manual_port 42426
+xdotool key --clearmodifiers alt+r
+wait_marker 'WEAVE_TEMPLATE_MANUAL_REVIEW create'
+xdotool key --clearmodifiers alt+r
+sleep .25
+if grep -Fxq 'WEAVE_TEMPLATE_MANUAL_DISPATCH create' "$work/preview.log"; then exit 1; fi
+cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n') "$template_file"
+xdotool key --clearmodifiers space
+wait_marker 'WEAVE_TEMPLATE_MANUAL_COMMITTED create'
+cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n42426\n') "$template_file"
+close_app
+restart_app manual-created
+xdotool key --clearmodifiers alt+m
+wait_marker 'WEAVE_TEMPLATE_LIST_READY count=1'
+sleep .3
+xdotool key --clearmodifiers alt+u
+wait_marker 'WEAVE_TEMPLATE_APPLY_OK port=42426'
+manual_port 42426
+xdotool key --clearmodifiers alt+r
+wait_marker WEAVE_TEMPLATE_MANUAL_DUPLICATE
+cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n42426\n') "$template_file"
+manual_port 42427
+xdotool key --clearmodifiers alt+e
+wait_marker 'WEAVE_TEMPLATE_MANUAL_REVIEW replace'
+xdotool key --clearmodifiers alt+e
+sleep .25
+if grep -Fxq 'WEAVE_TEMPLATE_MANUAL_DISPATCH replace' "$work/preview.log"; then exit 1; fi
+cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n42426\n') "$template_file"
+xdotool key --clearmodifiers space
+wait_marker 'WEAVE_TEMPLATE_MANUAL_COMMITTED replace'
+wait_marker WEAVE_TEMPLATE_APPLY_CLEARED
+cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n42427\n') "$template_file"
+close_app
+restart_app manual-replaced
+xdotool key --clearmodifiers alt+m
+wait_marker 'WEAVE_TEMPLATE_LIST_READY count=1'
+sleep .3
+xdotool key --clearmodifiers alt+u
+wait_marker 'WEAVE_TEMPLATE_APPLY_OK port=42427'
+xdotool key --clearmodifiers alt+d
+wait_marker WEAVE_TEMPLATE_DELETE_REVIEW_OK
+xdotool key --clearmodifiers space
+wait_marker 'WEAVE_TEMPLATE_DELETE_OK count=0'
 close_app
 cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n') "$template_file"
+echo 'WEAVE_TEMPLATE_MANUAL_NATIVE_GREEN actual-entry invalid-duplicate explicit-review-create-restart-apply replace-restart-apply-delete unchanged-v1'
 test "$(label_state)" = "$label_before"
 test "$(sha256sum "$valid" "$reordered" "$bad" "$large")" = "$input_before"
-for log in "$work/preview.log" "$work/saved-prior.log" "$work/deleted-prior.log"; do
+for log in "$work/preview.log" "$work/saved-prior.log" "$work/deleted-prior.log" "$work/manual-created-prior.log" "$work/manual-replaced-prior.log"; do
   grep '^WEAVE_TEMPLATE_' "$log"
 done
 echo 'WEAVE_TEMPLATE_NATIVE_GREEN verified-file explicit-save ordinary-close restart-list delete-review confirm-delete restart-empty unchanged-v1-and-input'
