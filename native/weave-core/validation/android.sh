@@ -34,7 +34,7 @@ done
 adb shell getprop ro.build.version.sdk
 adb shell getprop ro.product.cpu.abi
 export CARGO_TARGET_X86_64_LINUX_ANDROID_RUNNER="bash $PWD/validation/run-android.sh"
-cargo test --locked --offline --release --target x86_64-linux-android --tests -- --test-threads=1
+cargo test --locked --offline --release --target x86_64-linux-android --tests -- --test-threads=1 --show-output
 mkdir -p target/java
 javac --release 8 -d target/java bridge/WeaveProbe.java
 "$ANDROID_HOME/build-tools/36.0.0/d8" --min-api 26 --output target/java \

@@ -1,0 +1,218 @@
+use std::io::{self, ErrorKind};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+
+pub(super) const A: u16 = 1;
+pub(super) const AAAA: u16 = 28;
+const CNAME: u16 = 5;
+const SOA: u16 = 6;
+const IN: u16 = 1;
+
+pub(super) fn question(id: [u8; 2], name: &str, kind: u16) -> Vec<u8> {
+    let mut buf = Vec::with_capacity(name.len() + 18);
+    buf.extend(id);
+    buf.extend([1, 0, 0, 1, 0, 0, 0, 0, 0, 0]); // RD, one question
+    for label in name.split('.') {
+        buf.push(label.len() as u8);
+        buf.extend(label.as_bytes());
+    }
+    buf.push(0);
+    buf.extend(kind.to_be_bytes());
+    buf.extend(IN.to_be_bytes());
+    buf
+}
+
+#[derive(Debug)]
+pub(super) enum Reply {
+    Truncated,
+    Answer(Vec<IpAddr>, u32),
+    Alias(String, u32),
+    Negative(u32),
+}
+
+fn invalid() -> io::Error {
+    ErrorKind::InvalidData.into()
+}
+
+struct Cursor<'a> {
+    msg: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> Cursor<'a> {
+    fn take(&mut self, n: usize) -> io::Result<&'a [u8]> {
+        let data = self.msg.get(self.pos..self.pos + n).ok_or_else(invalid)?;
+        self.pos += n;
+        Ok(data)
+    }
+    fn word(&mut self) -> io::Result<u16> {
+        Ok(u16::from_be_bytes(self.take(2)?.try_into().unwrap()))
+    }
+    fn long(&mut self) -> io::Result<u32> {
+        Ok(u32::from_be_bytes(self.take(4)?.try_into().unwrap()))
+    }
+
+    fn name(&mut self) -> io::Result<String> {
+        let mut limit = self.pos;
+        let mut resume = None;
+        let mut name = String::new();
+        let mut jumps = 0;
+        loop {
+            let n = self.take(1)?[0] as usize;
+            if n == 0 {
+                if let Some(pos) = resume {
+                    self.pos = pos;
+                }
+                return Ok(name);
+            }
+            if n >= 192 {
+                let offset = ((n & 63) << 8) | self.take(1)?[0] as usize;
+                // A compression pointer must refer to an earlier name, never itself.
+                if !(12..limit).contains(&offset) || jumps >= 32 {
+                    return Err(invalid());
+                }
+                jumps += 1;
+                resume.get_or_insert(self.pos);
+                limit = offset;
+                self.pos = offset;
+                continue;
+            }
+            if n > 63 {
+                return Err(invalid());
+            }
+            let label = self.take(n)?;
+            if !name.is_empty() {
+                name.push('.');
+            }
+            if name.len() + n > 253
+                || !label
+                    .iter()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+            {
+                return Err(invalid());
+            }
+            name.extend(label.iter().map(|b| b.to_ascii_lowercase() as char));
+        }
+    }
+}
+
+enum Data {
+    Ip(IpAddr),
+    Alias(String),
+    Negative(u32),
+}
+
+pub(super) fn decode(msg: &[u8], id: [u8; 2], name: &str, kind: u16) -> io::Result<Reply> {
+    let mut r = Cursor { msg, pos: 0 };
+    if r.take(2)? != id {
+        return Err(invalid());
+    }
+    let flags = r.word()?;
+    if flags & 0xf840 != 0x8000 || r.word()? != 1 {
+        return Err(invalid());
+    }
+    let answers = r.word()? as usize;
+    let authority = r.word()? as usize;
+    let extra = r.word()? as usize;
+    if r.name()? != name || r.word()? != kind || r.word()? != IN {
+        return Err(invalid());
+    }
+    if flags & 0x0200 != 0 {
+        return Ok(Reply::Truncated);
+    }
+    let code = flags & 15;
+    if !matches!(code, 0 | 3) {
+        return Err(io::Error::other("DNS upstream error"));
+    }
+    let mut records = Vec::new();
+    for i in 0..answers + authority + extra {
+        let owner = r.name()?;
+        let ty = r.word()?;
+        let class = r.word()?;
+        let ttl = r.long()?;
+        let ttl = if ttl > i32::MAX as u32 { 0 } else { ttl };
+        let size = r.word()? as usize;
+        let mut body = Cursor { msg, pos: r.pos };
+        let raw = r.take(size)?;
+        if class != IN {
+            continue;
+        }
+        let data = match ty {
+            A if i < answers && kind == A => {
+                Data::Ip(Ipv4Addr::from(<[u8; 4]>::try_from(raw).map_err(|_| invalid())?).into())
+            }
+            AAAA if i < answers && kind == AAAA => {
+                Data::Ip(Ipv6Addr::from(<[u8; 16]>::try_from(raw).map_err(|_| invalid())?).into())
+            }
+            CNAME if i < answers => {
+                let alias = body.name()?;
+                if body.pos != r.pos || crate::policy::domain(&alias).is_none() {
+                    return Err(invalid());
+                }
+                Data::Alias(alias)
+            }
+            SOA if (answers..answers + authority).contains(&i) => {
+                body.name()?;
+                body.name()?;
+                body.take(16)?;
+                let minimum = body.long()?;
+                if body.pos != r.pos {
+                    return Err(invalid());
+                }
+                Data::Negative(ttl.min(minimum))
+            }
+            _ => continue,
+        };
+        records.push((owner, data, ttl));
+    }
+    if r.pos != msg.len() {
+        return Err(invalid());
+    }
+    // Never accept glue, unrelated A records or names outside the answer chain.
+    let mut current = name;
+    let mut lifetime = u32::MAX;
+    for _ in 0..=8 {
+        let mut next = None;
+        let mut ips = Vec::new();
+        let mut negative = None;
+        for (owner, data, ttl) in &records {
+            match data {
+                Data::Negative(seconds)
+                    if owner.is_empty()
+                        || current == owner
+                        || current
+                            .strip_suffix(owner)
+                            .is_some_and(|prefix| prefix.ends_with('.')) =>
+                {
+                    negative = Some(*seconds);
+                }
+                Data::Alias(alias) if current == owner => {
+                    if next.replace(alias.as_str()).is_some() {
+                        return Err(invalid());
+                    }
+                    lifetime = lifetime.min(*ttl);
+                }
+                Data::Ip(ip) if current == owner => {
+                    lifetime = lifetime.min(*ttl);
+                    if ips.len() < 64 {
+                        ips.push(*ip);
+                    }
+                }
+                _ => (),
+            }
+        }
+        if !ips.is_empty() {
+            if next.is_some() || code != 0 {
+                return Err(invalid());
+            }
+            return Ok(Reply::Answer(ips, lifetime));
+        }
+        if let Some(alias) = next {
+            current = alias;
+        } else if code == 0 && negative.is_none() && current != name {
+            return Ok(Reply::Alias(current.to_owned(), lifetime));
+        } else {
+            return Ok(Reply::Negative(negative.unwrap_or(0).min(lifetime)));
+        }
+    }
+    Err(invalid())
+}

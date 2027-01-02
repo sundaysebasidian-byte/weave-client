@@ -42,7 +42,14 @@ jobs:
       - name: Run native policy and transport tests
         run: |
           cargo build --locked --offline --release
-          cargo test --locked --offline --release --all-targets
+          cargo test --locked --offline --release --all-targets -- --show-output
+      - name: Repeat Windows cancellation, backpressure and connection churn
+        if: runner.os == 'Windows'
+        run: |
+          for pass in {1..10}; do
+            cargo test --locked --offline --release --test transport -- \
+              simultaneous_admission stalled_upload stopping_with_pending relay_count
+          done
       - name: Load the Rust library from the platform language
         run: |
           cargo build --locked --offline --release --example weave_lab

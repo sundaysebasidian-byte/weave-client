@@ -3,6 +3,8 @@
 #[cfg(target_vendor = "apple")]
 #[allow(unsafe_code)]
 mod darwin;
+mod dns;
+pub use dns::{DnsStats, Resolver};
 mod policy;
 pub use policy::{InvalidLine, Network, Policy};
 #[allow(unsafe_code)]
@@ -152,6 +154,15 @@ impl Core {
         Ok(())
     }
 
+    pub fn dns_stats(&self) -> Option<DnsStats> {
+        self.shared
+            .policy
+            .read()
+            .unwrap()
+            .resolver()
+            .map(Resolver::stats)
+    }
+
     pub fn stats(&self) -> Stats {
         let state = self.shared.state.lock().unwrap();
         Stats {
@@ -283,7 +294,7 @@ fn session(
         return Ok(Outcome::Rejected);
     }
     let open = || -> io::Result<_> {
-        let remote = Arc::new(wire::dial(exit, &target)?);
+        let remote = Arc::new(wire::dial(exit, &target, shared, &snapshot)?);
         {
             let mut state = shared.state.lock().unwrap();
             if state.stopping {

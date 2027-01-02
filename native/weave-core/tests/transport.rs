@@ -471,3 +471,24 @@ fn relay_count_is_bounded_and_eight_workers_can_share_the_listener() {
     assert_eq!(c.stats().downloaded, 144);
     c.stop().unwrap();
 }
+
+#[test]
+fn stopping_with_pending_writes_releases_the_port() {
+    let c = core("MATCH,DIRECT");
+    let old = c.addr();
+    let server = listener();
+    let (mut client, peer) = tunnel(&c, &server);
+    let sender = thread::spawn(move || {
+        let block = vec![7; 65536];
+        for _ in 0..512 {
+            if client.write_all(&block).is_err() {
+                break;
+            }
+        }
+    });
+    until(|| c.stats().tcp_backpressure > 0);
+    c.stop().unwrap();
+    drop(peer);
+    sender.join().unwrap();
+    assert!(TcpStream::connect_timeout(&old, Duration::from_millis(500)).is_err());
+}

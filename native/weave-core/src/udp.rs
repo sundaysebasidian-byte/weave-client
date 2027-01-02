@@ -17,6 +17,7 @@ enum Via {
     Direct {
         target: Target,
         header: Vec<u8>,
+        expires: Option<Instant>,
     },
     Socks {
         label: String,
@@ -63,28 +64,74 @@ impl Path {
         }
     }
 
+    fn refresh(&mut self, policy: &Policy) -> io::Result<bool> {
+        let Via::Direct {
+            target:
+                Target {
+                    host: Host::Name(name),
+                    port,
+                },
+            expires: Some(end),
+            header,
+        } = &mut self.via
+        else {
+            return Ok(false);
+        };
+        if *end <= Instant::now() {
+            let answer = policy.resolver().unwrap().lookup(name)?;
+            let remote = SocketAddr::new(answer.ips[0], *port);
+            // Preserve the local port and outstanding replies if the IP is unchanged.
+            if self.socket.peer_addr()? != remote {
+                self.socket = connected(remote)?;
+                header.truncate(3);
+                wire::encode(header, &Host::Ip(remote.ip()), *port);
+            }
+            *end = answer.expires;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
     fn open(
         shared: &Shared,
         id: u64,
         target: Target,
         label: &str,
         exit: &Exit,
+        policy: &Policy,
     ) -> io::Result<Self> {
         let (via, remote) = match exit {
             Exit::Direct => {
-                let remote = match &target.host {
-                    Host::Ip(ip) => SocketAddr::new(*ip, target.port),
-                    Host::Name(name) => (name.as_str(), target.port)
-                        .to_socket_addrs()?
-                        .next()
-                        .ok_or(ErrorKind::AddrNotAvailable)?,
+                let (remote, expires) = match (&target.host, policy.resolver()) {
+                    (Host::Ip(ip), _) => (SocketAddr::new(*ip, target.port), None),
+                    (Host::Name(name), Some(resolver)) => {
+                        let answer = resolver.lookup(name)?;
+                        (
+                            SocketAddr::new(answer.ips[0], target.port),
+                            Some(answer.expires),
+                        )
+                    }
+                    (Host::Name(name), None) => (
+                        (name.as_str(), target.port)
+                            .to_socket_addrs()?
+                            .next()
+                            .ok_or(ErrorKind::AddrNotAvailable)?,
+                        None,
+                    ),
                 };
                 let mut header = vec![0, 0, 0];
                 wire::encode(&mut header, &Host::Ip(remote.ip()), remote.port());
-                (Via::Direct { target, header }, remote)
+                (
+                    Via::Direct {
+                        target,
+                        header,
+                        expires,
+                    },
+                    remote,
+                )
             }
             Exit::Socks(server, auth) => {
-                let control = Arc::new(wire::dial(exit, &target)?);
+                let control = Arc::new(wire::dial(exit, &target, shared, policy)?);
                 // Allow stop() to interrupt an in-flight handshake, just as for TCP.
                 {
                     let mut state = shared.state.lock().unwrap();
@@ -189,25 +236,27 @@ impl Association<'_> {
             return Ok(None);
         }
         self.client = source;
-        let index = if let Some(i) = self
+        let (index, opened) = if let Some(i) = self
             .paths
             .iter()
             .position(|p| p.matches(&target, label, exit))
         {
-            i
+            (i, self.paths[i].refresh(policy)?)
         } else {
             if self.paths.len() >= MAX_PATHS {
                 return Ok(None);
             }
-            let path = Path::open(self.shared, self.id, target, label, exit)?;
+            let path = Path::open(self.shared, self.id, target, label, exit, policy)?;
+            self.paths.push(path);
+            (self.paths.len() - 1, true)
+        };
+        if opened {
             // DNS and the upstream handshake can finish after the client disconnects.
             match self.control.peek(&mut [0]) {
                 Err(e) if e.kind() == ErrorKind::WouldBlock => (),
                 _ => return Ok(None),
             }
-            self.paths.push(path);
-            self.paths.len() - 1
-        };
+        }
         // Serialize the nonblocking send with reload, never the handshake.
         let current = self.shared.policy.read().unwrap();
         if !std::ptr::eq(policy, current.as_ref()) {

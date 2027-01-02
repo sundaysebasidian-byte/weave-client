@@ -1,0 +1,277 @@
+//! Opt-in stub resolver. One upstream, one bounded cache per policy generation.
+mod packet;
+use packet::{Reply, A, AAAA};
+use std::collections::HashMap;
+use std::io::{self, ErrorKind, Read, Write};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream, UdpSocket};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+const CAPACITY: usize = 512;
+const TIMEOUT: Duration = Duration::from_secs(2);
+
+#[derive(Clone, Copy, Default, Debug)]
+pub struct DnsStats {
+    pub hits: u64,
+    pub misses: u64,
+    pub coalesced: u64,
+    pub errors: u64,
+    pub udp_queries: u64,
+    pub tcp_queries: u64,
+    pub evictions: u64,
+    pub entries: usize,
+    pub in_flight: usize,
+}
+
+#[derive(Clone)]
+pub(crate) struct Answer {
+    pub ips: Arc<[IpAddr]>,
+    pub expires: Instant,
+}
+
+type Flight = OnceLock<Result<Answer, ErrorKind>>;
+
+#[derive(Default)]
+struct State {
+    records: HashMap<String, Answer>,
+    flights: HashMap<String, Arc<Flight>>,
+    stats: DnsStats,
+}
+
+pub struct Resolver {
+    server: SocketAddr,
+    kind: Option<u16>,
+    state: Mutex<State>,
+}
+
+impl Resolver {
+    pub(crate) fn new(server: SocketAddr, mode: &str) -> Option<Self> {
+        if server.ip().is_unspecified() || server.ip().is_multicast() || server.port() == 0 {
+            return None;
+        }
+        let kind: Option<u16> = match mode {
+            "A" => Some(A),
+            "AAAA" => Some(AAAA),
+            "DUAL" => None,
+            _ => return None,
+        };
+        Some(Self {
+            server,
+            kind,
+            state: Mutex::default(),
+        })
+    }
+
+    pub fn stats(&self) -> DnsStats {
+        let state = self.state.lock().unwrap();
+        DnsStats {
+            entries: state.records.len(),
+            in_flight: state.flights.len(),
+            ..state.stats
+        }
+    }
+
+    pub fn resolve(&self, host: &str) -> io::Result<Arc<[IpAddr]>> {
+        let Some(crate::policy::Host::Name(name)) = crate::policy::Host::parse(host) else {
+            return Err(ErrorKind::InvalidInput.into());
+        };
+        Ok(self.lookup(&name)?.ips)
+    }
+
+    pub(crate) fn lookup(&self, name: &str) -> io::Result<Answer> {
+        let mut state = self.state.lock().unwrap();
+        if let Some(hit) = state
+            .records
+            .get(name)
+            .filter(|a| a.expires > Instant::now())
+            .cloned()
+        {
+            state.stats.hits += 1;
+            return found(hit);
+        }
+        state.records.remove(name);
+        let (flight, owner) = if let Some(existing) = state.flights.get(name).cloned() {
+            state.stats.coalesced += 1;
+            (existing, false)
+        } else {
+            if state.flights.len() >= CAPACITY {
+                return Err(ErrorKind::WouldBlock.into());
+            }
+            let flight = Arc::new(OnceLock::new());
+            state.flights.insert(name.to_owned(), flight.clone());
+            state.stats.misses += 1;
+            (flight, true)
+        };
+        drop(state);
+        // Unrelated names can resolve while this query is waiting for the network.
+        let result = flight
+            .get_or_init(|| self.query(name).map_err(|e| e.kind()))
+            .clone();
+        if owner {
+            let mut state = self.state.lock().unwrap();
+            state.flights.remove(name);
+            match &result {
+                Ok(answer) if answer.expires > Instant::now() => {
+                    if state.records.len() == CAPACITY {
+                        let oldest = state
+                            .records
+                            .iter()
+                            .min_by_key(|(_, a)| a.expires)
+                            .unwrap()
+                            .0
+                            .clone();
+                        state.records.remove(&oldest);
+                        state.stats.evictions += 1;
+                    }
+                    state.records.insert(name.into(), answer.clone());
+                }
+                Err(_) => state.stats.errors += 1,
+                _ => (),
+            }
+        }
+        found(result?)
+    }
+
+    fn query(&self, name: &str) -> io::Result<Answer> {
+        let start = Instant::now();
+        let deadline = start + TIMEOUT;
+        let (ips, ttl) = if let Some(kind) = self.kind {
+            self.family(name, kind, deadline)?
+        } else {
+            // One additional worker only for a coalesced dual-stack cache miss.
+            let (v4, v6) = std::thread::scope(|scope| {
+                let v6 = std::thread::Builder::new()
+                    .name("weave-aaaa".into())
+                    .stack_size(256 * 1024)
+                    .spawn_scoped(scope, || self.family(name, AAAA, deadline))?;
+                let v4 = self.family(name, A, deadline);
+                Ok::<_, io::Error>((v4, v6.join().unwrap()))
+            })?;
+            match (v4, v6) {
+                (Ok((mut a, t)), Ok((b, u))) => {
+                    a.extend(b);
+                    (a, t.min(u))
+                }
+                (Ok((ips, _)), Err(_)) | (Err(_), Ok((ips, _))) if !ips.is_empty() => (ips, 0),
+                (Err(e), _) | (_, Err(e)) => return Err(e),
+            }
+        };
+        Ok(Answer {
+            ips: ips.into(),
+            expires: start + Duration::from_secs(ttl.into()),
+        })
+    }
+
+    fn family(&self, name: &str, kind: u16, deadline: Instant) -> io::Result<(Vec<IpAddr>, u32)> {
+        let mut current = name.to_owned();
+        let mut ttl = 3600;
+        for _ in 0..=8 {
+            match self.exchange(&current, kind, deadline)? {
+                Reply::Answer(ips, seconds) => return Ok((ips, ttl.min(seconds))),
+                Reply::Negative(seconds) => return Ok((Vec::new(), ttl.min(seconds).min(60))),
+                Reply::Alias(alias, seconds) => {
+                    ttl = ttl.min(seconds);
+                    current = alias;
+                }
+                Reply::Truncated => return Err(ErrorKind::InvalidData.into()),
+            }
+        }
+        Err(ErrorKind::InvalidData.into())
+    }
+
+    fn exchange(&self, name: &str, kind: u16, deadline: Instant) -> io::Result<Reply> {
+        let id = query_id()?;
+        let q = packet::question(id, name, kind);
+        let udp = if self.server.is_ipv4() {
+            UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?
+        } else {
+            UdpSocket::bind((Ipv6Addr::UNSPECIFIED, 0))?
+        };
+        udp.connect(self.server)?;
+        udp.set_write_timeout(Some(remaining(deadline)?))?;
+        self.state.lock().unwrap().stats.udp_queries += 1;
+        udp.send(&q)?;
+        let mut packet = [0; 513];
+        loop {
+            udp.set_read_timeout(Some(remaining(deadline)?))?;
+            let n = udp.recv(&mut packet)?;
+            if n < 2 || packet[..2] != id {
+                continue;
+            }
+            if n > 512 {
+                return Err(ErrorKind::InvalidData.into());
+            }
+            let reply = packet::decode(&packet[..n], id, name, kind)?;
+            if !matches!(reply, Reply::Truncated) {
+                return Ok(reply);
+            }
+            break;
+        }
+        self.state.lock().unwrap().stats.tcp_queries += 1;
+        let mut tcp = TcpStream::connect_timeout(&self.server, remaining(deadline)?)?;
+        tcp.set_write_timeout(Some(remaining(deadline)?))?;
+        let mut framed = (q.len() as u16).to_be_bytes().to_vec();
+        framed.extend(q);
+        tcp.write_all(&framed)?;
+        let mut size = [0; 2];
+        read_until(&mut tcp, &mut size, deadline)?;
+        let mut data = vec![0; u16::from_be_bytes(size) as usize];
+        read_until(&mut tcp, &mut data, deadline)?;
+        let reply = packet::decode(&data, id, name, kind)?;
+        if matches!(reply, Reply::Truncated) {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        Ok(reply)
+    }
+}
+
+fn found(answer: Answer) -> io::Result<Answer> {
+    if answer.ips.is_empty() {
+        Err(ErrorKind::NotFound.into())
+    } else {
+        Ok(answer)
+    }
+}
+
+fn remaining(deadline: Instant) -> io::Result<Duration> {
+    let left = deadline.saturating_duration_since(Instant::now());
+    if left.is_zero() {
+        return Err(ErrorKind::TimedOut.into());
+    }
+    Ok(left)
+}
+
+fn read_until(stream: &mut TcpStream, mut data: &mut [u8], deadline: Instant) -> io::Result<()> {
+    while !data.is_empty() {
+        stream.set_read_timeout(Some(remaining(deadline)?))?;
+        let n = stream.read(data)?;
+        if n == 0 {
+            return Err(ErrorKind::UnexpectedEof.into());
+        }
+        data = &mut data[n..];
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn query_id() -> io::Result<[u8; 2]> {
+    let mut bytes = [0; 2];
+    std::fs::File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+    Ok(bytes)
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn query_id() -> io::Result<[u8; 2]> {
+    #[link(name = "bcrypt")]
+    unsafe extern "system" {
+        fn BCryptGenRandom(handle: *mut (), buf: *mut u8, len: u32, flags: u32) -> i32;
+    }
+    let mut bytes = [0; 2];
+    // SAFETY: two writable bytes, synchronous call, system-preferred provider.
+    let status = unsafe { BCryptGenRandom(std::ptr::null_mut(), bytes.as_mut_ptr(), 2, 2) };
+    if status != 0 {
+        return Err(io::Error::other("DNS query ID generation failed"));
+    }
+    Ok(bytes)
+}

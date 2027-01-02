@@ -86,6 +86,7 @@ struct PortRule {
 }
 
 pub struct Policy {
+    resolver: Option<crate::Resolver>,
     exits: Vec<(String, Exit)>,
     exact: HashMap<String, Hit>,
     suffix: HashMap<String, Hit>,
@@ -144,6 +145,7 @@ impl Policy {
             return Err(InvalidLine(0));
         }
         let mut policy = Self {
+            resolver: None,
             exits: vec![
                 ("DIRECT".into(), Exit::Direct),
                 ("REJECT".into(), Exit::Reject),
@@ -171,6 +173,14 @@ impl Policy {
                 return Err(bad);
             }
             let parts = line.split(',').map(str::trim).collect::<Vec<_>>();
+            if let ["DNS", server, mode] = parts.as_slice() {
+                if in_rules || policy.resolver.is_some() {
+                    return Err(bad);
+                }
+                let endpoint = server.parse().map_err(|_| bad)?;
+                policy.resolver = Some(crate::Resolver::new(endpoint, mode).ok_or(bad)?);
+                continue;
+            }
             if matches!(parts[0], "SOCKS5" | "HTTP") {
                 let [kind, name, addr, rest @ ..] = parts.as_slice() else {
                     return Err(bad);
@@ -315,6 +325,10 @@ impl Policy {
             }
         }
         &self.exits[best.exit]
+    }
+
+    pub fn resolver(&self) -> Option<&crate::Resolver> {
+        self.resolver.as_ref()
     }
 
     pub fn route(&self, host: &str, port: u16) -> Option<&str> {

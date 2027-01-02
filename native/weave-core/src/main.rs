@@ -34,6 +34,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for line in io::stdin().lock().lines() {
         match line?.as_str() {
             "stop" => break,
+            "dns" => println!("{:?}", core.dns_stats()),
             "stats" => println!("{:?}", core.stats()),
             "reload" => match rules(&path) {
                 Ok(text) => match core.reload(&text) {
@@ -42,7 +43,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 },
                 Err(e) => println!("ERROR {}", e.kind()),
             },
-            _ => println!("ERROR expected reload, stats or stop"),
+            _ => println!("ERROR expected reload, stats, dns or stop"),
         }
         io::stdout().flush()?;
     }

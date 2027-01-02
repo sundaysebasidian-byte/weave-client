@@ -6,17 +6,39 @@
 
 - 不依赖第三方 crate。核心仅在系统接口模块使用 unsafe。[ready.rs](src/ready.rs) 调用 Unix poll 和 Windows WSAPoll 等待套接字事件，[darwin.rs](src/darwin.rs) 单独调整 macOS 套接字的发送缓冲区以容纳大数据报。独立命令行和研究动态库均只在 IPv4 回环地址监听。入站无认证，同机的其他进程也可能访问此端口。
 - 同一端口识别 SOCKS5 CONNECT 和 HTTP/1.0、HTTP/1.1 CONNECT。支持 IPv4、IPv6 和 ASCII 域名。可直连、拒绝、转给 SOCKS5 或 HTTP CONNECT 上游。SOCKS5 出站支持用户名和密码，协议本身不加密。
-- 策略保留第一条匹配的语义。域名按完整标签查表，IP 按已配置的前缀长度查表，关键词和端口范围顺序匹配。代理出口把域名交给上游。只有明确选择 DIRECT 时才调用本机系统解析器。代理失败不切换直连。
+- 策略保留第一条匹配的语义。域名按完整标签查表，IP 按已配置的前缀长度查表，关键词和端口范围顺序匹配。代理出口把域名交给上游。只有明确选择 DIRECT 的域名才会走本地解析。默认使用系统解析，配置 DNS 声明后改用研究解析器。代理失败不切换直连。
 - 自动检测同一 TCP 段中握手之后的数据，支持双向半关闭。配置先完整编译，成功后才替换。以请求握手解析完成时读取的策略为准，已经转发的连接不受新规则影响。停止会中断现有连接。
 - 命令行和动态库限制 128 条并发连接。Rust 接口的容量参数上限为 256。握手、系统解析和上游连接沿用临时线程，超额连接直接关闭。握手读取和单次阻塞写入有 6 秒超时，系统 DNS 解析时长由操作系统决定。停止等待会话排空有 8 秒上限。
 - [TCP 转发](src/relay.rs)默认由最多 4 个线程按连接序号轮流接管。线程在套接字可读、可写、有新连接或写入超时后唤醒，空闲时不轮询。Unix 使用本地套接字对通知，Windows 使用 [I/O 完成端口](src/iocp.rs) 分批接收套接字通知，底层调用封装在 [port.rs](src/port.rs)。每个转发线程接收首条连接后分配 128 KiB 共用缓冲区，每轮每个方向最多读取一次。
 - 对端接收过慢时，仅保存该方向未写完的一块并暂停继续读取。另一个方向仍能独立传输，连续 6 秒写入无进展则断开。stats 中 tcp_backpressure 记录需要暂存的次数。若每条隧道都双向阻塞，128 条隧道的暂存数据上限为 32 MiB，另有共享缓冲区、操作系统套接字及其他进程开销。
 - 未实现 TUN、VPN 权限接管、加密代理协议、虚拟 DNS、进程识别、完整 Clash YAML、策略组或自动选路。当前不适合替换应用中的 Mihomo。没有测量实际电耗、蜂窝网络切换、长时间待机或真实订阅。
 
+### Windows 转发
+
+每个转发线程使用独立的 [I/O 完成端口](https://learn.microsoft.com/en-us/windows/win32/api/ioapiset/nf-ioapiset-createiocompletionport)，每批最多取 64 个完成事件。每个方向挂起一次零长度 [WSARecv](https://learn.microsoft.com/en-us/windows/win32/api/winsock2/nf-winsock2-wsarecv) 等待通知，随后用共用缓冲区实际读取数据并判断流结束。写不完的部分交给异步 WSASend。每个请求单独持有 OVERLAPPED 和待发送数据，即使连接关闭也等到收到对应的完成通知才回收。停止时排空在途请求。此路径用于 Windows TCP，UDP 仍用 WSAPoll。
+
+### DNS 研究范围
+
+[解析器](src/dns/mod.rs)使用指定的一个递归上游，不监听 53 端口，不修改系统 DNS。下例的回环地址必须有测试用 DNS 服务器。不要使用真实订阅。
+
+~~~text
+DNS,127.0.0.1:5353,DUAL
+DOMAIN,item.test,DIRECT
+MATCH,REJECT
+~~~
+
+- DNS 声明写在规则之前，每份配置至多一条。地址只接受 IP 和端口，IPv6 用方括号。A 查询 IPv4，AAAA 查询 IPv6，DUAL 使用同一截止时间并行查询两者，结果按 IPv4 在前排列。TCP 依次尝试地址，UDP 使用首个。只有一个地址族成功而另一族报错时可使用成功结果，本次不缓存。
+- 指定解析器失败时不改用系统 DNS。字面 IP、拒绝请求、交给 HTTP 和 SOCKS5 上游的域名不会触发本地查询。Rust 侧可通过 Policy::resolver 调用 resolve。Core::dns_stats 和命令行 dns 提供计数，未启用时返回 None。
+- 每次查询用独立的已连接 UDP 套接字。查询标识来自 Unix 的 /dev/urandom 或 Windows 的 [BCryptGenRandom](https://learn.microsoft.com/en-us/windows/win32/api/bcrypt/nf-bcrypt-bcryptgenrandom)。校验标识、问题、长度、域名指针和地址所属的别名链。UDP 按 [RFC 1035](https://www.rfc-editor.org/rfc/rfc1035#section-4.2) 限制为 512 字节，截断标志触发同一服务器的长度分帧 TCP 请求。每个地址族最多发起 9 次 UDP 查询以跟随别名，每个报文最多追踪 8 次别名跳转。网络操作共用 2 秒预算。
+- TCP 和 UDP 共用当前配置下的 512 项缓存，满时替换最早到期项。过期项按访问或淘汰清理，entries 包含尚未清理的项。相同名称的并发查询共享结果。正向结果取地址和别名中的最短 TTL，最长一小时。不存在或无该类型的回答需要匹配的 SOA 记录才缓存，按 [RFC 2308](https://www.rfc-editor.org/rfc/rfc2308#section-5) 取 SOA TTL 和 MINIMUM 的较小值，再限制到 60 秒以内。零 TTL 和查询错误不缓存。
+- 热更新成功会换用新缓存，失败保留原缓存。自研 DNS 查询返回后若检测到策略已更新，尚未拨出的 TCP 请求会中止。UDP 在 TTL 过期后的下一次发送前刷新，IP 不变时保留原套接字。已建立的 TCP 隧道不受影响。
+- 目前只支持普通明文 DNS，未实现 EDNS、DNSSEC 验证、DoT、DoH、分域上游、Fake IP 或 TUN 劫持。仅支持研究配置的 ASCII 域名格式，国际化域名需预先编码。解析器不能独立验证上游回答的真实性。
+- 运行 cargo test --offline --locked --release --test dns -- --show-output 可查看 DNSBENCH。测试用合成数据依次测量 512 个不同域名的本机 UDP 查询，再做 16384 次缓存命中查询，最后加入第 513 个域名检查淘汰。数字包含计时器与结果对象创建开销，未测外网递归延迟。
+
 ### UDP 研究范围
 
 - 按 [RFC 1928](https://www.rfc-editor.org/rfc/rfc1928#section-7) 使用 SOCKS5 UDP ASSOCIATE，控制连接关闭时释放关联。每个关联有独立的回环端口，限定来源 IP 和声明的端口。端口为零时采用首个允许转发的数据报的来源端口。分片、截断、非法地址等数据报丢弃。
-- 每个关联只用一个线程，事件就绪后处理数据。每个直连目标或 SOCKS5 出口占一条路径，最多 32 条，空闲 60 秒回收。数据报无需按请求顺序应答。开新路径时上游握手和系统解析仍可能阻塞当前关联。
+- 每个关联只用一个线程，事件就绪后处理数据。每个直连目标或 SOCKS5 出口占一条路径，最多 32 条，空闲 60 秒回收。数据报无需按请求顺序应答。开新路径或刷新时上游握手和域名解析仍可能阻塞当前关联。
 - 支持 UDP 直连、拒绝和 SOCKS5 上游。HTTP 出口不承载 UDP。上游必须返回与配置相同的 IP 或未指定 IP，不接受另一个地址的中继。上游失败仅记错误。数据报事件处理前会读取最新配置，发现策略变化时丢弃原路径和未处理的旧回复。已经发出的数据无法撤回。
 - NETWORK 规则可匹配 TCP、UDP，AND 仅识别下例中网络类型与端口的组合。route 默认按 TCP 查询，route_network 接受显式协议。stats 中 udp_sent 和 udp_received 为已转发的请求和回复数，udp_dropped 和 udp_errors 分别记录主动丢弃和转发错误。
 
@@ -32,7 +54,7 @@ cargo build --release --offline --locked --bins --examples
 cargo run --release --offline --locked -- validation/loopback.rules
 ~~~
 
-程序打印 READY 和系统分配的地址，也可在文件名后指定端口。研究命令行可以在端口后提供 1 到 8 的 TCP 转发线程数，如 weave-core validation/loopback.rules 0 8。Rust 接口 bind_with_relays 还要求线程数不超过容量。标准输入支持 stats、reload 和 stop。关闭标准输入也会停止。stats 的字节数只累计正常结束的双向会话。测试文件只允许 IPv4 和 IPv6 回环目标。
+程序打印 READY 和系统分配的地址，也可在文件名后指定端口。研究命令行可以在端口后提供 1 到 8 的 TCP 转发线程数，如 weave-core validation/loopback.rules 0 8。Rust 接口 bind_with_relays 还要求线程数不超过容量。标准输入支持 stats、dns、reload 和 stop。关闭标准输入也会停止。stats 的字节数只累计正常结束的双向会话。测试文件只允许 IPv4 和 IPv6 回环目标。
 
 ### 研究配置
 
@@ -62,7 +84,7 @@ Rust 入口是 Policy 和 Core。跨语言实验独立在 [weave_lab.rs](example
 
 ### 与上一版及 Mihomo 同机对照
 
-在 Linux x64、macOS ARM64 或 Windows x64 上，先构建本目录的程序和示例。以下命令使用 Bash，在仓库根目录下的独立位置提取上一轮研究代码。路径必须为空，当前仓库需要包含指定提交。Windows 将 python3 换成 python 即可。
+在 Linux x64、macOS ARM64 或 Windows x64 上，先构建本目录的程序和示例。以下命令使用 Bash，在仓库根目录下的独立位置提取上一轮使用轮询的研究代码。路径必须为空，当前仓库需要包含指定提交。Windows 将 python3 换成 python 即可。
 
 ~~~sh
 previous=../../.weave-previous/native/weave-core

@@ -203,7 +203,12 @@ pub(crate) fn encode(buf: &mut Vec<u8>, host: &Host, port: u16) {
     buf.extend(port.to_be_bytes());
 }
 
-pub(crate) fn dial(exit: &Exit, target: &Target) -> io::Result<TcpStream> {
+pub(crate) fn dial(
+    exit: &Exit,
+    target: &Target,
+    shared: &crate::Shared,
+    policy: &crate::Policy,
+) -> io::Result<TcpStream> {
     let connect = |addr: SocketAddr| TcpStream::connect_timeout(&addr, HANDSHAKE);
     match exit {
         Exit::Reject => Err(ErrorKind::PermissionDenied.into()),
@@ -211,8 +216,22 @@ pub(crate) fn dial(exit: &Exit, target: &Target) -> io::Result<TcpStream> {
         Exit::Direct => match &target.host {
             Host::Ip(ip) => connect(SocketAddr::new(*ip, target.port)),
             Host::Name(name) => {
-                let addrs = (name.as_str(), target.port).to_socket_addrs()?;
                 let until = Instant::now() + HANDSHAKE;
+                let addrs = if let Some(resolver) = policy.resolver() {
+                    let answer = resolver.lookup(name)?;
+                    let stopping = shared.state.lock().unwrap().stopping;
+                    if stopping || !std::ptr::eq(policy, shared.policy.read().unwrap().as_ref()) {
+                        return Err(ErrorKind::Interrupted.into());
+                    }
+                    answer
+                        .ips
+                        .iter()
+                        .map(|ip| SocketAddr::new(*ip, target.port))
+                        .collect::<Vec<_>>()
+                        .into_iter()
+                } else {
+                    (name.as_str(), target.port).to_socket_addrs()?
+                };
                 let mut last = io::Error::from(ErrorKind::AddrNotAvailable);
                 for addr in addrs {
                     let remaining = until.saturating_duration_since(Instant::now());
