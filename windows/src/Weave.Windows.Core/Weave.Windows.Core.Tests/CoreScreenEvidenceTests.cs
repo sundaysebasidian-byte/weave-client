@@ -69,4 +69,75 @@ public sealed class CoreScreenEvidenceTests : IAsyncLifetime
         Assert.Empty((await Screen(screen, p)).ExcludedNodes);
         Assert.Equal(3, calls);
     }
+    [Fact]
+    public async Task AcceptedPrunedBytesAreTheExactCheckedAndReturnedConfig()
+    {
+        var original = Profile();
+        // An older saved provider can carry an ignored option that the importer
+        // would already drop today. No node is rejected, but the YAML must change.
+        var saved = new SubscriptionRecord
+        {
+            Id = original.Id, Name = original.Name, Source = original.Source, Payload = original.Payload,
+            ProviderYaml = "proxies:\n- {name: first, type: ss, server: 192.0.2.1, port: 443, cipher: aes-128-gcm, password: synthetic, ignored-fixture: text}\n" +
+                "- {name: second, type: ss, server: 192.0.2.2, port: 443, cipher: aes-128-gcm, password: synthetic}\n",
+            Nodes = original.Nodes, UpdatedAt = original.UpdatedAt,
+        };
+        Assert.Throws<InvalidDataException>(() => ProxyProviderSecurity.Validate(saved));
+        var checkedConfigs = new List<string>();
+        var screen = new CoreNodeScreen
+        {
+            TestCheckAsync = async (_, _, path, token) =>
+            {
+                checkedConfigs.Add(await File.ReadAllTextAsync(path, token));
+                return new CoreNodeScreen.CheckResult(true, null);
+            }
+        };
+        var first = await Screen(screen, saved);
+        var used = Assert.Single(first.Subscriptions);
+        Assert.NotSame(saved, used);
+        Assert.Empty(first.ExcludedNodes);
+        Assert.Equal(saved.Nodes.Select(node => node.Id), used.Nodes.Select(node => node.Id));
+        Assert.Equal(Assert.Single(checkedConfigs), used.ProviderYaml);
+        Assert.DoesNotContain("ignored-fixture", used.ProviderYaml);
+        Assert.Contains("ignored-fixture", saved.ProviderYaml);
+        ProxyProviderSecurity.Validate(used);
+        var cached = await Screen(screen, saved);
+        Assert.Equal(used.ProviderYaml, Assert.Single(cached.Subscriptions).ProviderYaml);
+        Assert.Single(checkedConfigs);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(_folder));
+    }
+
+    [Fact]
+    public async Task UntouchedAcceptedRecordAndRefusedSuffixRetainExactBytes()
+    {
+        var p = Profile();
+        var accepted = new CoreNodeScreen
+        {
+            TestCheckAsync = (_, _, _, _) => Task.FromResult(new CoreNodeScreen.CheckResult(true, null))
+        };
+        Assert.Same(p, Assert.Single((await Screen(accepted, p)).Subscriptions));
+
+        var checkedConfigs = new List<string>();
+        var refused = new CoreNodeScreen
+        {
+            TestCheckAsync = async (_, _, path, token) =>
+            {
+                checkedConfigs.Add(await File.ReadAllTextAsync(path, token));
+                return checkedConfigs.Count == 1
+                    ? new CoreNodeScreen.CheckResult(false, "proxy 0: unsupported")
+                    : new CoreNodeScreen.CheckResult(true, null);
+            }
+        };
+        var first = await Screen(refused, p);
+        Assert.Equal(["first"], first.ExcludedNodes);
+        Assert.Equal(2, checkedConfigs.Count);
+        Assert.Contains("first", checkedConfigs[0]);
+        Assert.Contains("second", checkedConfigs[0]);
+        Assert.DoesNotContain("first", checkedConfigs[1]);
+        Assert.Equal(checkedConfigs[1], Assert.Single(first.Subscriptions).ProviderYaml);
+        Assert.Equal(["first"], (await Screen(refused, p)).ExcludedNodes);
+        Assert.Equal(2, checkedConfigs.Count);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(_folder));
+    }
+
 }
