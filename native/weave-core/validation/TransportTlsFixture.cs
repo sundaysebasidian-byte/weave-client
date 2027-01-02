@@ -54,7 +54,7 @@ public static class TransportTlsFixture
         return cert.CopyWithPrivateKey(key);
     }
 
-    private static SslClientAuthenticationOptions Options(string name, X509Certificate2 root)
+    internal static SslClientAuthenticationOptions Options(string name, X509Certificate2 root)
     {
         var chain = new X509ChainPolicy {
             TrustMode = X509ChainTrustMode.CustomRootTrust,
