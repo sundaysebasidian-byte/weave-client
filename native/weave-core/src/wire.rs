@@ -465,11 +465,10 @@ mod socks_reply_tests {
                     Ok(_) => panic!("truncated was successful"),
                     Err(error) => error,
                 };
-                assert!(
-                    err.get_ref()
-                        .and_then(|e| e.downcast_ref::<SocksReplyFailure>())
-                        .is_none()
-                );
+                assert!(err
+                    .get_ref()
+                    .and_then(|e| e.downcast_ref::<SocksReplyFailure>())
+                    .is_none());
             }
         }
         for frame in [

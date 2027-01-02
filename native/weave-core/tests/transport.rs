@@ -760,8 +760,7 @@ fn upstream_socks_policy_refusal_preserves_http_bad_gateway() {
         expect(&peer, &[5, 1, 0]);
         peer.write_all(&[5, 0]).unwrap();
         expect(&peer, &[5, 1, 0, 1, 127, 0, 0, 1, port[0], port[1]]);
-        peer.write_all(&[5, 2, 0, 1, 0, 0, 0, 0, 0, 0])
-            .unwrap();
+        peer.write_all(&[5, 2, 0, 1, 0, 0, 0, 0, 0, 0]).unwrap();
     });
     let c = core(&format!("SOCKS5,fixture,{addr}\nMATCH,fixture"));
     let mut client = open(&c);
