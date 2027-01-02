@@ -60,8 +60,16 @@ fi
 )
 adb install --no-incremental -t "$dst/probe.apk"
 adb shell appops set io.weave.lab ACTIVATE_VPN allow
-adb shell appops get io.weave.lab ACTIVATE_VPN | tee "$dst/vpn-approval.log"
-grep -q 'ACTIVATE_VPN: allow' "$dst/vpn-approval.log"
+# A fresh API 35 AVD can still report "No operations" just after install.
+for attempt in 1 2 3 4 5; do
+    adb shell appops get io.weave.lab ACTIVATE_VPN | tee "$dst/vpn-approval.log"
+    grep -q 'No operations' "$dst/vpn-approval.log" || break
+    if ((attempt < 5)); then sleep 1; fi
+done
+grep -q 'ACTIVATE_VPN: allow' "$dst/vpn-approval.log" || {
+    echo "AVD did not confirm ACTIVATE_VPN for the test package" >&2
+    exit 1
+}
 adb logcat -s WeaveTunTest:I AndroidRuntime:E System.out:I > "$dst/output.log" &
 logger=$!
 trap 'if kill -0 "$logger" 2>/dev/null; then kill "$logger"; fi' EXIT
