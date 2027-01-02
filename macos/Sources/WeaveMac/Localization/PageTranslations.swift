@@ -2,6 +2,24 @@
 
 extension Localization {
     static let pageTranslations = #"""
+关于 Weave	關於 Weave	About Weave	Weave について	À propos de Weave	Über Weave	Weave에 관하여	О приложении Weave	Acerca de Weave	حول Weave	Weave के बारे में
+设置…	設定…	Settings…	設定…	Réglages…	Einstellungen …	설정…	Настройки…	Ajustes…	الإعدادات…	सेटिंग…
+隐藏 Weave	隱藏 Weave	Hide Weave	Weave を非表示	Masquer Weave	Weave ausblenden	Weave 가리기	Скрыть Weave	Ocultar Weave	إخفاء Weave	Weave छिपाएँ
+隐藏其他	隱藏其他	Hide Others	ほかを非表示	Masquer les autres	Andere ausblenden	기타 가리기	Скрыть остальные	Ocultar otros	إخفاء الآخرين	अन्य छिपाएँ
+全部显示	全部顯示	Show All	すべてを表示	Tout afficher	Alle einblenden	모두 보기	Показать все	Mostrar todo	إظهار الكل	सभी दिखाएँ
+文件	檔案	File	ファイル	Fichier	Ablage	파일	Файл	Archivo	ملف	फ़ाइल
+撤销	還原	Undo	取り消す	Annuler	Widerrufen	실행 취소	Отменить	Deshacer	تراجع	पूर्ववत करें
+重做	重做	Redo	やり直す	Rétablir	Wiederholen	실행 복귀	Повторить	Rehacer	إعادة	फिर से करें
+剪切	剪下	Cut	カット	Couper	Ausschneiden	오려두기	Вырезать	Cortar	قص	कट करें
+拷贝	拷貝	Copy	コピー	Copier	Kopieren	복사하기	Скопировать	Copiar	نسخ	कॉपी करें
+粘贴	貼上	Paste	ペースト	Coller	Einsetzen	붙여넣기	Вставить	Pegar	لصق	पेस्ट करें
+全选	全選	Select All	すべてを選択	Tout sélectionner	Alles auswählen	모두 선택	Выбрать все	Seleccionar todo	تحديد الكل	सभी चुनें
+视图	顯示方式	View	表示	Présentation	Darstellung	보기	Вид	Visualización	عرض	व्यू
+进入全屏幕	進入全螢幕	Enter Full Screen	フルスクリーンにする	Activer le mode plein écran	Vollbildmodus	전체 화면 시작	Во весь экран	Usar pantalla completa	إدخال ملء الشاشة	पूर्ण स्क्रीन में देखें
+窗口	視窗	Window	ウインドウ	Fenêtre	Fenster	윈도우	Окно	Ventana	نافذة	विंडो
+最小化	縮到最小	Minimize	しまう	Placer dans le Dock	Im Dock ablegen	최소화	Свернуть	Minimizar	تصغير	छोटा करें
+缩放	縮放	Zoom	拡大／縮小	Réduire/agrandir	Zoomen	확대/축소	Изменить масштаб	Zoom	تكبير/تصغير	ज़ूम करें
+前置全部窗口	將此程式所有視窗移至最前	Bring All to Front	すべてを手前に移動	Tout ramener au premier plan	Alle nach vorne bringen	모두 앞으로 가져오기	Все окна — на передний план	Traer todo al frente	إحضار الكل إلى الأمام	सभी को सामने लाएँ
 新版已备好	新版已備妥	Update ready	新しいバージョンの準備完了	Mise à jour prête	Update bereit	새 버전 준비 완료	Обновление готово	Actualización lista	التحديث جاهز	अपडेट तैयार है
 重启即可更新	重新啟動即可更新	Restart to update	再起動で更新	Redémarrer pour l’installer	Zum Aktualisieren neu starten	재시작하면 업데이트	Перезапустите для обновления	Reinicia para actualizar	أعد التشغيل للتحديث	अपडेट के लिए फिर खोलें
 %@，签名已校验	%@，簽章已驗證	%@, signature verified	%@、署名を確認済み	%@, signature vérifiée	%@, Signatur geprüft	%@, 서명 확인됨	%@, подпись проверена	%@, firma verificada	%@، تم التحقق من التوقيع	%@, हस्ताक्षर सत्यापित

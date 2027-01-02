@@ -107,7 +107,7 @@ struct SettingsView: View {
                    isOn: preferences.menuBar) { preferences.setMenuBar($0) }
             if preferences.menuBar {
                 toggle("macwindow", "启动后收起到菜单栏", isOn: preferences.startInMenu) { preferences.startInMenu = $0 }
-                if #available(macOS 15, *), preferences.canEnableLightweightStartup || preferences.lightweightStartup {
+                if preferences.canEnableLightweightStartup || preferences.lightweightStartup {
                     WeaveRow("bolt.circle", "下次启动使用精简模式",
                              subtitle: "仅菜单栏启动；打开 Weave 即恢复完整界面") {
                         Toggle(L("下次启动使用精简模式"), isOn: Binding(get: { preferences.lightweightStartup }, set: { value in

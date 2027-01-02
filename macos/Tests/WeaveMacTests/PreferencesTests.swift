@@ -1,4 +1,5 @@
 import Combine
+import CryptoKit
 import Foundation
 import Testing
 @testable import WeaveMac
@@ -44,41 +45,27 @@ import Testing
 @Suite @MainActor struct LightweightStartupTests {
     private let buildA = String(repeating: "a", count: 64)
     private let buildB = String(repeating: "b", count: 64)
-    @Test func dockPresentationKeepsLegacyButProtectsColdFallback() {
-        for legacy in [false, true] {
-            #expect(LightweightLaunchPolicy.startsInMenuForPresentation(legacy: legacy,
-                explicitColdPreference: false, supported: true, coldScene: false) == legacy)
-            #expect(!LightweightLaunchPolicy.startsInMenuForPresentation(legacy: legacy,
-                explicitColdPreference: true, supported: true, coldScene: false))
-            #expect(LightweightLaunchPolicy.startsInMenuForPresentation(legacy: legacy,
-                explicitColdPreference: true, supported: false, coldScene: false) == legacy)
-            #expect(LightweightLaunchPolicy.startsInMenuForPresentation(legacy: legacy,
-                explicitColdPreference: true, supported: true, coldScene: true))
-        }
-    }
-
     @Test func coldStartIsExplicitSupportedAndReachable() throws {
         let name = "weave.tests.lightweight.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
-        #expect(!LightweightLaunchPolicy.useColdStartup(defaults: defaults, supported: true, binaryIdentity: { buildA }))
+        #expect(!LightweightLaunchPolicy.useColdStartup(defaults: defaults, binaryIdentity: { buildA }))
         defaults.set(true, forKey: "weave.macos.start-in-menu")
         defaults.set(true, forKey: "weave.macos.permission-guide")
-        #expect(!LightweightLaunchPolicy.useColdStartup(defaults: defaults, supported: true, binaryIdentity: { buildA }))
+        #expect(!LightweightLaunchPolicy.useColdStartup(defaults: defaults, binaryIdentity: { buildA }))
         let preferences = AppPreferences(defaults: defaults)
         preferences.setLightweightStartup(true)
         #expect(preferences.lightweightStartup)
         #expect(AppPreferences(defaults: defaults).lightweightStartup)
-        #expect(!LightweightLaunchPolicy.useColdStartup(defaults: defaults, supported: true, binaryIdentity: { buildA }))
+        #expect(!LightweightLaunchPolicy.useColdStartup(defaults: defaults, binaryIdentity: { buildA }))
         preferences.qualifyLightweightStartup(healthyLibrary: true, binaryIdentity: { buildA })
-        #expect(LightweightLaunchPolicy.useColdStartup(defaults: defaults, supported: true, binaryIdentity: { buildA }))
-        #expect(!LightweightLaunchPolicy.useColdStartup(defaults: defaults, supported: false, binaryIdentity: { buildA }))
+        #expect(LightweightLaunchPolicy.useColdStartup(defaults: defaults, binaryIdentity: { buildA }))
         defaults.set(true, forKey: "weave.macos.app-lock")
-        #expect(!LightweightLaunchPolicy.useColdStartup(defaults: defaults, supported: true, binaryIdentity: { buildA }))
+        #expect(!LightweightLaunchPolicy.useColdStartup(defaults: defaults, binaryIdentity: { buildA }))
         defaults.set(false, forKey: "weave.macos.app-lock")
         preferences.setMenuBar(false)
         #expect(!preferences.lightweightStartup)
-        #expect(!LightweightLaunchPolicy.useColdStartup(defaults: defaults, supported: true, binaryIdentity: { buildA }))
+        #expect(!LightweightLaunchPolicy.useColdStartup(defaults: defaults, binaryIdentity: { buildA }))
         preferences.setLightweightStartup(true)
         #expect(!preferences.lightweightStartup)
         preferences.setMenuBar(true)
@@ -95,16 +82,16 @@ import Testing
         var calls = 0
         preferences.qualifyLightweightStartup(healthyLibrary: false, binaryIdentity: { calls += 1; return buildA })
         #expect(calls == 0)
-        #expect(!LightweightLaunchPolicy.useColdStartup(defaults: defaults, supported: true, binaryIdentity: { buildA }))
+        #expect(!LightweightLaunchPolicy.useColdStartup(defaults: defaults, binaryIdentity: { buildA }))
         preferences.qualifyLightweightStartup(healthyLibrary: true, binaryIdentity: { buildA })
-        #expect(LightweightLaunchPolicy.useColdStartup(defaults: defaults, supported: true, binaryIdentity: { buildA }))
-        #expect(!LightweightLaunchPolicy.useColdStartup(defaults: defaults, supported: true, binaryIdentity: { buildB }))
+        #expect(LightweightLaunchPolicy.useColdStartup(defaults: defaults, binaryIdentity: { buildA }))
+        #expect(!LightweightLaunchPolicy.useColdStartup(defaults: defaults, binaryIdentity: { buildB }))
         #expect(preferences.lightweightStartup)
-        #expect(!LightweightLaunchPolicy.useColdStartup(defaults: defaults, supported: true, binaryIdentity: { nil }))
+        #expect(!LightweightLaunchPolicy.useColdStartup(defaults: defaults, binaryIdentity: { nil }))
         preferences.qualifyLightweightStartup(healthyLibrary: false, binaryIdentity: { buildB })
-        #expect(!LightweightLaunchPolicy.useColdStartup(defaults: defaults, supported: true, binaryIdentity: { buildB }))
+        #expect(!LightweightLaunchPolicy.useColdStartup(defaults: defaults, binaryIdentity: { buildB }))
         preferences.qualifyLightweightStartup(healthyLibrary: true, binaryIdentity: { buildB })
-        #expect(LightweightLaunchPolicy.useColdStartup(defaults: defaults, supported: true, binaryIdentity: { buildB }))
+        #expect(LightweightLaunchPolicy.useColdStartup(defaults: defaults, binaryIdentity: { buildB }))
         preferences.setLightweightStartup(false)
         #expect(defaults.object(forKey: LightweightLaunchPolicy.qualifiedBinaryKey) == nil)
     }
@@ -121,6 +108,10 @@ import Testing
         try Data("abcd".utf8).write(to: file)
         #expect(LightweightLaunchPolicy.fingerprintBinary(at: file) != "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
         #expect(!LightweightLaunchPolicy.validIdentity("invalid"))
+        // Longer than one buffer, and ending inside one.
+        let long = Data((0..<200_001).map { UInt8(truncatingIfNeeded: $0 &* 31) })
+        try long.write(to: file)
+        #expect(LightweightLaunchPolicy.fingerprintBinary(at: file) == SHA256.hash(data: long).map { String(format: "%02x", $0) }.joined())
     }
 
     @Test func recoveryDoesNotMistakeAnUnreadableOrEmptyVaultForSuccess() {
@@ -135,32 +126,6 @@ import Testing
         }
     }
 
-    @Test func windowRequestsAndLateOpenerDoNotRetireTheOnlyMenu() {
-        var state = LightweightPresentationState()
-        #expect(!state.mainRequested && !state.mainPresented)
-        #expect(state.menuInserted(saved: false))
-        #expect(!state.mayRemoveMenu(mainVisible: false))
-        let requestedBeforeOpener = state.requestMain(hasOpener: false)
-        #expect(!requestedBeforeOpener)
-        #expect(state.mainRequested && state.pendingOpen && state.opening && !state.mainPresented)
-        #expect(state.menuInserted(saved: false))
-        let registeredPendingOpener = state.registerOpener()
-        #expect(registeredPendingOpener)
-        let registeredAgain = state.registerOpener()
-        #expect(!registeredAgain)
-        #expect(!state.mainPresented && !state.mayRemoveMenu(mainVisible: true))
-        state.mainDidAppear()
-        #expect(state.mainPresented && !state.pendingOpen && !state.opening)
-        #expect(!state.menuInserted(saved: false))
-        #expect(state.mayRemoveMenu(mainVisible: true))
-        #expect(!state.mayRemoveMenu(mainVisible: false))
-        let requestedWithOpener = state.requestMain(hasOpener: true)
-        #expect(requestedWithOpener)
-        #expect(!state.pendingOpen && state.opening)
-        state.mainDidAppear()
-        #expect(!state.opening)
-    }
-
     @Test func launchSafetyCannotBeOverriddenByStalePreferences() throws {
         let name = "weave.tests.lightweight.stale.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: name))
@@ -168,13 +133,13 @@ import Testing
         defaults.set(true, forKey: LightweightLaunchPolicy.preferenceKey)
         let beforeGuide = AppPreferences(defaults: defaults)
         #expect(!beforeGuide.canEnableLightweightStartup)
-        #expect(!LightweightLaunchPolicy.useColdStartup(defaults: defaults, supported: true, binaryIdentity: { buildA }))
+        #expect(!LightweightLaunchPolicy.useColdStartup(defaults: defaults, binaryIdentity: { buildA }))
         defaults.set(true, forKey: "weave.macos.permission-guide")
         defaults.set(false, forKey: "weave.macos.menu-bar")
-        #expect(!LightweightLaunchPolicy.useColdStartup(defaults: defaults, supported: true, binaryIdentity: { buildA }))
+        #expect(!LightweightLaunchPolicy.useColdStartup(defaults: defaults, binaryIdentity: { buildA }))
         defaults.set(true, forKey: "weave.macos.menu-bar")
         defaults.set(true, forKey: "weave.macos.app-lock")
-        #expect(!LightweightLaunchPolicy.useColdStartup(defaults: defaults, supported: true, binaryIdentity: { buildA }))
+        #expect(!LightweightLaunchPolicy.useColdStartup(defaults: defaults, binaryIdentity: { buildA }))
         #expect(!AppPreferences(defaults: defaults).canEnableLightweightStartup)
     }
 }

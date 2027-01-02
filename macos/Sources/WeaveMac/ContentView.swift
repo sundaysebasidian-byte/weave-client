@@ -45,12 +45,15 @@ final class ContentPresentationModel: ObservableObject {
 struct ContentView: View {
     private let model: AppModel
     @StateObject private var presentation: ContentPresentationModel
-    @State private var destination: MacDestination = .connection
+    private let navigation: AppNavigation
+    private let presence: WindowPresence
 
-    @MainActor init(model: AppModel) {
+    @MainActor init(model: AppModel, navigation: AppNavigation, presence: WindowPresence = .shared) {
         self.model = model
+        self.navigation = navigation
+        self.presence = presence
         _presentation = StateObject(wrappedValue: ContentPresentationModel(
-            preferences: model.preferences, vault: model.vault, presence: .shared))
+            preferences: model.preferences, vault: model.vault, presence: presence))
     }
 
     var body: some View {
@@ -66,25 +69,15 @@ struct ContentView: View {
                 Color.weaveCanvas
             case .main:
                 // Rebuilt when the palette or language changes so every colour and label is read again.
-                MainView(model: model, destination: $destination)
+                MainView(model: model, navigation: navigation)
                     .id("\(state.palette.rawValue).\(state.language.rawValue)")
             }
         }
         .environment(\.layoutDirection, state.language == .ar ? .rightToLeft : .leftToRight)
         .environment(\.locale, Locale(identifier: state.language.rawValue))
-        .background(WeaveWindowChrome())
-        // Otherwise SwiftUI draws the toolbar's own material over the rail and the paintings.
-        .toolbarBackground(.hidden, for: .windowToolbar)
-        .modifier(NoWindowTitle())
+        .background(WeaveWindowChrome(presence: presence))
         .tint(.weaveAccent)
         .frame(minWidth: 900, minHeight: 620)
-    }
-}
-
-/// The rail already carries the name.
-private struct NoWindowTitle: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(macOS 15, *) { content.toolbar(removing: .title) } else { content }
     }
 }
 
@@ -160,8 +153,7 @@ private struct MainView: View {
     private let model: AppModel
     @StateObject private var modals: MainModalPresentation
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Binding var destination: MacDestination
-    @State private var settingsTab = SettingsView.Tab.general
+    @ObservedObject private var navigation: AppNavigation
     @State private var showImporter = false
     @State private var showGuide = false
     @State private var showUpdate = false
@@ -171,25 +163,25 @@ private struct MainView: View {
     @State private var reliefGeneration = 0
     @State private var lastRelievedGeneration = 0
 
-    @MainActor init(model: AppModel, destination: Binding<MacDestination>) {
+    private var destination: MacDestination { navigation.destination }
+
+    @MainActor init(model: AppModel, navigation: AppNavigation) {
         self.model = model
-        _destination = destination
+        self.navigation = navigation
         _modals = StateObject(wrappedValue: MainModalPresentation(model: model))
     }
 
     var body: some View {
-        WeaveShell(destination: $destination, showUpdate: modals.readyVersion == nil ? nil : { showUpdate = true }) {
+        WeaveShell(destination: $navigation.destination, showUpdate: modals.readyVersion == nil ? nil : { showUpdate = true }) {
             ZStack {
                 retainedPage(ConnectionView(model: model, exit: model.core.live.exit, manager: model.core.serviceManager, active: destination == .connection, addSubscription: add,
-                                            open: { destination = $0 }, openConnectionSettings: {
-                                                settingsTab = .connection
-                                                destination = .settings
-                                            }), for: .connection)
+                                            open: { navigation.destination = $0 },
+                                            openConnectionSettings: { navigation.openSettings(.connection) }), for: .connection)
                 retainedPage(RoutesView(active: destination == .routes), for: .routes)
                 retainedPage(SubscriptionsView(addSubscription: add), for: .subscriptions)
                 retainedPage(TransferView(), for: .transfer)
                 retainedPage(DiagnosticsView(active: destination == .diagnostics), for: .diagnostics)
-                retainedPage(SettingsView(active: destination == .settings, tab: $settingsTab), for: .settings)
+                retainedPage(SettingsView(active: destination == .settings, tab: $navigation.settingsTab), for: .settings)
             }
         }
         .onChange(of: destination, initial: true) { _, next in

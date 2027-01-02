@@ -147,6 +147,18 @@ private struct UpdateCard: View {
 
 /// Lets the page run to the top of the window, with the window buttons resting on the rail.
 struct WeaveWindowChrome: NSViewRepresentable {
+    var presence = WindowPresence.shared
+
+    static func style(_ window: NSWindow) {
+        window.styleMask.insert(.fullSizeContentView)
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        // An empty unified toolbar moves the window buttons down, clear of the rail's corner.
+        if window.toolbar == nil { window.toolbar = NSToolbar() }
+        window.toolbarStyle = .unified
+        window.titlebarSeparatorStyle = .none
+    }
+
     final class Probe: NSView {
         var presence = WindowPresence.shared
 
@@ -160,34 +172,30 @@ struct WeaveWindowChrome: NSViewRepresentable {
             presence.mainWindow = window
             presence.shown(true)
             center.addObserver(self, selector: #selector(restyle), name: NSWindow.didBecomeKeyNotification, object: window)
-            style(window)
-            // SwiftUI finishes setting the window up after its content arrived.
-            DispatchQueue.main.async { [weak self] in self?.restyle() }
+            WeaveWindowChrome.style(window)
         }
 
         @objc private func restyle() {
             guard let window, !window.titlebarAppearsTransparent || window.titleVisibility != .hidden else { return }
-            style(window)
-        }
-
-        private func style(_ window: NSWindow) {
-            window.styleMask.insert(.fullSizeContentView)
-            window.titlebarAppearsTransparent = true
-            window.titleVisibility = .hidden
-            // An empty unified toolbar moves the window buttons down, clear of the rail's corner.
-            if window.toolbar == nil { window.toolbar = NSToolbar() }
-            window.toolbarStyle = .unified
-            window.titlebarSeparatorStyle = .none
+            WeaveWindowChrome.style(window)
         }
 
         @objc private func occlusionChanged() {
+            // A window on its way out has no say once the next one is up.
+            guard presence.mainWindow === window else { return }
             presence.shown(window?.occlusionState.contains(.visible) == true)
             restyle()
         }
 
-        @objc private func windowClosed() { presence.close() }
+        @objc private func windowClosed() {
+            if presence.mainWindow === window { presence.close() }
+        }
     }
 
-    func makeNSView(context: Context) -> Probe { Probe() }
+    func makeNSView(context: Context) -> Probe {
+        let probe = Probe()
+        probe.presence = presence
+        return probe
+    }
     func updateNSView(_ view: Probe, context: Context) {}
 }

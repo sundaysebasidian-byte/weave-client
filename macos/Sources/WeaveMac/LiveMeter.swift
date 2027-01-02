@@ -63,7 +63,7 @@ final class WindowPresence: ObservableObject {
     private(set) var startingInMenu = false
     /// Whether the menu bar item is there to open the window again. Nil outside the app.
     private var menuBarShown: (() -> Bool)?
-    /// SwiftUI's own way to open the main window.
+    /// Makes the main window, or brings it forward.
     private var opener: (() -> Void)?
     private let closeReliefDelay: Duration
     private let closeReliefAction: @MainActor () -> Void
@@ -127,6 +127,12 @@ final class WindowPresence: ObservableObject {
         self.startingInMenu = startingInMenu
         self.menuBarShown = menuBarShown
         updateDock()
+    }
+
+    /// The app begins with the menu bar item alone.
+    func startClosed() {
+        visible = false
+        closed = true
     }
 
     func openWith(_ opener: @escaping () -> Void) { self.opener = opener }
