@@ -108,45 +108,75 @@ fn verify_binary(path: &Path, size: u64, digest: &str) -> Result<()> {
 /// Production must separately establish a private executable custody path.
 struct VerifiedCore {
     _isolation: Isolation,
+    #[cfg(feature="installed-validation")]
+    installed:Option<weave_linux_custody_check::VerifiedInstalled>,
 }
 impl VerifiedCore {
     fn open(isolation: Isolation) -> Result<Self> {
         let (size, digest) = expected_binary()?;
         verify_binary(Path::new(BINARY), size, digest)?;
-        Ok(Self { _isolation: isolation })
+        Ok(Self { _isolation: isolation,
+            #[cfg(feature="installed-validation")]
+            installed:None,
+        })
+    }
+    #[cfg(feature="installed-validation")]
+    fn open_installed(isolation:Isolation)->Result<Self>{
+        installed_test_root()?;
+        let installed=weave_linux_custody_check::verify_installed()
+            .map_err(|_|"installed fixed core custody unconfirmed")?;
+        Ok(Self{_isolation:isolation,installed:Some(installed)})
+    }
+    fn revalidate(&self)->Result<()> {
+        #[cfg(feature="installed-validation")]
+        if let Some(handle)=&self.installed{
+            handle.revalidate().map_err(|_|"installed custody changed")?;
+        }
+        Ok(())
     }
 
-    fn command(&self, workspace: &Path, configuration: &Path, test: bool) -> Command {
-        let mut cmd = Command::new(BINARY);
+    fn command(&self, workspace: &Path, configuration: &Path, test: bool) -> Result<Command> {
+        #[cfg(feature="installed-validation")]
+        let executable=if let Some(handle)=&self.installed{
+            if configuration.parent()!=Some(workspace)
+                || !matches!(configuration.file_name().and_then(|n|n.to_str()),Some("fixture-a.yaml"|"fixture-b.yaml"|"invalid.yaml")){
+                return Err("installed lifecycle input outside private fixture");
+            }
+            handle.checked_descriptor_path().map_err(|_|"installed custody changed")?
+        }else{PathBuf::from(BINARY)};
+        #[cfg(not(feature="installed-validation"))]
+        let executable=BINARY;
+        let mut cmd = Command::new(executable);
         cmd.env_clear().env("HOME", workspace).env("PATH", "/usr/bin:/bin")
             .current_dir(workspace)
             .arg("-d").arg(workspace)
             .arg("-f").arg(configuration)
             .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
         if test { cmd.arg("-t"); }
-        cmd
+        Ok(cmd)
     }
 
     fn validate(&self, workspace: &Path, configuration: &Path) -> Result<bool> {
-        let child = self.command(workspace, configuration, true).spawn().map_err(fail)?;
+        let child = self.command(workspace, configuration, true)?.spawn().map_err(fail)?;
         let mut owned = OwnedProcess::new(child);
         let status = owned.wait_bounded(TIMEOUT)?.ok_or("core validation deadline expired")?;
+        self.revalidate()?;
         Ok(status.success())
     }
     fn validate_start(&self,workspace:&Path,configuration:&Path,control:&StartControl)->Result<Option<bool>> {
         if control.cancelled(){return Ok(None);}
-        let child=self.command(workspace,configuration,true).spawn().map_err(fail)?;
+        let child=self.command(workspace,configuration,true)?.spawn().map_err(fail)?;
         let mut owned=OwnedProcess::new(child);
         let started=Instant::now();
         loop {
             if control.cancelled(){owned.stop()?;return Ok(None);}
-            if let Some(status)=owned.poll()?{return Ok(Some(status.success()));}
+            if let Some(status)=owned.poll()?{self.revalidate()?;return Ok(Some(status.success()));}
             if started.elapsed()>=TIMEOUT{return Err("core validation deadline expired");}
             thread::sleep(Duration::from_millis(25));
         }
     }
     fn start(&self, workspace: &Path, configuration: &Path) -> Result<OwnedProcess> {
-        let child = self.command(workspace, configuration, false).spawn().map_err(fail)?;
+        let child = self.command(workspace, configuration, false)?.spawn().map_err(fail)?;
         Ok(OwnedProcess::new(child))
     }
 }
@@ -412,8 +442,12 @@ fn wait_ready(child:&mut OwnedProcess,port:u16,control:&StartControl,policy:Star
     Err("owned runtime never became locally ready")
 }
 
-fn check(model:&mut DesktopState,child:&mut OwnedProcess,port:u16,origin:&Origin)->Result<()> {
+fn check(model:&mut DesktopState,core:&VerifiedCore,child:&mut OwnedProcess,port:u16,origin:&Origin)->Result<()> {
     let Effect::Check(probe)=model.request(Request::Check) else{return Err("model refused fixture check");};
+    if let Err(error)=core.revalidate(){
+        model.observe(Event::CheckFinished(probe,false));
+        return Err(error);
+    }
     // A new check first demotes any previous success. No wire probe is allowed
     // unless the exact listener inode proven at this attempt's readiness is
     // still owned by the same living direct child.
@@ -427,8 +461,10 @@ fn check(model:&mut DesktopState,child:&mut OwnedProcess,port:u16,origin:&Origin
     };
     let response=observed_fixture_response(port,origin);
     let continuous=matches!(child.owned_listener(port),Ok(Some(after)) if after==inode);
-    let success=response&&continuous;
+    let custody=core.revalidate();
+    let success=response&&continuous&&custody.is_ok();
     model.observe(Event::CheckFinished(probe,success));
+    custody?;
     if !continuous{
         eprintln!("WEAVE_RUST_CORE_VERIFY_OWNER_REFUSED after-probe response-not-accepted");
         return Err("owned verification listener unconfirmed after probe");
@@ -456,7 +492,11 @@ fn launch(model:&mut DesktopState,core:&VerifiedCore,ws:&Path,cfg:&Path,port:u16
         // before spawn; readiness independently proves the child-owned inode.
         require_port_free(port)?;
         let mut child=core.start(ws,cfg)?;
-        match wait_ready(&mut child,port,control,policy) {
+        let ready=wait_ready(&mut child,port,control,policy).and_then(|outcome|{
+            if outcome==StartOutcome::Ready{core.revalidate()?;}
+            Ok(outcome)
+        });
+        match ready {
             Ok(StartOutcome::Ready) if control.settle()=>Ok(Launch::Ready(child)),
             Ok(_)=>{
                 child.stop()?;
@@ -554,6 +594,34 @@ impl FixtureSession {
                         FixedProfile { port: b, configuration: config_b }];
         Ok(Self { child: None, model, core, workspace, origin, profiles, invalid })
     }
+    #[cfg(feature="installed-validation")]
+    fn new_installed()->Result<(Self,weave_linux_foundation::local_workspace::TemplateStore,weave_linux_foundation::local_workspace::TemplateSnapshot)>{
+        use weave_linux_foundation::{fixture_config::FixtureConfig,local_workspace::{TemplateMutation,TemplateStore}};
+        let core=VerifiedCore::open_installed(Isolation::verify()?)?;
+        let workspace=Workspace::create()?;
+        let store=TemplateStore::new(workspace.0.join("template-data")).map_err(fail)?;
+        let empty=store.load().map_err(fail)?;
+        let a=FixtureConfig::from_port(42424).map_err(fail)?;
+        let b=FixtureConfig::from_port(42425).map_err(fail)?;
+        let first=store.mutate(&empty,TemplateMutation::Save(a)).map_err(fail)?;
+        let saved=store.mutate(&first,TemplateMutation::Save(b)).map_err(fail)?;
+        let reviewed_a=store.reviewed_template(&saved,a.port()).map_err(fail)?;
+        let reviewed_b=store.reviewed_template(&saved,b.port()).map_err(fail)?;
+        require_port_free(reviewed_a.port())?;require_port_free(reviewed_b.port())?;
+        let mut origin=Origin::new()?;
+        while origin.port==reviewed_a.port()||origin.port==reviewed_b.port(){drop(origin);origin=Origin::new()?;}
+        let config_a=workspace.0.join("fixture-a.yaml");
+        let config_b=workspace.0.join("fixture-b.yaml");
+        let invalid=workspace.0.join("invalid.yaml");
+        installed_private_write(&config_a,reviewed_a.encode().as_bytes())?;
+        installed_private_write(&config_b,reviewed_b.encode().as_bytes())?;
+        installed_private_write(&invalid,b"synthetic-invalid: [unterminated\n")?;
+        let mut model=DesktopState::new();
+        model.request(Request::Select(Some(LocalTestProfile::A.id())));
+        let profiles=[FixedProfile{port:reviewed_a.port(),configuration:config_a},
+            FixedProfile{port:reviewed_b.port(),configuration:config_b}];
+        Ok((Self{child:None,model,core,workspace,origin,profiles,invalid},store,saved))
+    }
     pub fn presentation(&self) -> Presentation { self.model.presentation() }
 
     fn selected_profile(&self) -> FixtureResult<LocalTestProfile> {
@@ -650,9 +718,13 @@ impl FixtureSession {
         let port=self.active_port()?;
         let result={
             let (_,child)=self.child.as_mut().ok_or("no owned fixture session")?;
-            check(&mut self.model,child,port,&self.origin)
+            check(&mut self.model,&self.core,child,port,&self.origin)
         };
         if self.poll_exit()? {return Err("owned child ended during verification");}
+        if self.core.revalidate().is_err(){
+            self.stop()?;
+            return Err("installed custody changed; owned child retired");
+        }
         result
     }
     /// Only this fixed synthetic origin is altered, for one actual response.
@@ -667,7 +739,7 @@ impl FixtureSession {
         let rejected_before = self.origin.rejected_responses();
         self.origin.reject_next.store(true, Ordering::Release);
         let result=match self.child.as_mut(){
-            Some((_,child))=>check(&mut self.model,child,port,&self.origin),
+            Some((_,child))=>check(&mut self.model,&self.core,child,port,&self.origin),
             None=>Err("no live fixture to preserve"),
         };
         // A failed request may never reach the origin. Never leave a latent
@@ -700,7 +772,7 @@ impl FixtureSession {
         let requests=self.origin.requests();
         let result={
             let (_,child)=self.child.as_mut().ok_or("no owned fixture")?;
-            check(&mut self.model,child,foreign_port,&self.origin)
+            check(&mut self.model,&self.core,child,foreign_port,&self.origin)
         };
         if result!=Err("owned verification listener unconfirmed before probe")
             || self.origin.requests()!=requests
@@ -780,6 +852,9 @@ impl Drop for FixtureSession {
 pub fn run_isolated_acceptance() -> FixtureResult<()> {
     let mut session = FixtureSession::new()?;
     println!("WEAVE_RUST_CORE_ARTIFACT_OK exact-extracted-digest");
+    run_session_acceptance(&mut session)
+}
+fn run_session_acceptance(session:&mut FixtureSession)->FixtureResult<()> {
     if session.core.validate(&session.workspace.0, &session.invalid)? {
         return Err("malformed fixture accepted");
     }
@@ -901,6 +976,48 @@ pub fn run_installed_validation_acceptance(mode:&str)->FixtureResult<()> {
     use std::os::unix::fs::MetadataExt;
     let _isolation=Isolation::verify()?;
     let root=installed_test_root()?;
+    if mode=="lifecycle"{
+        let (mut session,store,saved)=FixtureSession::new_installed()?;
+        println!("WEAVE_INSTALLED_LIFECYCLE_SOURCE_OK exact-saved-two-typed-profiles descriptor-custody");
+        run_session_acceptance(&mut session)?;
+        if session.child.is_some()||!listener_closed(42424)||!listener_closed(42425)
+            ||store.load().map_err(fail)?!=saved{
+            return Err("installed lifecycle final cleanup or saved snapshot unconfirmed");
+        }
+        require_port_free(42424)?;require_port_free(42425)?;
+        println!("WEAVE_INSTALLED_LIFECYCLE_NATIVE_OK exact-saved-profile-switch collision-no-probe own-child-reaped recovery snapshot-unchanged");
+        return Ok(());
+    }
+    if mode=="lifecycle-changed"{
+        let (mut session,store,saved)=FixtureSession::new_installed()?;
+        session.start()?;session.verify()?;
+        let before=session.origin.requests();
+        installed_private_write(&root.join("installed-lifecycle-held"),b"held\n")?;
+        println!("WEAVE_INSTALLED_LIFECYCLE_HELD verified-owned-child");
+        std::io::stdout().flush().map_err(fail)?;
+        let signal=root.join("installed-lifecycle-continue");
+        let started=Instant::now();
+        loop {
+            match fs::symlink_metadata(&signal){
+                Ok(info) if info.is_file()&&info.uid()==10001&&info.mode()&0o077==0&&info.nlink()==1&&info.len()==9=>{
+                    if fs::read(&signal).map_err(fail)?==b"continue\n"{break;}
+                    return Err("invalid private lifecycle replacement signal");
+                }
+                Err(e) if e.kind()==std::io::ErrorKind::NotFound&&started.elapsed()<TIMEOUT=>{},
+                _=>return Err("private lifecycle replacement signal unconfirmed"),
+            }
+            thread::sleep(Duration::from_millis(25));
+        }
+        if session.verify()!=Err("installed custody changed; owned child retired")
+            ||session.child.is_some()||session.origin.requests()!=before
+            ||session.presentation().phase!=Phase::Idle||!listener_closed(42424)
+            ||store.load().map_err(fail)?!=saved{
+            return Err("changed installed lifecycle did not refuse and retire exact child");
+        }
+        require_port_free(42424)?;
+        println!("WEAVE_INSTALLED_LIFECYCLE_CHANGED_REFUSED no-additional-local-request exact-owned-child-retired listener-closed");
+        return Ok(());
+    }
     let refused=match mode {
         "missing"=>Some(State::Missing),
         "unsafe"=>Some(State::UnsafeCustody),

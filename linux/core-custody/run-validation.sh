@@ -109,6 +109,34 @@ validator=''
 cat "$work/changed.log"
 grep -Fxq 'WEAVE_INSTALLED_VALIDATION_CHANGED_REFUSED same-bytes-new-inode before-execution' "$work/changed.log"
 run_case fresh-handle validate "$validated"
+run_case lifecycle lifecycle 'WEAVE_INSTALLED_LIFECYCLE_NATIVE_OK exact-saved-profile-switch collision-no-probe own-child-reaped recovery snapshot-unchanged'
+
+# Hold a real installed child with verified local response, replace its fixed
+# package pathname with identical verified bytes, then require the common
+# lifecycle to refuse further probes and reap exactly that owned child.
+setpriv --reuid=10001 --regid=10001 --clear-groups --no-new-privs \
+  env HOME="$work/home" XDG_CONFIG_HOME="$work/config" WEAVE_SMOKE_ROOT="$work" \
+  /fixture/installed-validation-check lifecycle-changed >"$work/lifecycle-changed.log" 2>&1 &
+validator=$!
+ready=0
+for _ in $(seq 1 100); do
+  if grep -Fxq 'WEAVE_INSTALLED_LIFECYCLE_HELD verified-owned-child' "$work/lifecycle-changed.log"; then ready=1; break; fi
+  sleep .1
+done
+if [[ "$ready" != 1 ]]; then cat "$work/lifecycle-changed.log"; exit 1; fi
+before="$(stat -c '%d:%i' "$path")"
+install -m 755 "$backup" "$path.r22-replacement"
+mv -T -- "$path.r22-replacement" "$path"
+test "$(stat -c '%d:%i' "$path")" != "$before"
+check_package ci2
+(umask 077; printf 'continue\n' >"$work/installed-lifecycle-continue.tmp")
+chown 10001:10001 "$work/installed-lifecycle-continue.tmp"
+mv -T "$work/installed-lifecycle-continue.tmp" "$work/installed-lifecycle-continue"
+if ! wait "$validator"; then cat "$work/lifecycle-changed.log"; exit 1; fi
+validator=''
+cat "$work/lifecycle-changed.log"
+grep -Fxq 'WEAVE_INSTALLED_LIFECYCLE_CHANGED_REFUSED no-additional-local-request exact-owned-child-retired listener-closed' "$work/lifecycle-changed.log"
+run_case lifecycle-fresh lifecycle 'WEAVE_INSTALLED_LIFECYCLE_NATIVE_OK exact-saved-profile-switch collision-no-probe own-child-reaped recovery snapshot-unchanged'
 dpkg -r "$pkg"
 test ! -e "$path" && test ! -e "$identity"
 run_case removed missing 'WEAVE_INSTALLED_VALIDATION_REFUSED Missing before-execution'
