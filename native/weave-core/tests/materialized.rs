@@ -1,4 +1,6 @@
-use weave_core::{InvalidLine, MaterializedEntries, MaterializedError, MaterializedRuleSet, Policy};
+use weave_core::{
+    InvalidLine, MaterializedEntries, MaterializedError, MaterializedRuleSet, Policy,
+};
 
 #[test]
 fn materialized_domain_and_literal_ip_sets_keep_rule_order() {
