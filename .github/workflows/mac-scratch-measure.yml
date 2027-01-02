@@ -15,7 +15,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { kind: soak, nodes: 600, minutes: 10, stacks: '', os: xcode-27 }
+          - { kind: states, nodes: 3000, minutes: 0, stacks: '', os: xcode-27 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     steps:
@@ -23,6 +23,7 @@ jobs:
       - run: gh run download "$(cat scratch/MEASURE)" -n new-app -D "$RUNNER_TEMP/new" && find "$RUNNER_TEMP/new" -name '*.zip'
       - shell: bash {0}
         run: |
+          exec > >(tee "$RUNNER_TEMP/result.txt") 2>&1
           mkdir -p "$RUNNER_TEMP/old" "$RUNNER_TEMP/m"
           gh release download macos-v0.5.4 -p '*.zip' -D "$RUNNER_TEMP/old"; ditto -x -k "$(find "$RUNNER_TEMP/old" -name '*.zip')" "$RUNNER_TEMP/old"
           ditto -x -k "$(find "$RUNNER_TEMP/new" -name '*.zip')" "$RUNNER_TEMP/new"
@@ -35,3 +36,17 @@ jobs:
             awk '/^echo .app,state,process/ { while ((getline line < "scratch/soak.sh") > 0) print line; exit } { print }' macos/measure-resources.sh > macos/soak.sh
             bash macos/soak.sh "$RUNNER_TEMP/m" "Weave-new=$RUNNER_TEMP/new/Weave.app"
           fi
+      - if: always()
+        run: sleep 3; cp "$RUNNER_TEMP"/m/*.csv "$RUNNER_TEMP"/ 2>/dev/null || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: result-${{ matrix.kind }}-${{ matrix.os }}
+          path: ${{ runner.temp }}/result.txt
+  print:
+    needs: measure
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+      - run: for f in */result.txt; do echo "##### $f"; cat "$f"; done
