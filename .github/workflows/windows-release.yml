@@ -61,7 +61,7 @@ jobs:
           path: ${{ runner.temp }}/release
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         if: steps.version.outputs.publish == 'true'
         with:
           dotnet-version: '10.0.x'

@@ -69,7 +69,7 @@ jobs:
           name: Weave-Windows-setup-boundary-tests
           path: windows/artifacts/setup-boundary-tests/
           if-no-files-found: warn
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
       - uses: microsoft/setup-msbuild@v2
