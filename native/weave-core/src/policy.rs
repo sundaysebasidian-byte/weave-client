@@ -514,12 +514,14 @@ impl Policy {
                 };
                 match materialized.take(name, no_resolve).ok_or(bad)? {
                     materialized::Taken::Domain(entries) => {
-                        for (kind, name) in entries {
+                        for entry in entries {
+                            let (kind, name) = domain_pattern::parse(entry).ok_or(bad)?;
                             policy.insert_domain_pattern(kind, name, hit);
                         }
                     }
                     materialized::Taken::Ip(entries) => {
-                        for (addr, length) in entries {
+                        for entry in entries {
+                            let (addr, length) = materialized::parse_ip(entry).ok_or(bad)?;
                             let nets = if addr.is_ipv4() {
                                 &mut policy.v4
                             } else {
@@ -531,7 +533,7 @@ impl Policy {
                     materialized::Taken::Classical(entries) => {
                         use materialized::ClassicalEntry;
                         for entry in entries {
-                            match entry {
+                            match ClassicalEntry::parse(entry).ok_or(bad)? {
                                 ClassicalEntry::Domain { suffix, name } => {
                                     let index = if suffix {
                                         &mut policy.suffix

@@ -35,7 +35,7 @@ pub(super) enum ClassicalEntry {
 }
 
 impl ClassicalEntry {
-    fn parse(entry: &str) -> Option<Self> {
+    pub(super) fn parse(entry: &str) -> Option<Self> {
         if !entry.bytes().all(|b| (32..=126).contains(&b)) {
             return None;
         }
@@ -117,22 +117,30 @@ pub enum MaterializedError {
     Policy(InvalidLine),
 }
 
-enum Set {
-    Domain(Option<Vec<(domain_pattern::Kind, String)>>),
-    Ip(Option<Vec<(IpAddr, u32)>>),
-    Classical(Option<Vec<ClassicalEntry>>),
+enum Set<'a> {
+    Domain(Option<&'a [&'a str]>),
+    Ip(Option<&'a [&'a str]>),
+    Classical(Option<&'a [&'a str]>),
 }
 
-pub(super) enum Taken {
-    Domain(Vec<(domain_pattern::Kind, String)>),
-    Ip(Vec<(IpAddr, u32)>),
-    Classical(Vec<ClassicalEntry>),
+pub(super) enum Taken<'a> {
+    Domain(&'a [&'a str]),
+    Ip(&'a [&'a str]),
+    Classical(&'a [&'a str]),
     Repeated,
+}
+
+pub(super) fn parse_ip(value: &str) -> Option<(IpAddr, u32)> {
+    let (addr, len) = value.split_once('/')?;
+    let addr: IpAddr = addr.parse().ok()?;
+    let len: u32 = len.parse().ok()?;
+    network_key(addr, len)?;
+    Some((addr, len))
 }
 
 #[derive(Default)]
 pub(super) struct Prepared<'a> {
-    sets: HashMap<&'a str, Set>,
+    sets: HashMap<&'a str, Set<'a>>,
 }
 
 impl<'a> Prepared<'a> {
@@ -204,37 +212,29 @@ impl<'a> Prepared<'a> {
                 bytes += value.len();
             }
         }
-        // Check the entire shape and resource budget before allocating parsed
-        // entries. No part of a malformed provider is published.
+        // Validate the entire payload in original order, including unused
+        // sets, before policy compilation. Retain only borrowed immutable
+        // descriptors, not a second full parsed copy of every entry.
         let mut out = Self::default();
         for (index, set) in inputs().enumerate() {
-            let mut prepared = match set.kind {
-                Kind::Domain => Set::Domain(Some(Vec::new())),
-                Kind::Ip => Set::Ip(Some(Vec::new())),
-                Kind::Classical => Set::Classical(Some(Vec::new())),
-            };
             for (entry, value) in set.entries.iter().enumerate() {
-                let bad = MaterializedError::InvalidEntry {
-                    set: index + 1,
-                    entry: entry + 1,
+                let valid = match set.kind {
+                    Kind::Domain => domain_pattern::parse(value).is_some(),
+                    Kind::Ip => parse_ip(value).is_some(),
+                    Kind::Classical => ClassicalEntry::parse(value).is_some(),
                 };
-                match &mut prepared {
-                    Set::Domain(Some(values)) => {
-                        values.push(domain_pattern::parse(value).ok_or(bad)?);
-                    }
-                    Set::Ip(Some(values)) => {
-                        let (addr, len) = value.split_once('/').ok_or(bad)?;
-                        let addr: IpAddr = addr.parse().map_err(|_| bad)?;
-                        let len: u32 = len.parse().map_err(|_| bad)?;
-                        network_key(addr, len).ok_or(bad)?;
-                        values.push((addr, len));
-                    }
-                    Set::Classical(Some(values)) => {
-                        values.push(ClassicalEntry::parse(value).ok_or(bad)?);
-                    }
-                    _ => unreachable!("new prepared set owns its entries"),
+                if !valid {
+                    return Err(MaterializedError::InvalidEntry {
+                        set: index + 1,
+                        entry: entry + 1,
+                    });
                 }
             }
+            let prepared = match set.kind {
+                Kind::Domain => Set::Domain(Some(set.entries)),
+                Kind::Ip => Set::Ip(Some(set.entries)),
+                Kind::Classical => Set::Classical(Some(set.entries)),
+            };
             out.sets.insert(set.name, prepared);
         }
         Ok(out)
@@ -242,7 +242,7 @@ impl<'a> Prepared<'a> {
 
     // A later reference to an identical immutable set cannot beat its first
     // reference. Validate reference type and exit before discarding a repeat.
-    pub(super) fn take(&mut self, name: &str, no_resolve: bool) -> Option<Taken> {
+    pub(super) fn take(&mut self, name: &str, no_resolve: bool) -> Option<Taken<'a>> {
         match (self.sets.get_mut(name)?, no_resolve) {
             (Set::Domain(entries), false) => {
                 Some(entries.take().map_or(Taken::Repeated, Taken::Domain))

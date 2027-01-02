@@ -211,3 +211,69 @@ fn repeated_materialized_set_references_keep_the_first_outlet() {
     assert_eq!(policy.route("n9999.test", 443), Some("REJECT"));
     assert_eq!(policy.route("n10000.test", 443), Some("DIRECT"));
 }
+
+#[test]
+fn borrowed_materialized_preparation_preserves_validation_and_ownership() {
+    use weave_core::MaterializedClassicalRuleSet;
+    let domain = ["exact.test", "*.one.test"];
+    let bad_domain = ["a.test", "a.*.test"];
+    let bad_classical = ["DOMAIN,unused.test", "PROCESS-NAME,unknown"];
+    let domains = [MaterializedRuleSet {
+        name: "domains",
+        entries: MaterializedEntries::Domain(&domain),
+    }];
+    let unused = [MaterializedClassicalRuleSet {
+        name: "unused",
+        entries: &bad_classical,
+    }];
+    assert_eq!(
+        Policy::compile_materialized_with_classical(
+            "RULE-SET,domains,DIRECT\nMATCH,REJECT",
+            &domains,
+            &unused,
+        )
+        .err(),
+        Some(MaterializedError::InvalidEntry { set: 2, entry: 2 })
+    );
+    let invalid_domains = [MaterializedRuleSet {
+        name: "domains",
+        entries: MaterializedEntries::Domain(&bad_domain),
+    }];
+    assert_eq!(
+        Policy::compile_materialized_with_classical(
+            "MATCH,REJECT",
+            &invalid_domains,
+            &unused,
+        )
+        .err(),
+        Some(MaterializedError::InvalidEntry { set: 1, entry: 2 })
+    );
+    let bad_name = [MaterializedClassicalRuleSet {
+        name: "bad/name",
+        entries: &bad_classical,
+    }];
+    assert_eq!(
+        Policy::compile_materialized_with_classical("MATCH,REJECT", &invalid_domains, &bad_name)
+            .err(),
+        Some(MaterializedError::InvalidSet(2))
+    );
+
+    let policy = {
+        let owned = String::from("DOMAIN,exact.test");
+        let rows = [owned.as_str(), "DST-PORT,443"];
+        let classical = [MaterializedClassicalRuleSet {
+            name: "classical",
+            entries: &rows,
+        }];
+        Policy::compile_materialized_with_classical(
+            "RULE-SET,domains,REJECT\nRULE-SET,classical,DIRECT\nRULE-SET,domains,DIRECT\nMATCH,REJECT",
+            &domains,
+            &classical,
+        )
+        .unwrap()
+    };
+    assert_eq!(policy.route("exact.test", 443), Some("REJECT"));
+    assert_eq!(policy.route("a.one.test", 443), Some("REJECT"));
+    assert_eq!(policy.route("other.test", 443), Some("DIRECT"));
+    assert_eq!(policy.route("other.test", 80), Some("REJECT"));
+}
