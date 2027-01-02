@@ -76,30 +76,39 @@ struct PaletteArtwork: View {
     }
 
     @MainActor static func rasterImage(_ palette: WeavePalette, size: CGSize, width: Int, height: Int) -> CGImage? {
-        guard width > 0, height > 0, size.width.isFinite, size.height.isFinite,
-              size.width > 0, size.height > 0,
-              let space = CGColorSpace(name: CGColorSpace.sRGB),
-              let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
-                                      bytesPerRow: 0, space: space,
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue |
-                                          CGBitmapInfo.byteOrder32Big.rawValue) else { return nil }
-        // The artboard uses SwiftUI's top-left point coordinate convention.
-        context.translateBy(x: 0, y: CGFloat(height))
-        context.scaleBy(x: CGFloat(width) / size.width, y: -CGFloat(height) / size.height)
-        context.setAllowsAntialiasing(true)
-        context.setShouldAntialias(true)
-        let bitmap = PaletteBitmapDrawing(context: context, colorSpace: space)
-        let surface = PaletteInkSurface(bitmap)
-        if palette == .system {
-            draw(.light, on: surface, size: size)
-            context.saveGState()
-            context.clip(to: CGRect(x: size.width / 2, y: 0, width: size.width / 2, height: size.height))
-            draw(.dark, on: surface, size: size)
-            context.restoreGState()
-        } else {
-            draw(palette, on: surface, size: size)
-        }
-        return bitmap.failed ? nil : context.makeImage()
+        guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0,
+              let plan = PaletteRasterBufferPlan.make(width: width, height: height),
+              let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        let format = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+        // The temporary context/image is local to this one cache miss. The
+        // original artboard coordinates and gradient paths are unchanged.
+        let sampled: CGImage? = {
+            guard let context = CGContext(data: nil, width: plan.sampleWidth, height: plan.sampleHeight,
+                                          bitsPerComponent: 8, bytesPerRow: plan.sampleStride,
+                                          space: space, bitmapInfo: format) else { return nil }
+            context.translateBy(x: 0, y: CGFloat(plan.sampleHeight))
+            context.scaleBy(x: CGFloat(plan.sampleWidth) / size.width, y: -CGFloat(plan.sampleHeight) / size.height)
+            context.setAllowsAntialiasing(true)
+            context.setShouldAntialias(true)
+            let bitmap = PaletteBitmapDrawing(context: context, colorSpace: space)
+            let surface = PaletteInkSurface(bitmap)
+            if palette == .system {
+                draw(.light, on: surface, size: size)
+                context.saveGState()
+                context.clip(to: CGRect(x: size.width / 2, y: 0, width: size.width / 2, height: size.height))
+                draw(.dark, on: surface, size: size)
+                context.restoreGState()
+            } else {
+                draw(palette, on: surface, size: size)
+            }
+            return bitmap.failed ? nil : context.makeImage()
+        }()
+        guard let sampled,
+              let output = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                     bytesPerRow: plan.outputStride, space: space, bitmapInfo: format) else { return nil }
+        output.interpolationQuality = .high
+        output.draw(sampled, in: CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(height)))
+        return output.makeImage()
     }
 
     nonisolated private static func draw(_ palette: WeavePalette, on context: PaletteInkSurface, size: CGSize) {
