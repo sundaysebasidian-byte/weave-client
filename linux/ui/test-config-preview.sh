@@ -55,6 +55,7 @@ echo "WEAVE_CONFIG_PREVIEW_OS_INPUT_OK Alt+P unchanged-local-state"
 
 # Actual native chooser journey. Only fresh, non-secret synthetic data is used.
 valid="$work/weave-valid-template.yaml"
+reordered="$work/weave-reordered-template.yaml"
 bad="$work/weave-unsupported-template.yaml"
 large="$work/weave-oversize-template.yaml"
 cat >"$valid" <<'YAML'
@@ -69,10 +70,12 @@ tun:
 dns:
   enable: false
 YAML
+printf '%s\r\n' 'dns:' '  enable: false' '' 'mode: direct' 'log-level: error' 'allow-lan: false' 'bind-address: 127.0.0.1' 'tun:' '  enable: false' 'ipv6: false' >"$reordered"
+printf '%s' 'mixed-port: 42424' >>"$reordered"
 cat "$valid" >"$bad"
 printf '%s\n' 'secret: TEST_ONLY' >>"$bad"
 head -c 257 /dev/zero | tr '\000' x >"$large"
-input_before="$(sha256sum "$valid" "$bad" "$large")"
+input_before="$(sha256sum "$valid" "$reordered" "$bad" "$large")"
 app_state() {
   if [[ -d "$XDG_CONFIG_HOME/weave-linux-prototype" ]]; then
     find "$XDG_CONFIG_HOME/weave-linux-prototype" -type f -print0 | sort -z | xargs -0 -r sha256sum
@@ -118,7 +121,7 @@ wait_result() {
   return 1
 }
 select_file() {
-  local path="$1" expected="$2" previous
+  local path="$1" expected="$2" selection="${3:-$2}" previous
   previous="$(grep -c "^WEAVE_CONFIG_FILE_PREVIEW_RESULT " "$work/preview.log" || true)"
   echo "WEAVE_CONFIG_CHOOSER_STAGE select-$expected"
   open_chooser
@@ -145,12 +148,13 @@ select_file() {
     xdotool key --clearmodifiers Return
   fi
   wait_result "$expected" "$previous"
-  grep -Fxq "WEAVE_CONFIG_FILE_SELECTION $expected" "$work/preview.log"
+  test "$(grep '^WEAVE_CONFIG_FILE_SELECTION ' "$work/preview.log" | tail -n 1)" = "WEAVE_CONFIG_FILE_SELECTION $selection"
   kill "$clip_pid" 2>/dev/null || true; wait "$clip_pid" 2>/dev/null || true
   clip_pid=''
   sleep .3
 }
 select_file "$valid" verified
+select_file "$reordered" verified verified-reordered
 select_file "$bad" unsupported
 select_file "$large" too-large
 echo WEAVE_CONFIG_CHOOSER_STAGE cancel
@@ -159,8 +163,8 @@ open_chooser
 xdotool key --clearmodifiers Escape
 wait_result cancelled "$previous"
 test "$(app_state)" = "$app_before"
-test "$(sha256sum "$valid" "$bad" "$large")" = "$input_before"
-for forbidden in TEST_ONLY "$valid" "$bad" "$large"; do
+test "$(sha256sum "$valid" "$reordered" "$bad" "$large")" = "$input_before"
+for forbidden in TEST_ONLY "$valid" "$reordered" "$bad" "$large"; do
   if grep -Fq "$forbidden" "$work/preview.log"; then
     echo 'unexpected raw input in application output' >&2
     exit 1
@@ -199,7 +203,7 @@ wait_marker() {
 xdotool key --clearmodifiers alt+m
 wait_marker 'WEAVE_TEMPLATE_LIST_READY count=0'
 test ! -e "$template_dir"
-select_file "$valid" verified
+select_file "$reordered" verified verified-reordered
 xdotool windowfocus "$window"
 xdotool key --clearmodifiers alt+s
 wait_marker 'WEAVE_TEMPLATE_SAVE_OK count=1'
@@ -208,6 +212,7 @@ test "$(stat -c %a "$template_dir")" = 700
 test "$(stat -c %a "$template_file")" = 600
 test "$(label_state)" = "$label_before"
 echo 'WEAVE_TEMPLATE_NATIVE_EXPLICIT_SAVE_OK exact-private-port-only'
+echo 'WEAVE_LOCAL_IMPORT_NORMALIZED_NATIVE_OK reordered-crlf-no-final-newline canonical-saved-port'
 
 close_app() {
   xdotool windowfocus "$window"
@@ -285,7 +290,7 @@ wait_marker 'WEAVE_TEMPLATE_LIST_READY count=0'
 close_app
 cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n') "$template_file"
 test "$(label_state)" = "$label_before"
-test "$(sha256sum "$valid" "$bad" "$large")" = "$input_before"
+test "$(sha256sum "$valid" "$reordered" "$bad" "$large")" = "$input_before"
 for log in "$work/preview.log" "$work/saved-prior.log" "$work/deleted-prior.log"; do
   grep '^WEAVE_TEMPLATE_' "$log"
 done

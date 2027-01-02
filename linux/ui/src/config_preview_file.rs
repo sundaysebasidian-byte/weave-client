@@ -20,7 +20,7 @@ fn same(a:&Metadata,b:&Metadata)->bool {
         && a.ctime()==b.ctime() && a.ctime_nsec()==b.ctime_nsec()
 }
 
-/// The caller supplies a user-selected native local path. Exact grammar only,
+/// The caller supplies a user-selected native local path. Bounded direct-loopback import grammar only,
 /// never arbitrary YAML, network access, config activation or credential output.
 pub fn preview_local(path: &Path) -> State {
     if !path.is_absolute() { return State::UnsafeFile; }
@@ -52,7 +52,7 @@ pub fn preview_local(path: &Path) -> State {
     if !same(&opened,&final_fd) || !same(&final_fd,&final_path) || n as u64!=final_fd.len() {
         return State::UnsafeFile;
     }
-    match FixtureConfig::parse(&storage[..n]) {
+    match FixtureConfig::parse_local_import(&storage[..n]) {
         Ok(config)=>State::Verified(config),
         Err(_)=>State::UnsupportedFormat,
     }
@@ -73,6 +73,11 @@ mod tests {
         fs::write(&good,valid.encode()).unwrap();
         assert_eq!(preview_local(&good),State::Verified(valid));
         assert_eq!(fs::read_to_string(&good).unwrap(),valid.encode());
+        let reordered=root.0.join("reordered.yaml");
+        let source="dns:\r\n  enable: false\r\ntun:\r\n  enable: false\r\nmode: direct\r\nlog-level: error\r\nallow-lan: false\r\nbind-address: 127.0.0.1\r\nipv6: false\r\nmixed-port: 42424";
+        fs::write(&reordered,source).unwrap();
+        assert_eq!(preview_local(&reordered),State::Verified(valid));
+        assert_eq!(fs::read(&reordered).unwrap(),source.as_bytes());
         let bad=root.0.join("bad.yaml");
         fs::write(&bad,format!("{}secret: TEST_ONLY\n",valid.encode())).unwrap();
         assert_eq!(preview_local(&bad),State::UnsupportedFormat);

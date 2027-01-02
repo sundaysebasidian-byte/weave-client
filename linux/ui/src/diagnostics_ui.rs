@@ -59,7 +59,7 @@ impl Diagnostics {
         page.append(&custody);
         let preview=super::card(10);
         preview.append(&super::section_title("离线配置预览"));
-        preview.append(&super::label("仅支持内置示例或同格式本地直连模板（不超过 256 字节）；不支持订阅、节点、凭据或通用 YAML。预览不会保存或启用配置；系统文件选择器可能保留最近访问记录。", "muted"));
+        preview.append(&super::label("仅支持内置示例或明确禁用扩展功能的本地直连模板（不超过 256 字节）。可调整字段顺序、空行和 LF/CRLF；不支持订阅、节点、凭据或通用 YAML。预览不会保存或启用配置；系统文件选择器可能保留最近访问记录。", "muted"));
         let preview_status=super::label("尚未预览。", "muted");
         preview_status.set_selectable(true);
         let preview_button=gtk::Button::with_label("预览内置配置 (Alt+P)");
@@ -235,8 +235,8 @@ impl Diagnostics {
         self.templates.set_preview(if let State::Verified(value)=result {Some(value)}else{None});
         self.templates.set_external_preview_busy(false);
         let (message, marker)=match result {
-            State::Verified(value)=>(format!("本地直连模板格式已核验\n监听：127.0.0.1:{}\n模式：直连；局域网、IPv6、TUN、DNS 均关闭。\n未运行、未保存、未检测网络。",value.port()),"verified"),
-            State::UnsupportedFormat=>("不支持此配置格式；仅接受同格式、不含凭据的直连模板。未运行、未保存。".into(),"unsupported"),
+            State::Verified(value)=>(format!("本地直连模板格式已核验（按规范格式预览）\n监听：127.0.0.1:{}\n模式：直连；局域网、IPv6、TUN、DNS 均关闭。\n未运行、未保存、未检测网络。",value.port()),"verified"),
+            State::UnsupportedFormat=>("不支持此配置格式；仅接受明确完整、不含凭据的直连模板。未运行、未保存。".into(),"unsupported"),
             State::TooLarge=>("文件超过 256 字节；未预览、未运行、未保存。".into(),"too-large"),
             State::UnsafeFile=>("无法确认安全的本地普通文件；未预览、未运行、未保存。".into(),"unsafe-file"),
             State::Unreadable=>("无法读取本地文件；未预览、未运行、未保存。".into(),"unreadable"),
@@ -260,7 +260,7 @@ impl Diagnostics {
         dialog.set_select_multiple(false);
         self.file_button.set_sensitive(false);
         self.preview_button.set_sensitive(false);
-        self.preview_status.set_text("请选择同格式本地直连模板。");
+        self.preview_status.set_text("请选择支持的本地直连模板。");
         let h=self.clone();
         dialog.connect_response(move |chooser,response| {
             let selected=if response==gtk::ResponseType::Accept { chooser.file() } else {None};
@@ -284,6 +284,7 @@ impl Diagnostics {
             if std::env::var("WEAVE_UI_SMOKE").ok().as_deref()==Some("config-preview") {
                 let test_root=std::path::PathBuf::from(std::env::var_os("WEAVE_SMOKE_ROOT").expect("guarded synthetic root"));
                 let marker=if path==test_root.join("weave-valid-template.yaml") { "verified" }
+                    else if path==test_root.join("weave-reordered-template.yaml") { "verified-reordered" }
                     else if path==test_root.join("weave-unsupported-template.yaml") { "unsupported" }
                     else if path==test_root.join("weave-oversize-template.yaml") { "too-large" }
                     else { "other" };
