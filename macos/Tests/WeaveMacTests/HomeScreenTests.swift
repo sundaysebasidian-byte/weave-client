@@ -587,6 +587,29 @@ struct HomeScreenTests {
             }.environmentObject(model), size: NSSize(width: 1080, height: 720), appearance: appearance,
                 to: directory.appendingPathComponent("checked-\(appearance == .aqua ? "light" : "dark").png"))
         }
+        let checking = NetworkCheckRun(exit: found, names: true, sites: answers, lookup: {
+            try? await Task.sleep(for: .seconds(60))
+            return (found, true)
+        })
+        checking.start(on: .stopped)
+        defer { checking.stop() }
+        model.removalGrace = .seconds(60)
+        model.removeFromRouting("example.com") { $0.rules.removeFirst() }
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            let suffix = appearance == .aqua ? "light" : "dark"
+            try await render(WeaveShell(destination: .constant(.diagnostics)) {
+                WeavePage {
+                    PageHeader(title: "检测")
+                    NetworkCheckView(run: checking)
+                }.padding(.top, 52)
+            }.environmentObject(model), size: NSSize(width: 1080, height: 720), appearance: appearance,
+                to: directory.appendingPathComponent("checking-again-\(suffix).png"))
+            try await render(WeaveShell(destination: .constant(.routes)) { RoutesView().padding(.top, 52) }
+                .environmentObject(model).environmentObject(vault),
+                size: NSSize(width: 1080, height: 720), appearance: appearance,
+                to: directory.appendingPathComponent("routes-removed-\(suffix).png"))
+        }
+        model.undoRemoval()
         let sheets: [(String, CGFloat, AnyView)] = [
             ("add", 480, AnyView(DirectSubscriptionImportSheet())),
             ("edit", 680, AnyView(SubscriptionEditorSheet(subscription: vault.subscriptions[0]))),
