@@ -170,10 +170,27 @@ impl Templates {
         if !self.manual_panel.is_sensitive(){return;}
         self.manual_panel.set_expanded(true);
         let h=self.clone();
-        glib::timeout_add_local_once(std::time::Duration::from_millis(80),move ||{
-            if !h.manual_input.is_sensitive(){return;}
-            h.manual_input.grab_focus();
-            if Self::smoke(){assert!(h.manual_input.has_focus());eprintln!("WEAVE_TEMPLATE_MANUAL_ENTRY_FOCUSED");}
+        let mut attempts=0;
+        glib::timeout_add_local(std::time::Duration::from_millis(50),move ||{
+            if !h.manual_input.is_sensitive()||!h.manual_panel.is_expanded(){return glib::ControlFlow::Break;}
+            attempts+=1;
+            if h.manual_input.is_mapped(){
+                h.manual_input.grab_focus();
+                // GtkEntry may delegate actual focus to its internal editable
+                // GtkText. Verify the exact focus subtree, not Entry::has_focus.
+                let entry=h.manual_input.clone().upcast::<gtk::Widget>();
+                let focused=h.manual_input.root().and_then(|root|root.focus())
+                    .is_some_and(|focus|focus==entry||focus.is_ancestor(&entry));
+                if focused{
+                    if Self::smoke(){eprintln!("WEAVE_TEMPLATE_MANUAL_ENTRY_FOCUSED");}
+                    return glib::ControlFlow::Break;
+                }
+            }
+            if attempts>=12{
+                if Self::smoke(){panic!("manual entry focus subtree unconfirmed mapped={}",h.manual_input.is_mapped());}
+                return glib::ControlFlow::Break;
+            }
+            glib::ControlFlow::Continue
         });
     }
     pub fn activate_manual_create(&self){self.manual_create.emit_clicked();}
