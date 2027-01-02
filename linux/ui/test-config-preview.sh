@@ -263,8 +263,13 @@ if command -v import >/dev/null && command -v convert >/dev/null; then
 fi
 xdotool windowfocus "$window"
 xdotool key --clearmodifiers alt+d
+wait_marker WEAVE_TEMPLATE_DELETE_KEY_CAPTURED
 wait_marker 'WEAVE_TEMPLATE_DELETE_ACTION ready=true selected=true'
 wait_marker WEAVE_TEMPLATE_DELETE_REVIEW_OK
+# Repeating the review shortcut still must not confirm deletion.
+xdotool key --clearmodifiers alt+d
+sleep .25
+if grep -Fxq WEAVE_TEMPLATE_DELETE_DISPATCH "$work/preview.log"; then exit 1; fi
 cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n42424\n') "$template_file"
 sleep .3
 xdotool key --clearmodifiers space

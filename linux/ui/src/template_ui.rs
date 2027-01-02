@@ -99,6 +99,9 @@ impl Templates {
     pub fn activate_list(&self){ self.manage.emit_clicked(); }
     pub fn activate_delete(&self){
         if Self::smoke(){eprintln!("WEAVE_TEMPLATE_DELETE_ACTION ready={} selected={}",self.delete.is_sensitive(),self.selected().is_some());}
+        // Alt+D can only request/re-focus review. A held/repeated shortcut
+        // must never act as the distinct destructive confirmation.
+        if self.delete_review.get().is_some(){self.delete.grab_focus();return;}
         self.delete.emit_clicked();
     }
     pub fn activate_apply(&self){ self.apply.emit_clicked(); }
@@ -250,8 +253,8 @@ impl Templates {
         let Some(port)=self.selected() else {return;};
         if self.delete_review.get()!=Some(port) {
             self.delete_review.set(Some(port));
-            self.delete.set_label(&format!("确认删除端口 {port} (Alt+D)"));
-            self.status.set_text("再次确认仅删除选中的本地模板。");
+            self.delete.set_label(&format!("确认删除端口 {port}（点击或空格）"));
+            self.status.set_text("点击确认或按空格，仅删除选中的本地模板。");
             self.delete.grab_focus();
             if Self::smoke() {assert!(self.delete.has_focus());eprintln!("WEAVE_TEMPLATE_DELETE_REVIEW_OK");}
             return;
