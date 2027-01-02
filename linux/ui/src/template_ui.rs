@@ -29,6 +29,7 @@ pub struct Templates {
     apply:gtk::Button,
     preflight:gtk::Button,
     preflight_status:gtk::Label,
+    manual_panel:gtk::Expander,
     manual_input:gtk::Entry,
     manual_create:gtk::Button,
     manual_replace:gtk::Button,
@@ -60,7 +61,9 @@ impl Templates {
         let preflight=gtk::Button::with_label("检查选中模板与本机核心");
         let preflight_status=super::label("尚未联合检查。","muted");
         panel.append(&preflight);panel.append(&preflight_status);
-        panel.append(&super::label("手动管理直连端口（1–65535），不会运行或启用连接。","muted"));
+        let manual_panel=gtk::Expander::new(Some("手动新建或修改直连端口"));
+        let manual_body=gtk::Box::new(gtk::Orientation::Vertical,8);
+        manual_body.append(&super::label("端口 1–65535，不会运行或启用连接。","muted"));
         let manual_input=gtk::Entry::new();
         manual_input.set_input_purpose(gtk::InputPurpose::Digits);
         manual_input.set_max_length(5);
@@ -72,14 +75,17 @@ impl Templates {
         manual_actions.set_homogeneous(true);manual_actions.append(&manual_create);manual_actions.append(&manual_replace);
         let manual_confirm=gtk::Button::with_label("确认修改（点击或空格）");
         let manual_status=super::label("输入端口后审阅；确认前不会保存。","muted");
-        panel.append(&manual_input);panel.append(&manual_actions);panel.append(&manual_confirm);panel.append(&manual_status);
+        manual_body.append(&manual_input);manual_body.append(&manual_actions);manual_body.append(&manual_confirm);manual_body.append(&manual_status);
+        manual_panel.set_child(Some(&manual_body));
+        manual_panel.set_expanded(false);
+        panel.append(&manual_panel);
         panel.set_visible(false);body.append(&panel);
         let status=super::label("尚未保存；查看列表不会创建资料。","muted");
         body.append(&status);
         let h=Self{store,preview:Rc::new(Cell::new(None)),external_preview_busy:Rc::new(Cell::new(false)),
             applied_port:Rc::new(Cell::new(None)),on_preview:Rc::new(on_preview),busy:Rc::new(Cell::new(false)),
             writing:Rc::new(Cell::new(false)),close_after:Rc::new(Cell::new(false)),window:Rc::new(glib::WeakRef::new()),
-            snapshot:Rc::new(RefCell::new(None)),delete_review:Rc::new(Cell::new(None)),save,manage,panel,list,delete,apply,preflight,preflight_status,manual_input,manual_create,manual_replace,manual_confirm,manual_status,manual_review:Rc::new(RefCell::new(None)),preflight_generation:Rc::new(Cell::new(0)),status};
+            snapshot:Rc::new(RefCell::new(None)),delete_review:Rc::new(Cell::new(None)),save,manage,panel,list,delete,apply,preflight,preflight_status,manual_panel,manual_input,manual_create,manual_replace,manual_confirm,manual_status,manual_review:Rc::new(RefCell::new(None)),preflight_generation:Rc::new(Cell::new(0)),status};
         {
             let this=h.clone();h.save.connect_clicked(move |_|this.save());
         }
@@ -94,6 +100,9 @@ impl Templates {
         }
         {
             let this=h.clone();h.preflight.connect_clicked(move |_|this.preflight());
+        }
+        {
+            let this=h.clone();h.manual_panel.connect_expanded_notify(move |panel|{if !panel.is_expanded(){this.clear_manual();}this.controls();});
         }
         {
             let this=h.clone();h.manual_input.connect_changed(move |_|{this.clear_manual();this.controls();});
@@ -131,7 +140,9 @@ impl Templates {
         self.delete.set_sensitive(ready&&self.panel.is_visible()&&self.selected().is_some());
         self.apply.set_sensitive(ready&&!self.external_preview_busy.get()&&self.panel.is_visible()&&self.selected().is_some());
         self.preflight.set_sensitive(ready&&!self.external_preview_busy.get()&&self.panel.is_visible()&&self.selected().is_some());
-        let manual=ready&&!self.external_preview_busy.get()&&self.panel.is_visible()&&self.snapshot.borrow().is_some();
+        let manual_available=ready&&!self.external_preview_busy.get()&&self.panel.is_visible()&&self.snapshot.borrow().is_some();
+        self.manual_panel.set_sensitive(manual_available);
+        let manual=manual_available&&self.manual_panel.is_expanded();
         self.manual_input.set_sensitive(manual);
         self.manual_create.set_sensitive(manual);
         self.manual_replace.set_sensitive(manual&&self.selected().is_some());
@@ -155,7 +166,16 @@ impl Templates {
         self.delete.emit_clicked();
     }
     pub fn activate_apply(&self){ self.apply.emit_clicked(); }
-    pub fn focus_manual(&self){if self.manual_input.is_sensitive(){self.manual_input.grab_focus();if Self::smoke(){assert!(self.manual_input.has_focus());eprintln!("WEAVE_TEMPLATE_MANUAL_ENTRY_FOCUSED");}}}
+    pub fn focus_manual(&self){
+        if !self.manual_panel.is_sensitive(){return;}
+        self.manual_panel.set_expanded(true);
+        let h=self.clone();
+        glib::timeout_add_local_once(std::time::Duration::from_millis(80),move ||{
+            if !h.manual_input.is_sensitive(){return;}
+            h.manual_input.grab_focus();
+            if Self::smoke(){assert!(h.manual_input.has_focus());eprintln!("WEAVE_TEMPLATE_MANUAL_ENTRY_FOCUSED");}
+        });
+    }
     pub fn activate_manual_create(&self){self.manual_create.emit_clicked();}
     pub fn activate_manual_replace(&self){self.manual_replace.emit_clicked();}
     pub fn set_external_preview_busy(&self,busy:bool){self.external_preview_busy.set(busy);self.controls();}
