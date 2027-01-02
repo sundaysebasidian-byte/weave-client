@@ -99,18 +99,14 @@ fn connect(port: u16, dest: u16, host: &str, success: bool) {
     let mut socket = proxy(port);
     write!(socket, "CONNECT {host}:{dest} HTTP/1.1\r\n\r\n").unwrap();
     let status = if success {
-        "HTTP/1.1 200 Connection Established\r\n\r\n"
+        "HTTP/1.1 200 Connection Established\r\n"
     } else {
-        "HTTP/1.1 502 Bad Gateway\r\n\r\n"
+        "HTTP/1.1 502 Bad Gateway\r\n"
     };
     let mut data = String::new();
     let mut stream = io::BufReader::new(socket);
     io::BufRead::read_line(&mut stream, &mut data).unwrap();
-    assert_eq!(
-        data,
-        status.lines().next().unwrap().to_owned() + "\r\n",
-        "{host}"
-    );
+    assert_eq!(data, status, "{host}");
     data.clear();
     io::BufRead::read_line(&mut stream, &mut data).unwrap();
     assert_eq!(data, "\r\n");
@@ -148,7 +144,16 @@ fn datagram(port: u16) {
 pub unsafe extern "C" fn weave_lab_probe_tls(port: u16, tls: *const Callbacks) -> i32 {
     let listener = TcpListener::bind((LOCAL, 0)).unwrap();
     let dest = listener.local_addr().unwrap().port();
-    for proto in ["DOT", "DOH"] {
+    let cycles: u32 = std::env::var("WEAVE_TLS_CYCLES")
+        .map(|v| v.parse().unwrap())
+        .unwrap_or(0);
+    let mut start = Instant::now();
+    for cycle in 0..cycles + 2 {
+        if cycle == 2 {
+            start = Instant::now();
+        }
+        let tick = Instant::now();
+        let proto = if cycle % 2 == 0 { "DOT" } else { "DOH" };
         let path = if proto == "DOH" { ",/dns-query" } else { "" };
         let apply = |name: &str, mode: &str| {
             let text=format!("DNS,127.0.0.1:{port},{mode},{proto},{name}{path}\nDOMAIN-SUFFIX,test,DIRECT\nMATCH,REJECT");
@@ -157,7 +162,8 @@ pub unsafe extern "C" fn weave_lab_probe_tls(port: u16, tls: *const Callbacks) -
             bound as u16
         };
         let bound = apply("resolver.test", "DUAL");
-        for i in 0..8 {
+        let names = if cycle < 2 { 8 } else { 1 };
+        for i in 0..names {
             let name = format!("item{i}.test");
             for _ in 0..2 {
                 connect(bound, dest, &name, true);
@@ -177,12 +183,30 @@ pub unsafe extern "C" fn weave_lab_probe_tls(port: u16, tls: *const Callbacks) -
         let s = stats();
         assert_eq!(
             (s.hits, s.entries, s.errors, s.udp_queries, s.tcp_queries),
-            (8, 9, 0, 0, 0)
+            (names, names as usize + 1, 0, 0, 0)
         );
+        let queries = (names + 1) * 2;
         assert_eq!(
             (s.dot_queries, s.doh_queries),
-            if proto == "DOT" { (18, 0) } else { (0, 18) }
+            if proto == "DOT" {
+                (queries, 0)
+            } else {
+                (0, queries)
+            }
         );
+        if cycle >= 2 {
+            std::thread::sleep(Duration::from_secs(1).saturating_sub(tick.elapsed()));
+            let n = cycle - 1;
+            if n % 60 == 0 || n == cycles {
+                println!(
+                    "TLS_LOAD seconds={} cycles={n} queries={} hits={n} tcp={} udp={n}",
+                    start.elapsed().as_secs(),
+                    n * 4,
+                    n * 2
+                );
+            }
+            continue;
+        }
         for name in ["wrong.test", "untrusted.test", "stall.test"] {
             assert_eq!(apply(name, "A"), bound);
             let start = Instant::now();

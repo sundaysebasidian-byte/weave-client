@@ -401,6 +401,7 @@ fn sweep(args: &[String]) {
                 &args[2]
             };
             let (child, addr) = start_proxy(program, dir, label, &rules(), "");
+            sleep(SETTLE);
             capacity(addr, dest, child.0.id(), round, label);
         }
     }

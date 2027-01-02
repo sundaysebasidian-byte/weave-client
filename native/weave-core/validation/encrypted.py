@@ -2,6 +2,7 @@
 from collections import Counter
 import ctypes as c
 from pathlib import Path
+import os
 import platform
 import socket
 import socketserver
@@ -12,6 +13,10 @@ import sys
 import tempfile
 import threading
 import time
+
+
+CYCLES = int(os.environ.get("WEAVE_TLS_CYCLES", "0"))
+assert 0 <= CYCLES <= 3600 and CYCLES % 2 == 0
 
 
 def contexts(directory):
@@ -25,16 +30,22 @@ def contexts(directory):
         ctx.load_cert_chain(directory / (cert + ".pem"), directory / "leaf.key")
         return ctx
 
+    # Avoid merging a machine's default CA extensions with explicit duplicates.
+    (directory / "lab.cnf").write_text(
+        "[req]\ndistinguished_name=subject\nx509_extensions=root\n[subject]\n"
+        "[root]\nbasicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\n"
+        "subjectKeyIdentifier=hash\n"
+    )
     (directory / "extensions").write_text(
         "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\n"
+        "subjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid\n"
         "extendedKeyUsage=serverAuth\nsubjectAltName=DNS:resolver.test,DNS:stall.test,DNS:untrusted.test\n"
     )
-    openssl("req", "-new", "-newkey", "rsa:2048", "-nodes", "-keyout", "leaf.key",
+    openssl("req", "-config", "lab.cnf", "-new", "-newkey", "rsa:2048", "-nodes", "-keyout", "leaf.key",
             "-subj", "/CN=resolver.test", "-out", "leaf.csr")
     for name in ("lab", "unknown"):
-        openssl("req", "-new", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
+        openssl("req", "-config", "lab.cnf", "-new", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
                 "-keyout", name + ".key", "-subj", "/CN=Weave Test " + name,
-                "-addext", "basicConstraints=critical,CA:TRUE", "-addext", "keyUsage=keyCertSign,cRLSign",
                 "-out", name + ".ca")
         openssl("x509", "-req", "-in", "leaf.csr", "-CA", name + ".ca", "-CAkey", name + ".key",
                 "-set_serial", "42", "-days", "1", "-extfile", "extensions", "-out", name + ".pem")
@@ -174,7 +185,7 @@ def run(directory, server):
         mapping = "tcp:" + str(port)
         subprocess.run(["adb", "reverse", mapping, mapping], check=True)
         subprocess.run(["adb", "push", ca, guest + "/lab.der"], check=True)
-        command = ["adb", "shell", f"CLASSPATH={guest}/classes.dex", "app_process", "/system/bin",
+        command = ["adb", "shell", f"WEAVE_TLS_CYCLES={CYCLES}", f"CLASSPATH={guest}/classes.dex", "app_process", "/system/bin",
                    "WeaveProbe", guest + "/libweave_lab.so", guest + "/libprobe.so",
                    str(port), guest + "/lab.der"]
     elif platform.system() == "Windows":
@@ -182,14 +193,13 @@ def run(directory, server):
                    '$ErrorActionPreference="Stop"; $env:PATH="$(Resolve-Path target/release/examples);$env:PATH"; '
                    'Add-Type -Path bridge/Probe.cs,bridge/DnsTls.cs; '
                    f"[DnsTls]::Test({port}, $env:WEAVE_TEST_CA)"]
-        import os
         os.environ["WEAVE_TEST_CA"] = str(ca)
     elif platform.system() == "Darwin":
         command = ["target/probe", str(port), str(ca)]
     else:
         linux(port, directory / "lab.ca")
         return
-    subprocess.run(command, check=True, timeout=90)
+    subprocess.run(command, check=True, timeout=90 + CYCLES*1.2)
 
 
 if __name__ == "__main__":
@@ -200,5 +210,6 @@ if __name__ == "__main__":
         finally:
             server.shutdown()
             print("TLS_FIXTURE", dict(server.counts), flush=True)
-        assert server.counts == {"DoH1": 9, "DoH28": 9, "DoT1": 9, "DoT28": 9,
+        expected = 9 + CYCLES
+        assert server.counts == {"DoH1": expected, "DoH28": expected, "DoT1": expected, "DoT28": expected,
                                  "wrong.test": 2, "untrusted.test": 2, "stall.test": 2}

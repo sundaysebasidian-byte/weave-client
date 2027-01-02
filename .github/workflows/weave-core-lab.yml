@@ -12,6 +12,8 @@ defaults:
   run:
     working-directory: native/weave-core
     shell: bash
+env:
+  WEAVE_TLS_CYCLES: ${{ contains(github.event.head_commit.message, '[tls-load]') && '900' || '0' }}
 jobs:
   soak:
     if: contains(github.event.head_commit.message, '[soak]')
@@ -40,7 +42,7 @@ jobs:
             target/release/examples/compare --soak target/release/weave-core target/soak 1800
           fi
   sweep:
-    if: contains(github.event.head_commit.message, '[sweep]')
+    if: contains(github.event.head_commit.message, '[sweep]') || contains(github.event.head_commit.message, '[tls-load]')
     runs-on: windows-2025
     timeout-minutes: 12
     steps:
@@ -70,7 +72,7 @@ jobs:
       matrix:
         os: [windows-2025, macos-15, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 12
+    timeout-minutes: 32
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -138,7 +140,7 @@ jobs:
           fi
   android:
     runs-on: ubuntu-24.04
-    timeout-minutes: 16
+    timeout-minutes: 36
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
