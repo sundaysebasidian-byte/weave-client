@@ -42,6 +42,7 @@ public final class DnsTls {
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeout);
         Socket raw = new Socket();
         try {
+            raw.setTcpNoDelay(true);
             raw.connect(new InetSocketAddress(InetAddress.getByName(ip), port), remaining(deadline));
             SSLSocket tls = (SSLSocket) factory.createSocket(raw, host, port, true);
             SSLParameters params = tls.getSSLParameters();

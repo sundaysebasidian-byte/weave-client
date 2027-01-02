@@ -58,6 +58,7 @@ public sealed class DnsTls
         try
         {
             using var budget = new CancellationTokenSource(timeout);
+            client.NoDelay = true;
             client.ConnectAsync(address, port, budget.Token).AsTask().GetAwaiter().GetResult();
             var stream = new SslStream(client.GetStream(), false);
             var options = new SslClientAuthenticationOptions {

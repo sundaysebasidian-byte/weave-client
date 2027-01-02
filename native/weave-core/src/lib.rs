@@ -258,8 +258,12 @@ fn accept_loop(
     limit: usize,
     senders: Vec<Arc<relay::Sender>>,
 ) -> io::Result<()> {
-    #[cfg(any(windows, target_os = "macos"))]
     let idle = Arc::new(Mutex::new(Vec::<std::sync::mpsc::Sender<Handshake>>::new()));
+    let retained = if cfg!(any(windows, target_os = "macos")) {
+        4
+    } else {
+        2
+    };
     for id in 0.. {
         let (stream, _) = listener.accept()?;
         let client = Arc::new(stream);
@@ -288,7 +292,6 @@ fn accept_loop(
             client,
             relay,
         };
-        #[cfg(any(windows, target_os = "macos"))]
         let started = {
             let ready = idle.lock().unwrap().pop();
             if let Some(worker) = ready {
@@ -306,7 +309,7 @@ fn accept_loop(
                             {
                                 let Some(pool) = pool.upgrade() else { break };
                                 let mut waiting = pool.lock().unwrap();
-                                if waiting.len() == 4 {
+                                if waiting.len() == retained {
                                     break;
                                 }
                                 waiting.push(tx);
@@ -318,8 +321,6 @@ fn accept_loop(
                     .is_ok()
             }
         };
-        #[cfg(all(unix, not(target_os = "macos")))]
-        let started = worker().spawn(move || job.run()).is_ok();
         if !started {
             shared.finish(id, Outcome::Failed);
         }

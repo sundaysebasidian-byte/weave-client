@@ -1,6 +1,7 @@
 #include <jni.h>
 #include <errno.h>
 #include <unistd.h>
+#include <pthread.h>
 #include "weave_lab.h"
 
 static const weave_tls_callbacks tls;
@@ -21,6 +22,11 @@ JNIEXPORT jint JNICALL Java_WeaveProbe_stop(JNIEnv *env, jclass cls) {
 
 static JavaVM *vm;
 static jclass provider;
+static pthread_key_t worker_attachment;
+
+static void detach_worker(void *value) {
+    (*vm)->DetachCurrentThread(vm);
+}
 static jmethodID start_tls, read_tls, close_tls, write_tls;
 
 JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *machine, void *reserved) {
@@ -39,30 +45,33 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *machine, void *reserved) {
     write_tls = (*env)->GetStaticMethodID(env, provider, "write", "(Ljavax/net/ssl/SSLSocket;[B)V");
     if (!write_tls) return JNI_ERR;
     close_tls = (*env)->GetStaticMethodID(env, provider, "close", "(Ljavax/net/ssl/SSLSocket;)V");
-    return close_tls ? JNI_VERSION_1_6 : JNI_ERR;
+    if (!close_tls || pthread_key_create(&worker_attachment, detach_worker)) return JNI_ERR;
+    return JNI_VERSION_1_6;
 }
 
 // A pooled connection can return to a different Rust worker, or be dropped
 // by the Java caller on reload. Never detach a JVM-owned thread.
-static JNIEnv *enter(int *attached) {
+static JNIEnv *enter(void) {
     JNIEnv *env;
-    *attached = 0;
     jint status = (*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6);
     if (status == JNI_OK) return env;
-    if (status != JNI_EDETACHED || (*vm)->AttachCurrentThread(vm, &env, NULL) != JNI_OK) return NULL;
-    *attached = 1;
+    if (status != JNI_EDETACHED || (*vm)->AttachCurrentThreadAsDaemon(vm, &env, NULL) != JNI_OK)
+        return NULL;
+    // Keep the attachment for this native worker, not for the movable socket.
+    if (pthread_setspecific(worker_attachment, env)) {
+        (*vm)->DetachCurrentThread(vm);
+        return NULL;
+    }
     return env;
 }
 
-static void leave(JNIEnv *env, int attached) {
+static void leave(JNIEnv *env) {
     if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
-    if (attached) (*vm)->DetachCurrentThread(vm);
 }
 
 static void *open_stream(const char *ip, uint16_t port, const char *host,
                          const uint8_t *data, uint32_t length, uint32_t timeout) {
-    int attached;
-    JNIEnv *env = enter(&attached);
+    JNIEnv *env = enter();
     if (!env) return NULL;
     jobject result = NULL;
     if ((*env)->PushLocalFrame(env, 4) < 0) goto done;
@@ -80,13 +89,12 @@ static void *open_stream(const char *ip, uint16_t port, const char *host,
 pop:
     (*env)->PopLocalFrame(env, NULL);
 done:
-    leave(env, attached);
+    leave(env);
     return result;
 }
 
 static int32_t read_stream(void *stream, uint8_t *data, uint32_t length, uint32_t timeout) {
-    int attached;
-    JNIEnv *env = enter(&attached);
+    JNIEnv *env = enter();
     if (!env) return -1;
     jint n = -1;
     jbyteArray bytes = (*env)->NewByteArray(env, (jsize)length);
@@ -97,13 +105,12 @@ static int32_t read_stream(void *stream, uint8_t *data, uint32_t length, uint32_
         if ((*env)->ExceptionCheck(env)) n = -1;
         (*env)->DeleteLocalRef(env, bytes);
     }
-    leave(env, attached);
+    leave(env);
     return n;
 }
 
 static int32_t write_stream(void *stream, const uint8_t *data, uint32_t length, uint32_t timeout) {
-    int attached;
-    JNIEnv *env = enter(&attached);
+    JNIEnv *env = enter();
     if (!env) return -1;
     jbyteArray bytes = (*env)->NewByteArray(env, (jsize)length);
     if (bytes) {
@@ -113,17 +120,16 @@ static int32_t write_stream(void *stream, const uint8_t *data, uint32_t length, 
         (*env)->DeleteLocalRef(env, bytes);
     }
     int status = bytes && !(*env)->ExceptionCheck(env) ? 0 : -1;
-    leave(env, attached);
+    leave(env);
     return status;
 }
 
 static void close_stream(void *stream) {
-    int attached;
-    JNIEnv *env = enter(&attached);
+    JNIEnv *env = enter();
     if (!env) return;
     (*env)->CallStaticVoidMethod(env, provider, close_tls, (jobject)stream);
     (*env)->DeleteGlobalRef(env, (jobject)stream);
-    leave(env, attached);
+    leave(env);
 }
 
 static const weave_tls_callbacks tls = {open_stream, read_stream, close_stream, write_stream};

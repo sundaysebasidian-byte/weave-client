@@ -48,9 +48,11 @@ private func openTLS(_ ip: UnsafePointer<CChar>?, _ port: UInt16, _ name: Unsafe
         }
         complete(valid)
     }, queue)
+    let tcp = NWProtocolTCP.Options()
+    tcp.noDelay = true
     let connection = NWConnection(host: NWEndpoint.Host(String(cString: ip!)),
                                   port: NWEndpoint.Port(rawValue: port)!,
-                                  using: NWParameters(tls: tls, tcp: NWProtocolTCP.Options()))
+                                  using: NWParameters(tls: tls, tcp: tcp))
     let sent = Signal<Bool>()
     if root != nil {
         connection.stateUpdateHandler = { state in
