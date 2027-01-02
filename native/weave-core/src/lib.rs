@@ -5,6 +5,8 @@
 mod darwin;
 mod dns;
 mod listener;
+mod host_frame;
+pub use host_frame::{check_host_frame, HostFrameError, MAX_HOST_FRAME};
 pub use dns::{DnsStats, DnsTls, Resolver, TlsStream};
 mod policy;
 #[allow(unsafe_code)]

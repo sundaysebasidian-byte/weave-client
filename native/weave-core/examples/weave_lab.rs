@@ -41,6 +41,36 @@ pub unsafe extern "C" fn weave_lab_check_tls_v2(
 }
 
 /// # Safety
+/// The non-null input must be readable and immutable for its declared length.
+/// The optional callback table must also be valid for this call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weave_lab_check_frame_v1(
+    bytes: *const u8,
+    length: usize,
+    callbacks: *const tls::Callbacks,
+) -> i32 {
+    use weave_core::{HostFrameError, MaterializedError, MAX_HOST_FRAME};
+    if length > MAX_HOST_FRAME {
+        return -2;
+    }
+    if bytes.is_null() || length == 0 {
+        return -1;
+    }
+    let frame = unsafe { std::slice::from_raw_parts(bytes, length) };
+    let tls =
+        unsafe { callbacks.as_ref() }.map(|value| Arc::new(*value) as Arc<dyn weave_core::DnsTls>);
+    match weave_core::check_host_frame(frame, tls) {
+        Ok(()) => 0,
+        Err(HostFrameError::Malformed) => -1,
+        Err(HostFrameError::Budget) => -2,
+        Err(HostFrameError::Materialized(MaterializedError::Policy(line))) => {
+            i32::try_from(line.0).ok().filter(|line| *line > 0).unwrap_or(-3)
+        }
+        Err(HostFrameError::Materialized(_)) => -3,
+    }
+}
+
+/// # Safety
 /// The input buffer and optional callback table must be valid during the call.
 /// Functions must remain loaded until stop and support simultaneous native workers.
 /// Stream handles must support serialized calls from different threads.

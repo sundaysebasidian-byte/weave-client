@@ -8,6 +8,9 @@ on:
       - 'native/weave-core/tests/policy.rs'
       - 'native/weave-core/tests/materialized.rs'
       - 'native/weave-core/src/lib.rs'
+      - 'native/weave-core/src/host_frame.rs'
+      - 'native/weave-core/tests/host_frame.rs'
+      - 'native/weave-core/validation/check_frame_abi.py'
       - 'native/weave-core/src/main.rs'
       - 'native/weave-core/examples/weave_lab.rs'
       - 'native/weave-core/bridge/weave_lab.h'
@@ -27,10 +30,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Preflight full offline research lint
+      - name: Exact formatting
         working-directory: native/weave-core
         run: |
           rustc --version
           cargo fmt --check
-          cargo clippy --offline --locked --all-targets -- -D warnings
-          cargo test --release --offline --locked --test policy --test check_cli --test materialized
+      - name: Offline native lint
+        if: ${{ !cancelled() }}
+        working-directory: native/weave-core
+        run: cargo clippy --offline --locked --all-targets -- -D warnings
+      - name: Offline native policy and frame regression
+        if: ${{ !cancelled() }}
+        working-directory: native/weave-core
+        run: cargo test --release --offline --locked --test policy --test check_cli --test materialized --test host_frame
+      - name: Owned synthetic frame ABI and exact Mac golden
+        if: ${{ !cancelled() }}
+        working-directory: native/weave-core
+        run: |
+          cargo build --release --offline --locked --example weave_lab
+          python3 validation/check_frame_abi.py

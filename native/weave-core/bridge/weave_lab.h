@@ -35,6 +35,11 @@ int32_t weave_lab_apply_tls_v2(const uint8_t *bytes, size_t length, const weave_
 // DNS configuration. Table and functions must be valid for the call; none
 // are invoked or retained. A null table means the standalone grammar.
 int32_t weave_lab_check_tls_v2(const uint8_t *bytes, size_t length, const weave_tls_callbacks *tls);
+// Compile-only WCP1 frame (little endian). 0 valid, positive invalid policy
+// line, -1 malformed, -2 frame/resource budget, -3 typed materialization or
+// non-line policy error. Non-null input/table must be valid readable immutable
+// memory for this call. No callback, listener, or instance change.
+int32_t weave_lab_check_frame_v1(const uint8_t *bytes, size_t length, const weave_tls_callbacks *tls);
 // Reload rules on a running listener. Retain only matching idle TLS streams.
 // Use full apply instead if network or TLS trust changes. Same callback lifetime.
 // Returns 0, -1 for invalid input or -2 when not running.
