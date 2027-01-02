@@ -9,7 +9,7 @@ dst="$PWD/target/vpn-test"
 mkdir -p "$dst"/{classes,lib/x86_64}
 javac --release 8 -classpath "$sdk" -d "$dst/classes" validation/vpn/VpnProbe.java bridge/DnsTls.java
 "$tools/d8" --release --min-api 26 --lib "$sdk" --output "$dst" \
-    "$dst"/classes/io/weave/lab/*.class "$dst"/classes/DnsTls.class
+    "$dst"/classes/io/weave/lab/*.class
 "$tools/aapt2" link --manifest validation/vpn/AndroidManifest.xml -I "$sdk" -o "$dst/base.apk"
 cp target/x86_64-linux-android/release/examples/{libprobe.so,libweave_lab.so} "$dst/lib/x86_64/"
 timeout=60
@@ -47,8 +47,10 @@ fi
         -alias fixture -keyalg RSA -keysize 2048 -validity 1 -dname 'CN=Temporary test only'
     "$tools/apksigner" sign --ks "$RUNNER_TEMP/vpn-test.p12" --ks-pass pass:localtest --out probe.apk aligned.apk
 )
-adb install -t "$dst/probe.apk"
+adb install --no-incremental -t "$dst/probe.apk"
 adb shell appops set io.weave.lab ACTIVATE_VPN allow
+adb shell appops get io.weave.lab ACTIVATE_VPN | tee "$dst/vpn-approval.log"
+grep -q 'ACTIVATE_VPN: allow' "$dst/vpn-approval.log"
 adb shell am start -W -n io.weave.lab/.VpnProbe
 for ((tick=0; tick<timeout; tick++)); do
     adb logcat -d -s WeaveTunTest:I AndroidRuntime:E > "$dst/output.log"

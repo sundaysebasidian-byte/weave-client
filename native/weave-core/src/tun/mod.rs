@@ -229,7 +229,7 @@ impl Tun {
     /// sessions retain their established sockets, including during a policy swap.
     pub fn apply_policy(&mut self, policy: Policy) {
         let e = &mut self.engine;
-        *e.shared.policy.write().unwrap() = Arc::new(policy);
+        e.shared.replace_policy(policy);
         e.pending.clear();
         e.queued_bytes = 0;
         e.fragments = fragment::Groups::default();
@@ -305,7 +305,21 @@ impl Tun {
     /// before starting the packet pump. Does not modify addresses or routes.
     #[cfg(target_os = "macos")]
     pub fn prepare_utun(&self, device: BorrowedFd<'_>) -> io::Result<()> {
-        crate::darwin::prepare_utun(device, self.engine.mtu)
+        const SOL_SOCKET: i32 = 0xffff;
+        const SO_RCVBUF: i32 = 0x1002;
+        const SYSPROTO_CONTROL: i32 = 2;
+        const UTUN_OPT_MAX_PENDING_PACKETS: i32 = 16;
+        const RECEIVE_BYTES: i32 = 512 * 1024;
+        // XNU pauses output once the packet count hits this independent limit
+        // (one by default), even with room in the socket receive buffer.
+        let pending = (RECEIVE_BYTES / 2 / (self.engine.mtu as i32 + 4)).min(64);
+        crate::darwin::set_option(device, SOL_SOCKET, SO_RCVBUF, RECEIVE_BYTES)?;
+        crate::darwin::set_option(
+            device,
+            SYSPROTO_CONTROL,
+            UTUN_OPT_MAX_PENDING_PACKETS,
+            pending,
+        )
     }
 
     /// Also wake on the host adapter. The caller keeps ownership and reads it.

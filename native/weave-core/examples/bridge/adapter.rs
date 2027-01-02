@@ -20,6 +20,41 @@ pub unsafe extern "C" fn weave_lab_tun_open_v2(
     let Some(policy) = (unsafe { compile(bytes, len, tls) }) else {
         return std::ptr::null_mut();
     };
+    start(policy, mtu, limit)
+}
+
+/// # Safety
+/// As for open_v2. The protection callback must outlive all workers. It
+/// borrows an open socket only until return and must never close it.
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weave_lab_tun_open_protected_v2(
+    bytes: *const u8,
+    len: usize,
+    tls: *const Callbacks,
+    mtu: usize,
+    limit: usize,
+    protect: Option<unsafe extern "C" fn(i32) -> i32>,
+) -> *mut Tun {
+    use std::os::fd::AsRawFd;
+    let (Some(policy), Some(protect)) = (unsafe { compile(bytes, len, tls) }, protect) else {
+        return std::ptr::null_mut();
+    };
+    start(
+        policy.with_socket_protector(move |fd| {
+            // SAFETY: the host keeps the callback alive and borrows the descriptor.
+            if unsafe { protect(fd.as_raw_fd()) } == 0 {
+                Ok(())
+            } else {
+                Err(std::io::ErrorKind::PermissionDenied.into())
+            }
+        }),
+        mtu,
+        limit,
+    )
+}
+
+fn start(policy: weave_core::Policy, mtu: usize, limit: usize) -> *mut Tun {
     match Tun::new(policy, mtu, limit) {
         Ok(tun) => Box::into_raw(Box::new(tun)),
         Err(_) => std::ptr::null_mut(),

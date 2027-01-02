@@ -27,16 +27,18 @@ static pthread_key_t worker_attachment;
 static void detach_worker(void *value) {
     (*vm)->DetachCurrentThread(vm);
 }
-static jmethodID start_tls, read_tls, close_tls, write_tls;
+static jmethodID start_tls, read_tls, close_tls, write_tls, protect_fd;
 
 JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *machine, void *reserved) {
     vm = machine;
     JNIEnv *env;
     if ((*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK) return JNI_ERR;
-    jclass cls = (*env)->FindClass(env, "DnsTls");
+    jclass cls = (*env)->FindClass(env, "io/weave/lab/DnsTls");
     if (!cls) return JNI_ERR;
     provider = (*env)->NewGlobalRef(env, cls);
     if (!provider) return JNI_ERR;
+    protect_fd = (*env)->GetStaticMethodID(env, provider, "protect", "(I)Z");
+    if (!protect_fd) return JNI_ERR;
     start_tls = (*env)->GetStaticMethodID(env, provider, "open",
         "(Ljava/lang/String;ILjava/lang/String;[BI)Ljavax/net/ssl/SSLSocket;");
     if (!start_tls) return JNI_ERR;
@@ -140,6 +142,15 @@ JNIEXPORT jint JNICALL Java_WeaveProbe_probeTls(JNIEnv *env, jclass cls, jint po
 
 
 // Android's nonblocking VpnService descriptor stays owned by ParcelFileDescriptor.
+static int32_t protect_socket(int fd) {
+    JNIEnv *env = enter();
+    if (!env) return -1;
+    jboolean ok = (*env)->CallStaticBooleanMethod(env, provider, protect_fd, (jint)fd);
+    int result = !(*env)->ExceptionCheck(env) && ok ? 0 : -1;
+    leave(env);
+    return result;
+}
+
 static int32_t write_frame(void *arg, const uint8_t *data, size_t length) {
     int fd = *(const int *)arg;
     return write(fd, data, length) == (ssize_t)length ? 0 : -1;
@@ -150,7 +161,7 @@ JNIEXPORT jlong JNICALL Java_io_weave_lab_VpnProbe_open(JNIEnv *env, jclass cls,
     jsize n = (*env)->GetArrayLength(env, input);
     jbyte *bytes = (*env)->GetByteArrayElements(env, input, NULL);
     if (!bytes) return 0;
-    weave_tun *t = weave_lab_tun_open_v2((const uint8_t *)bytes, (size_t)n, &tls, 1500, 128);
+    weave_tun *t = weave_lab_tun_open_protected_v2((const uint8_t *)bytes, (size_t)n, &tls, 1500, 128, protect_socket);
     (*env)->ReleaseByteArrayElements(env, input, bytes, JNI_ABORT);
     return (jlong)(intptr_t)t;
 }

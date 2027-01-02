@@ -86,6 +86,7 @@ struct PortRule {
 }
 
 pub struct Policy {
+    pub(crate) sockets: crate::sockets::Sockets,
     resolver: Option<crate::Resolver>,
     exits: Vec<(String, Exit)>,
     exact: HashMap<String, Hit>,
@@ -140,6 +141,13 @@ impl Host {
 }
 
 impl Policy {
+    pub(crate) fn install_sockets(&mut self, sockets: crate::sockets::Sockets) {
+        if let Some(resolver) = &mut self.resolver {
+            resolver.sockets = sockets.clone();
+        }
+        self.sockets = sockets;
+    }
+
     pub fn compile(text: &str) -> Result<Self, InvalidLine> {
         Self::compile_with_tls(text, None)
     }
@@ -152,6 +160,7 @@ impl Policy {
             return Err(InvalidLine(0));
         }
         let mut policy = Self {
+            sockets: crate::sockets::Sockets::default(),
             resolver: None,
             exits: vec![
                 ("DIRECT".into(), Exit::Direct),

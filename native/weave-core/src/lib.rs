@@ -8,6 +8,7 @@ pub use dns::{DnsStats, DnsTls, Resolver, TlsStream};
 mod policy;
 #[allow(unsafe_code)]
 mod random;
+mod sockets;
 pub use policy::{InvalidLine, Network, Policy};
 #[allow(unsafe_code)]
 mod ready;
@@ -58,6 +59,16 @@ impl Shared {
             state: Mutex::default(),
             drained: Condvar::new(),
         })
+    }
+
+    fn replace_policy(&self, mut policy: Policy) {
+        let mut current = self.policy.write().unwrap();
+        if current.sockets.protected() && !policy.sockets.protected() {
+            policy.install_sockets(current.sockets.clone());
+        }
+        let old = std::mem::replace(&mut *current, Arc::new(policy));
+        drop(current);
+        drop(old);
     }
 
     fn finish(&self, id: u64, outcome: Outcome) {
@@ -176,7 +187,7 @@ impl Core {
     }
 
     pub fn apply_policy(&self, policy: Policy) {
-        *self.shared.policy.write().unwrap() = Arc::new(policy);
+        self.shared.replace_policy(policy);
     }
 
     pub fn dns_stats(&self) -> Option<DnsStats> {

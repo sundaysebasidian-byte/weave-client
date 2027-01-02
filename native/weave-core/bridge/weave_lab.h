@@ -33,6 +33,12 @@ typedef struct {
     uint64_t udp_sent, udp_received, udp_dropped, dns_questions, link_control, echo_replies, ignored_multicast;
 } weave_tun_stats;
 weave_tun *weave_lab_tun_open_v2(const uint8_t *, size_t, const weave_tls_callbacks *, size_t mtu, size_t limit);
+#ifdef __ANDROID__
+// Borrow the socket before connect. Return 0 only after VpnService.protect
+// succeeds. This hook persists across apply. TLS callbacks protect their own sockets.
+weave_tun *weave_lab_tun_open_protected_v2(const uint8_t *, size_t, const weave_tls_callbacks *,
+                                           size_t mtu, size_t limit, int32_t (*protect_fd)(int));
+#endif
 int32_t weave_lab_tun_apply_v2(weave_tun *, const uint8_t *, size_t, const weave_tls_callbacks *);
 // One packet and zero timeout, or NULL, 0 and a poll timeout in milliseconds.
 // The writer receives borrowed frames and returns 0 on success. Do not re-enter.

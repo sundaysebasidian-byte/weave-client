@@ -209,7 +209,7 @@ pub(crate) fn dial(
     shared: &crate::Shared,
     policy: &crate::Policy,
 ) -> io::Result<TcpStream> {
-    let connect = |addr: SocketAddr| TcpStream::connect_timeout(&addr, HANDSHAKE);
+    let connect = |addr: SocketAddr| policy.sockets.tcp(addr, HANDSHAKE);
     match exit {
         Exit::Reject => Err(ErrorKind::PermissionDenied.into()),
         Exit::Socks(addr, _) | Exit::Http(addr) => connect(*addr),
@@ -229,6 +229,8 @@ pub(crate) fn dial(
                         .map(|ip| SocketAddr::new(*ip, target.port))
                         .collect::<Vec<_>>()
                         .into_iter()
+                } else if policy.sockets.protected() {
+                    return Err(ErrorKind::PermissionDenied.into());
                 } else {
                     (name.as_str(), target.port).to_socket_addrs()?
                 };
@@ -238,7 +240,7 @@ pub(crate) fn dial(
                     if remaining.is_zero() {
                         return Err(ErrorKind::TimedOut.into());
                     }
-                    match TcpStream::connect_timeout(&addr, remaining) {
+                    match policy.sockets.tcp(addr, remaining) {
                         Ok(stream) => return Ok(stream),
                         Err(e) => last = e,
                     }

@@ -324,6 +324,16 @@ fn truncated_udp_uses_length_framed_tcp() {
         })
         .unwrap();
     let p = policy(&s, "A");
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    let guards = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    let p = p.with_socket_protector({
+        let guards = guards.clone();
+        move |_| {
+            guards.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }
+    });
     let r = p.resolver().unwrap();
     thread::scope(|scope| {
         let call = scope.spawn(|| lookup(&p));
@@ -344,6 +354,8 @@ fn truncated_udp_uses_length_framed_tcp() {
         call.join().unwrap();
         lookup(&p);
     });
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    assert_eq!(guards.load(std::sync::atomic::Ordering::SeqCst), 2);
     assert_eq!(
         (r.stats().udp_queries, r.stats().tcp_queries, r.stats().hits),
         (1, 1, 1)

@@ -1,3 +1,5 @@
+package io.weave.lab;
+
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.net.InetAddress;
@@ -7,6 +9,8 @@ import java.net.SocketTimeoutException;
 import java.security.KeyStore;
 import java.security.cert.CertificateFactory;
 import java.util.Collections;
+import java.util.function.IntPredicate;
+import java.util.function.Predicate;
 import java.util.concurrent.TimeUnit;
 import javax.net.ssl.SNIHostName;
 import javax.net.ssl.SSLContext;
@@ -18,8 +22,22 @@ import javax.net.ssl.TrustManagerFactory;
 public final class DnsTls {
     private static SSLSocketFactory factory = (SSLSocketFactory) SSLSocketFactory.getDefault();
 
+    private static volatile IntPredicate protectFd;
+    private static volatile Predicate<Socket> protectTls;
+
+    // Install before opening the tunnel and clear after its workers exit.
+    static void protection(IntPredicate fds, Predicate<Socket> tls) {
+        protectFd = fds;
+        protectTls = tls;
+    }
+
+    static boolean protect(int fd) {
+        IntPredicate check = protectFd;
+        return check != null && check.test(fd);
+    }
+
     // Only the isolated app_process fixture changes trust, before starting the probe.
-    static void testRoot(String path) throws Exception {
+    public static void testRoot(String path) throws Exception {
         KeyStore roots = KeyStore.getInstance(KeyStore.getDefaultType());
         roots.load(null, null);
         try (FileInputStream in = new FileInputStream(path)) {
@@ -42,6 +60,8 @@ public final class DnsTls {
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeout);
         Socket raw = new Socket();
         try {
+            Predicate<Socket> check = protectTls;
+            if (check != null && !check.test(raw)) throw new IOException("TLS socket protection failed");
             raw.setTcpNoDelay(true);
             raw.connect(new InetSocketAddress(InetAddress.getByName(ip), port), remaining(deadline));
             SSLSocket tls = (SSLSocket) factory.createSocket(raw, host, port, true);

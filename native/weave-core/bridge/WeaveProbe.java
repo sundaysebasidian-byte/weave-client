@@ -1,3 +1,4 @@
+import io.weave.lab.DnsTls;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.net.Socket;

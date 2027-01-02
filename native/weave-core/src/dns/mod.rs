@@ -7,7 +7,7 @@ use packet::{Reply, A, AAAA};
 pub use secure::{DnsTls, TlsStream};
 use std::collections::HashMap;
 use std::io::{self, ErrorKind, Read, Write};
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream, UdpSocket};
+use std::net::{IpAddr, SocketAddr, TcpStream};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -97,6 +97,7 @@ impl Upstream {
 }
 
 pub struct Resolver {
+    pub(crate) sockets: crate::sockets::Sockets,
     upstreams: Vec<Upstream>,
     routes: routes::Patterns<usize>,
     real: routes::Patterns<()>,
@@ -112,6 +113,7 @@ impl Resolver {
         tls: Option<Arc<dyn DnsTls>>,
     ) -> Option<Self> {
         Some(Self {
+            sockets: crate::sockets::Sockets::default(),
             upstreams: vec![Upstream::new(server, mode, options, tls)?],
             routes: routes::Patterns::default(),
             real: routes::Patterns::default(),
@@ -198,6 +200,7 @@ impl Resolver {
                 let upstream = &self.upstreams[self.routes.get(name).unwrap_or(0)];
                 Query {
                     upstream,
+                    sockets: &self.sockets,
                     state: &self.state,
                 }
                 .query(name, deadline)
@@ -231,6 +234,7 @@ impl Resolver {
 }
 
 struct Query<'a> {
+    sockets: &'a crate::sockets::Sockets,
     upstream: &'a Upstream,
     state: &'a Mutex<State>,
 }
@@ -327,12 +331,7 @@ impl Query<'_> {
         }
         let id = crate::random::bytes()?;
         let q = packet::question(id, name, kind);
-        let udp = if self.upstream.server.is_ipv4() {
-            UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?
-        } else {
-            UdpSocket::bind((Ipv6Addr::UNSPECIFIED, 0))?
-        };
-        udp.connect(self.upstream.server)?;
+        let udp = self.sockets.udp(self.upstream.server)?;
         udp.set_write_timeout(Some(remaining(deadline)?))?;
         self.state.lock().unwrap().stats.udp_queries += 1;
         udp.send(&q)?;
@@ -353,7 +352,9 @@ impl Query<'_> {
             break;
         }
         self.state.lock().unwrap().stats.tcp_queries += 1;
-        let mut tcp = TcpStream::connect_timeout(&self.upstream.server, remaining(deadline)?)?;
+        let mut tcp = self
+            .sockets
+            .tcp(self.upstream.server, remaining(deadline)?)?;
         tcp.set_write_timeout(Some(remaining(deadline)?))?;
         let mut framed = (q.len() as u16).to_be_bytes().to_vec();
         framed.extend(q);

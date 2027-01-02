@@ -37,6 +37,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 // Test-only APK. Only this app's two synthetic prefixes enter the VPN.
 public final class VpnProbe extends Activity {
@@ -131,7 +132,19 @@ public final class VpnProbe extends Activity {
                         .addAddress("fdfe:dcba:9876:1::1", 112).addRoute("fdfe:dcba:9876:1::", 112)
                         .establish()) {
                         require(device != null, "VPN not established");
-                        test(device.getFd(), waitForAdapter());
+                        AtomicInteger approved = new AtomicInteger();
+                        DnsTls.protection(fd -> {
+                            if (!protect(fd)) return false;
+                            approved.incrementAndGet();
+                            return true;
+                        }, this::protect);
+                        try {
+                            test(device.getFd(), waitForAdapter());
+                        } finally {
+                            DnsTls.protection(null, null);
+                        }
+                        Log.i(TAG, "TUN_PROTECTED sockets=" + approved.get());
+                        require(approved.get() == 6, "TCP, UDP and DNS protection");
                     }
                     Log.i(TAG, "TUN_DEVICE_OK Android ipv4 ipv6 dns tcp udp VpnService");
                 } catch (Throwable failure) {

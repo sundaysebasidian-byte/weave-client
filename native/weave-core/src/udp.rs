@@ -5,7 +5,7 @@ use crate::{
     Network, Outcome, Policy, Shared,
 };
 use std::io::{self, ErrorKind};
-use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream, ToSocketAddrs, UdpSocket};
+use std::net::{Ipv4Addr, SocketAddr, TcpStream, ToSocketAddrs, UdpSocket};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
@@ -42,15 +42,10 @@ fn decode(packet: &[u8]) -> Option<(Target, &[u8])> {
     (target.port != 0).then_some((target, payload))
 }
 
-fn connected(remote: SocketAddr) -> io::Result<UdpSocket> {
-    let socket = if remote.is_ipv4() {
-        UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?
-    } else {
-        UdpSocket::bind((Ipv6Addr::UNSPECIFIED, 0))?
-    };
+fn connected(remote: SocketAddr, policy: &Policy) -> io::Result<UdpSocket> {
+    let socket = policy.sockets.udp(remote)?;
     #[cfg(target_vendor = "apple")]
     crate::darwin::udp_send_buffer(&socket)?;
-    socket.connect(remote)?;
     socket.set_nonblocking(true)?;
     Ok(socket)
 }
@@ -86,7 +81,7 @@ impl Path {
             let remote = SocketAddr::new(answer.ips[0], *port);
             // Preserve the local port and outstanding replies if the IP is unchanged.
             if self.socket.peer_addr()? != remote {
-                self.socket = connected(remote)?;
+                self.socket = connected(remote, policy)?;
                 header.truncate(3);
                 wire::encode(header, &Host::Ip(remote.ip()), *port);
             }
@@ -114,6 +109,9 @@ impl Path {
                             SocketAddr::new(answer.ips[0], target.port),
                             Some(answer.expires),
                         )
+                    }
+                    (Host::Name(_), None) if policy.sockets.protected() => {
+                        return Err(ErrorKind::PermissionDenied.into())
                     }
                     (Host::Name(name), None) => (
                         (name.as_str(), target.port)
@@ -184,7 +182,7 @@ impl Path {
         };
         Ok(Self {
             via,
-            socket: connected(remote)?,
+            socket: connected(remote, policy)?,
             used: Instant::now(),
             data_index: 0,
             control_index: None,
