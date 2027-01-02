@@ -23,6 +23,14 @@ echo "WEAVE_SMOKE_ROOT_GUARD_OK"
 for mode in wide narrow wide-cairo paper catalog catalog-narrow catalog-import diagnostics diagnostics-narrow diagnostics-clipboard diagnostics-invalid diagnostics-repair renderer-enable renderer-active; do
   renderer=()
   if [[ "$mode" == wide-cairo ]]; then renderer=(GSK_RENDERER=cairo); fi
+  if [[ "$mode" == diagnostics ]]; then
+    # This runner's synthetic configuration is reused between modes. Start
+    # the field-intent witness from an explicit distinct ordinary UI state.
+    prefs="$XDG_CONFIG_HOME/weave-linux-prototype/preferences"
+    test -f "$prefs"
+    printf 'dark=false\nreduced_motion=false\nlow_resource_renderer=false\n' >"$prefs"
+    test "$(stat -c %a "$prefs")" = 600
+  fi
   if [[ "$mode" == diagnostics-invalid || "$mode" == diagnostics-repair ]]; then
     prefs="$XDG_CONFIG_HOME/weave-linux-prototype/preferences"
     cp "$prefs" "$work/prior-preferences"
@@ -54,6 +62,7 @@ for mode in wide narrow wide-cairo paper catalog catalog-narrow catalog-import d
     continue
   fi
   if [[ "$mode" == diagnostics-repair ]]; then grep -Fq 'WEAVE_DIAGNOSTIC_PREFERENCES_REPAIR_OK' "$work/$mode.log"; fi
+  if [[ "$mode" == diagnostics ]]; then grep -Fq 'WEAVE_PREFERENCE_FIELD_INTENT_OK' "$work/$mode.log"; fi
   if [[ "$mode" == diagnostics-invalid || "$mode" == diagnostics-repair ]]; then grep -Fq 'WEAVE_DIAGNOSTIC_INVALID_PREFERENCES_OK' "$work/$mode.log"; fi
   if [[ "$mode" == diagnostics || "$mode" == diagnostics-narrow ]]; then grep -Fq 'WEAVE_DIAGNOSTIC_REPORT_OK display=X11' "$work/$mode.log"; fi
   if [[ "$mode" == renderer-active ]]; then grep -Fq "WEAVE_RENDERER_PREFERENCE_ACTIVE actual=GskCairoRenderer" "$work/$mode.log"; fi

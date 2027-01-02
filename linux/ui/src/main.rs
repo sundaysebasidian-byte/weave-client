@@ -1,7 +1,7 @@
 //! Native Linux design and workflow prototype. All runtime observations are
 //! explicit synthetic demonstrations. This program never creates a connection.
 use gtk::{gdk, gio, glib, prelude::*};
-use std::{cell::RefCell, fs, io::{self, Read, Write}, path::{Path, PathBuf}, rc::Rc};
+use std::{cell::{Cell, RefCell}, fs, io::{self, Read, Write}, path::{Path, PathBuf}, rc::Rc};
 use weave_linux_foundation::{DesktopState, Effect, Event, Phase, ProfileId, Request};
 mod catalog_ui;
 mod diagnostics_ui;
@@ -18,6 +18,23 @@ struct Preferences {
     dark: bool,
     reduced_motion: bool,
     low_resource_renderer: bool,
+}
+
+/// The user's explicit change, not a whole stale window snapshot.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum PreferenceChange {
+    Theme(bool),
+    ReducedMotion(bool),
+    LowResourceRenderer(bool),
+}
+impl PreferenceChange {
+    fn apply(self, prefs:&mut Preferences) {
+        match self {
+            Self::Theme(value)=>prefs.dark=value,
+            Self::ReducedMotion(value)=>prefs.reduced_motion=value,
+            Self::LowResourceRenderer(value)=>prefs.low_resource_renderer=value,
+        }
+    }
 }
 
 fn uid() -> io::Result<u32> {
@@ -133,6 +150,25 @@ impl Preferences {
         if result.is_err() { let _ = fs::remove_file(temp); }
         result
     }
+    /// Apply one explicit field to the latest validated settings under the
+    /// existing cooperative write lock. Return the complete durable result so
+    /// the UI can synchronize other fields without issuing another save.
+    fn save_change(path:&Path, change:PreferenceChange) -> io::Result<Self> {
+        let parent=Self::prepare_parent(path)?;
+        let _lock=Self::acquire_lock(parent)?;
+        let current=Self::read_checked(path)?;
+        let mut next=current.unwrap_or_default();
+        change.apply(&mut next);
+        if current!=Some(next) {
+            Self::write_locked(next,path,parent)?;
+        }
+        if Self::read_checked(path)?!=Some(next) {
+            return Err(io::Error::new(io::ErrorKind::InvalidData,"preference save not confirmed"));
+        }
+        Ok(next)
+    }
+    // Full replacement is kept only for the existing synthetic model fixtures.
+    #[cfg(test)]
     fn save(self, path: &Path) -> io::Result<()> {
         let parent = Self::prepare_parent(path)?;
         let _lock = Self::acquire_lock(parent)?;
@@ -359,16 +395,65 @@ fn selected_profile(selected: Option<glib::GString>) -> Option<ProfileId> {
     }
 }
 
-fn save_preferences(state: &Rc<RefCell<AppState>>, root: &gtk::Box, status: &gtk::Label, diagnostics: &diagnostics_ui::Diagnostics, repair: &gtk::Box) {
-    let prefs = state.borrow().preferences;
-    apply_prefs(root, prefs);
-    match preferences_path().map_or_else(
-        || Err(io::Error::new(io::ErrorKind::NotFound, "configuration directory unavailable")),
-        |path| prefs.save(&path),
-    ) {
-        Ok(()) => { status.set_text("已保存本地外观设置"); diagnostics.preference_result(true, PreferenceHealth::Readable); repair.set_visible(false); }
-        Err(_) => { status.set_text("保存未确认：请检查本地设置文件。当前界面暂时保留选择。"); let health = preferences_health(); diagnostics.preference_result(false, health); repair.set_visible(health == PreferenceHealth::Invalid); }
+/// A synchronized settings projection uses weak references to avoid adding
+/// a new control -> callback -> same control ownership cycle. Native signals
+/// emitted by programmatic synchronization are not user write intents.
+#[derive(Clone)]
+struct AppearanceControls {
+    theme: glib::WeakRef<gtk::ComboBoxText>,
+    motion: glib::WeakRef<gtk::ToggleButton>,
+    renderer: glib::WeakRef<gtk::ToggleButton>,
+    syncing: Rc<Cell<bool>>,
+}
+impl AppearanceControls {
+    fn new(theme:&gtk::ComboBoxText,motion:&gtk::ToggleButton,renderer:&gtk::ToggleButton)->Self {
+        Self { theme:theme.downgrade(), motion:motion.downgrade(), renderer:renderer.downgrade(), syncing:Rc::new(Cell::new(false)) }
     }
+    fn sync(&self,prefs:Preferences) {
+        if self.syncing.replace(true){return;}
+        if let Some(theme)=self.theme.upgrade() {
+            let selected=if prefs.dark{"dark"}else{"paper"};
+            if theme.active_id().as_deref()!=Some(selected){theme.set_active_id(Some(selected));}
+        }
+        if let Some(motion)=self.motion.upgrade() {
+            if motion.is_active()!=prefs.reduced_motion{motion.set_active(prefs.reduced_motion);}
+            motion.set_label(if prefs.reduced_motion{"减弱动效偏好：开"}else{"减弱动效偏好：关"});
+        }
+        if let Some(renderer)=self.renderer.upgrade() {
+            if renderer.is_active()!=prefs.low_resource_renderer{renderer.set_active(prefs.low_resource_renderer);}
+            renderer.set_label(if prefs.low_resource_renderer{"低资源渲染（重启生效）：开"}else{"低资源渲染（重启生效）：关"});
+        }
+        self.syncing.set(false);
+    }
+}
+fn save_preferences(change:PreferenceChange,state: &Rc<RefCell<AppState>>, root: &gtk::Box, status: &gtk::Label,
+    diagnostics: &diagnostics_ui::Diagnostics, repair: &gtk::Box, controls:&AppearanceControls, home:&Home)
+{
+    let before=state.borrow().preferences;
+    let mut selected=before;change.apply(&mut selected);
+    let result=preferences_path().map_or_else(
+        ||Err(io::Error::new(io::ErrorKind::NotFound,"configuration directory unavailable")),
+        |path|Preferences::save_change(&path,change));
+    let effective=match result{
+        Ok(saved)=>{
+            status.set_text(if saved==selected{"已保存本地外观设置"}else{"已保存本次外观选择；其他设置已同步为最新保存值。"});
+            diagnostics.preference_result(true,PreferenceHealth::Readable);
+            repair.set_visible(false);
+            saved
+        },
+        Err(_)=>{
+            status.set_text("保存未确认：请检查本地设置文件。当前界面暂时保留选择。");
+            let health=preferences_health();
+            diagnostics.preference_result(false,health);
+            repair.set_visible(health==PreferenceHealth::Invalid);
+            selected
+        },
+    };
+    state.borrow_mut().preferences=effective;
+    controls.sync(effective);
+    apply_prefs(root,effective);
+    if before.reduced_motion!=effective.reduced_motion{refresh(state,home);}
+    if before.dark!=effective.dark{home.strand.queue_draw();}
 }
 
 fn page(content: &gtk::Box) -> gtk::ScrolledWindow {
@@ -694,44 +779,30 @@ fn build(app: &gtk::Application) {
     about.append(&label("没有安装核心、没有真实连接、没有系统代理改动。此界面只用于本地可用性交互验证。", "muted"));
     settings.append(&about);
     stack.add_named(&page(&settings), Some("settings"));
+    let appearance_controls=AppearanceControls::new(&theme,&motion,&renderer_choice);
     {
-        let s = state.clone();
-        let root = root.clone();
-        let saved = saved.clone();
-        let art = home.strand.clone();
-        let diagnostics = diagnostics.clone();
-        let repair_panel = repair_panel.clone();
-        theme.connect_changed(move |combo| {
-            s.borrow_mut().preferences.dark = combo.active_id().as_deref() == Some("dark");
-            save_preferences(&s, &root, &saved, &diagnostics, &repair_panel);
-            art.queue_draw();
+        let s=state.clone();let root=root.clone();let saved=saved.clone();let diagnostics=diagnostics.clone();
+        let repair=repair_panel.clone();let controls=appearance_controls.clone();let home=home.clone();
+        theme.connect_changed(move |combo|{
+            if controls.syncing.get(){return;}
+            let change=match combo.active_id().as_deref(){Some("dark")=>PreferenceChange::Theme(true),Some("paper")=>PreferenceChange::Theme(false),_=>return};
+            save_preferences(change,&s,&root,&saved,&diagnostics,&repair,&controls,&home);
         });
     }
     {
-        let s = state.clone();
-        let root = root.clone();
-        let saved = saved.clone();
-        let diagnostics = diagnostics.clone();
-        let repair_panel = repair_panel.clone();
-        let home=home.clone();
-        motion.connect_toggled(move |control| {
-            control.set_label(if control.is_active() { "减弱动效偏好：开" } else { "减弱动效偏好：关" });
-            s.borrow_mut().preferences.reduced_motion = control.is_active();
-            save_preferences(&s, &root, &saved, &diagnostics, &repair_panel);
-            refresh(&s,&home);
+        let s=state.clone();let root=root.clone();let saved=saved.clone();let diagnostics=diagnostics.clone();
+        let repair=repair_panel.clone();let controls=appearance_controls.clone();let home=home.clone();
+        motion.connect_toggled(move |control|{
+            if controls.syncing.get(){return;}
+            save_preferences(PreferenceChange::ReducedMotion(control.is_active()),&s,&root,&saved,&diagnostics,&repair,&controls,&home);
         });
     }
-
     {
-        let s = state.clone();
-        let root = root.clone();
-        let saved = saved.clone();
-        let diagnostics = diagnostics.clone();
-        let repair_panel = repair_panel.clone();
-        renderer_choice.connect_toggled(move |control| {
-            control.set_label(if control.is_active() { "低资源渲染（重启生效）：开" } else { "低资源渲染（重启生效）：关" });
-            s.borrow_mut().preferences.low_resource_renderer = control.is_active();
-            save_preferences(&s, &root, &saved, &diagnostics, &repair_panel);
+        let s=state.clone();let root=root.clone();let saved=saved.clone();let diagnostics=diagnostics.clone();
+        let repair=repair_panel.clone();let controls=appearance_controls.clone();let home=home.clone();
+        renderer_choice.connect_toggled(move |control|{
+            if controls.syncing.get(){return;}
+            save_preferences(PreferenceChange::LowResourceRenderer(control.is_active()),&s,&root,&saved,&diagnostics,&repair,&controls,&home);
         });
     }
 
@@ -888,10 +959,29 @@ fn build(app: &gtk::Application) {
             assert_eq!(state.borrow().desktop.presentation().phase, Phase::Idle);
             nav_settings.emit_clicked();
             assert_eq!(stack.visible_child_name().as_deref(), Some("settings"));
+            let path = preferences_path().expect("isolated preferences");
+            if target=="diagnostics" {
+                // Actual isolated native widgets must synchronize a different
+                // valid persisted choice without introducing a second write.
+                Preferences::save_change(&path,PreferenceChange::ReducedMotion(true)).unwrap();
+                Preferences::save_change(&path,PreferenceChange::LowResourceRenderer(true)).unwrap();
+                assert!(!motion.is_active() && !renderer_choice.is_active());
+                theme.set_active_id(Some("dark"));
+                let effective=Preferences::read_checked(&path).unwrap().unwrap();
+                assert_eq!(effective,Preferences{dark:true,reduced_motion:true,low_resource_renderer:true});
+                assert_eq!(state.borrow().preferences,effective);
+                assert!(motion.is_active()&&renderer_choice.is_active()&&root.has_css_class("dark"));
+                assert_eq!(motion.label().as_deref(),Some("减弱动效偏好：开"));
+                assert_eq!(renderer_choice.label().as_deref(),Some("低资源渲染（重启生效）：开"));
+                assert!(saved.text().contains("其他设置已同步为最新保存值"));
+                assert_eq!(diagnostics.report().matches("外观设置保存成功").count(),1);
+                eprintln!("WEAVE_PREFERENCE_FIELD_INTENT_OK native-controls exact durable merge no reentrant write");
+                // Restore the ordinary existing diagnostic fixture expectation.
+                renderer_choice.set_active(false);
+            }
             theme.set_active_id(Some("dark"));
             motion.set_active(true);
             assert!(root.has_css_class("dark"));
-            let path = preferences_path().expect("isolated preferences");
             let stored = Preferences::read(&path);
             assert!(stored.dark && stored.reduced_motion);
             assert_eq!(stored.low_resource_renderer, target == "renderer-active");
@@ -1013,6 +1103,73 @@ mod tests {
         fs::remove_file(dir.join(".preferences-write.lock")).unwrap();
         fs::remove_dir(dir).unwrap();
     }
+    struct PreferenceFixture(PathBuf);
+    impl PreferenceFixture {
+        fn new()->Self{
+            let dir=std::env::temp_dir().join(format!("weave-pref-intent-test-{}-{}",std::process::id(),Preferences::unique().unwrap()));
+            fs::create_dir(&dir).unwrap();Self(dir)
+        }
+        fn path(&self)->PathBuf{self.0.join("preferences")}
+    }
+    impl Drop for PreferenceFixture{fn drop(&mut self){let _=fs::remove_dir_all(&self.0);}}
+
+    #[test]
+    fn only_explicit_theme_change_retains_independently_saved_motion_and_renderer() {
+        let f=PreferenceFixture::new();let path=f.path();
+        Preferences::default().save(&path).unwrap();
+        let mut stale=Preferences::read(&path);
+        let other=Preferences::save_change(&path,PreferenceChange::ReducedMotion(true)).unwrap();
+        assert!(other.reduced_motion&&!other.dark&&!other.low_resource_renderer);
+        let other=Preferences::save_change(&path,PreferenceChange::LowResourceRenderer(true)).unwrap();
+        assert!(other.reduced_motion&&other.low_resource_renderer);
+        PreferenceChange::Theme(true).apply(&mut stale);
+        assert!(!stale.reduced_motion&&!stale.low_resource_renderer); // actual old cached state
+        let actual=Preferences::save_change(&path,PreferenceChange::Theme(true)).unwrap();
+        assert_eq!(actual,Preferences{dark:true,..other});
+        assert_eq!(Preferences::read_checked(&path).unwrap(),Some(actual));
+        let changed=Preferences::save_change(&path,PreferenceChange::ReducedMotion(false)).unwrap();
+        assert_eq!(changed,Preferences{dark:true,reduced_motion:false,low_resource_renderer:true});
+        let changed=Preferences::save_change(&path,PreferenceChange::LowResourceRenderer(false)).unwrap();
+        assert_eq!(changed,Preferences{dark:true,reduced_motion:false,low_resource_renderer:false});
+        eprintln!("ACTUAL_THEME_INTENT_ONLY true MOTION_AND_RENDERER_PRESERVED true ALL_THREE_INTENTS true");
+    }
+
+    #[test]
+    fn same_value_preserves_legacy_bytes_and_existing_inode_but_fresh_first_choice_persists(){
+        use std::os::unix::fs::{MetadataExt,PermissionsExt};
+        let f=PreferenceFixture::new();let path=f.path();
+        let initial=Preferences::save_change(&path,PreferenceChange::ReducedMotion(true)).unwrap();
+        assert_eq!(initial,Preferences{dark:false,reduced_motion:true,low_resource_renderer:false});
+        assert_eq!(fs::metadata(&path).unwrap().permissions().mode()&0o777,0o600);
+        let legacy=b"reduced_motion=true\ndark=false\n";
+        fs::write(&path,legacy).unwrap();let ino=fs::metadata(&path).unwrap().ino();
+        let same=Preferences::save_change(&path,PreferenceChange::ReducedMotion(true)).unwrap();
+        assert_eq!(same,initial);
+        assert_eq!(fs::read(&path).unwrap(),legacy);
+        assert_eq!(fs::metadata(&path).unwrap().ino(),ino);
+        let changed=Preferences::save_change(&path,PreferenceChange::LowResourceRenderer(true)).unwrap();
+        assert_eq!(changed,Preferences{low_resource_renderer:true,..initial});
+        assert_eq!(Preferences::read_checked(&path).unwrap(),Some(changed));
+    }
+
+    #[test]
+    fn busy_or_corrupt_choice_does_not_become_implicit_later_write(){
+        let f=PreferenceFixture::new();let path=f.path();
+        let initial=Preferences::save_change(&path,PreferenceChange::ReducedMotion(true)).unwrap();
+        let bytes=fs::read(&path).unwrap();
+        let lock=Preferences::acquire_lock(path.parent().unwrap()).unwrap();
+        let mut temporary=initial;PreferenceChange::Theme(true).apply(&mut temporary);
+        assert!(temporary.dark);
+        assert_eq!(Preferences::save_change(&path,PreferenceChange::Theme(true)).unwrap_err().kind(),io::ErrorKind::WouldBlock);
+        assert_eq!(fs::read(&path).unwrap(),bytes);drop(lock);
+        let result=Preferences::save_change(&path,PreferenceChange::LowResourceRenderer(true)).unwrap();
+        assert_eq!(result,Preferences{dark:false,reduced_motion:true,low_resource_renderer:true});
+        fs::write(&path,b"not recognized preferences").unwrap();
+        assert!(Preferences::save_change(&path,PreferenceChange::Theme(true)).is_err());
+        assert_eq!(fs::read(&path).unwrap(),b"not recognized preferences");
+        assert!(!fs::read_dir(&f.0).unwrap().any(|e|e.unwrap().file_name().to_string_lossy().contains("preferences.corrupt")));
+    }
+
     #[test]
     fn explicit_preference_repair_preserves_private_corruption_and_refuses_unsafe_inputs() {
         let dir = std::env::temp_dir().join(format!("weave-pref-repair-{}-{}", std::process::id(), Preferences::unique().unwrap()));

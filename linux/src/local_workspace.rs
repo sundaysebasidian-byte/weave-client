@@ -20,7 +20,7 @@ static TEMP_NO: AtomicU64 = AtomicU64::new(0);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LocalError {
     Io, UnsafePath, Busy, Conflict, Format, TooLarge, Duplicate, Capacity,
-    InvalidName, IdExhausted, MissingEntry, NoBackup, NotCorrupt, AlreadyExists, ExportUnconfirmed,
+    InvalidName, IdExhausted, MissingEntry, NoBackup, NotCorrupt, MissingCurrent, NoPreviousChange, AlreadyExists, ExportUnconfirmed,
 }
 
 impl LocalError {
@@ -40,6 +40,8 @@ impl LocalError {
             Self::MissingEntry => "找不到该资料",
             Self::NoBackup => "没有可验证的备份",
             Self::NotCorrupt => "当前资料未损坏，不需恢复",
+            Self::MissingCurrent => "当前资料缺失，发现上一份完好备份；请明确恢复",
+            Self::NoPreviousChange => "上一份资料与当前一致，无需恢复",
             Self::AlreadyExists => "目标文件已存在，未覆盖任何内容",
             Self::ExportUnconfirmed => "导出文件可能已创建，但完成状态未确认；未覆盖原有文件",
         }
@@ -47,6 +49,14 @@ impl LocalError {
 }
 
 type Result<T> = std::result::Result<T, LocalError>;
+
+/// Distinguish a changed/unreadable catalog from a rejected output path.
+/// Only the former invalidates a UI's cached catalog snapshot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LabelExportError {
+    Snapshot(LocalError),
+    Destination(LocalError),
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
@@ -94,6 +104,15 @@ pub struct ImportError { pub line: Option<usize>, pub reason: LocalError }
 
 impl Catalog {
     pub fn entries(&self) -> &[Entry] { &self.entries }
+
+    /// Session-only projection; no stored order, identity or export is changed.
+    /// Treat whitespace as an empty query and compare using the same Unicode
+    /// lowercase semantics as duplicate detection (not full Unicode case folding).
+    pub fn matching_ids(&self, query: &str) -> Vec<u32> {
+        let query = key(query.trim());
+        self.entries.iter().filter(|entry| query.is_empty() || key(&entry.name).contains(&query))
+            .map(|entry| entry.id).collect()
+    }
 
     pub fn add(&mut self, name: &str) -> Result<u32> {
         let name = checked_name(name)?;
@@ -219,6 +238,87 @@ impl Snapshot {
     }
 }
 
+/// An explicitly reviewed, bounded local previous-state transition. These
+/// names are exclusively user-visible local labels, never diagnostic records.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PreviousChange {
+    Restore { id: u32, name: String },
+    Remove { id: u32, name: String },
+    Rename { id: u32, from: String, to: String },
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PreviousReview {
+    expected: Snapshot,
+    previous: Vec<u8>,
+    candidate: Catalog,
+    changes: Vec<PreviousChange>,
+    order_changed: bool,
+}
+impl PreviousReview {
+    pub fn changes(&self) -> &[PreviousChange] { &self.changes }
+    pub fn order_changed(&self) -> bool { self.order_changed }
+    fn new(expected: Snapshot, previous: Vec<u8>) -> Result<Self> {
+        let mut candidate = Catalog::parse(&previous).map_err(|_| LocalError::NoBackup)?;
+        let current = expected.catalog();
+        // A valid restore must not rewind the allocation high-water mark:
+        // a later addition cannot reuse an ID that has already existed.
+        candidate.next_id = candidate.next_id.max(current.next_id);
+        if candidate == *current { return Err(LocalError::NoPreviousChange); }
+        let mut changes = Vec::new();
+        for entry in &current.entries {
+            match candidate.entries.iter().find(|old| old.id == entry.id) {
+                None => changes.push(PreviousChange::Remove { id: entry.id, name: entry.name.clone() }),
+                Some(old) if old.name != entry.name => changes.push(PreviousChange::Rename {
+                    id: entry.id, from: entry.name.clone(), to: old.name.clone(),
+                }),
+                Some(_) => {},
+            }
+        }
+        for entry in &candidate.entries {
+            if !current.entries.iter().any(|e| e.id == entry.id) {
+                changes.push(PreviousChange::Restore { id: entry.id, name: entry.name.clone() });
+            }
+        }
+        let current_common: Vec<_> = current.entries.iter().filter(|e| candidate.entries.iter().any(|x|x.id==e.id)).map(|e| e.id).collect();
+        let previous_common: Vec<_> = candidate.entries.iter().filter(|e| current.entries.iter().any(|x|x.id==e.id)).map(|e| e.id).collect();
+        let order_changed = current_common != previous_common;
+        // If the only difference is allocator metadata, there is no useful
+        // user-visible change to confirm and no disk write is necessary.
+        if changes.is_empty() && !order_changed { return Err(LocalError::NoPreviousChange); }
+        Ok(Self { expected, previous, candidate, changes, order_changed })
+    }
+}
+
+/// The current catalogue is unavailable, so only the validated prior
+/// names can be reviewed. Never infer a diff from unknown current contents.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RecoveryKind { Missing, Corrupt }
+
+/// Opaque exact current/prior bytes and store identity. Its Debug output
+/// intentionally cannot print corrupt bytes, label text or private paths.
+#[derive(Clone, PartialEq, Eq)]
+pub struct RecoveryReview {
+    directory: PathBuf,
+    identity: (u64, u64),
+    current: Option<Vec<u8>>,
+    previous: Vec<u8>,
+    candidate: Catalog,
+}
+impl std::fmt::Debug for RecoveryReview {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RecoveryReview")
+            .field("kind", &self.kind())
+            .field("entries", &self.candidate.entries.len())
+            .finish_non_exhaustive()
+    }
+}
+impl RecoveryReview {
+    pub fn kind(&self) -> RecoveryKind {
+        if self.current.is_none() { RecoveryKind::Missing } else { RecoveryKind::Corrupt }
+    }
+    pub fn entries(&self) -> &[Entry] { self.candidate.entries() }
+}
+
 /// The private directory is dedicated to this non-sensitive label format.
 /// Protects against other local accounts under normal Linux filesystem
 /// permissions; a process already running as the same UID is not a security
@@ -265,7 +365,7 @@ pub fn read_label_file(path: &Path) -> Result<String> {
 /// Same-directory, owner-only temporary followed by atomic no-clobber link.
 /// A filesystem without hard-link support returns an error rather than
 /// silently replacing data. This never overwrites an existing destination.
-pub fn export_label_file(path: &Path, catalog: &Catalog) -> Result<()> {
+fn export_label_file(path: &Path, catalog: &Catalog) -> Result<()> {
     if !path.is_absolute() || path.file_name().is_none() { return Err(LocalError::UnsafePath); }
     let parent = path.parent().ok_or(LocalError::UnsafePath)?;
     let directory=fs::symlink_metadata(parent).map_err(|_| LocalError::Io)?;
@@ -393,33 +493,174 @@ impl LocalStore {
         self.sync_directory()
     }
     pub fn load(&self) -> Result<Snapshot> {
-        Snapshot::from_bytes(self.read_private("catalog")?)
+        let current = self.read_private("catalog")?;
+        if current.is_none() {
+            if let Some(previous) = self.read_private("catalog.previous")? {
+                Catalog::parse(&previous).map_err(|_| LocalError::NoBackup)?;
+                // Even a canonical empty prior is ambiguous: first-save
+                // interruption and loss of the first saved current look alike.
+                // Never silently present a fresh empty catalog when any valid
+                // prior exists. Recovery is explicit and only to that prior.
+                return Err(LocalError::MissingCurrent);
+            }
+        }
+        Snapshot::from_bytes(current)
+    }
+    fn commit_locked(&self, current: Snapshot, candidate: &Catalog) -> Result<Snapshot> {
+        if candidate == current.catalog() { return Ok(current); }
+        let data = candidate.serialize();
+        if Catalog::parse(&data)? != *candidate { return Err(LocalError::Format); }
+        // First successful save has a canonical empty previous snapshot,
+        // enabling explicit reversal. load() already refuses missing
+        // current whenever a previous file exists, valid or invalid.
+        let previous = current.bytes.clone().unwrap_or_else(||Catalog::default().serialize());
+        self.write_atomic("catalog.previous", &previous)?;
+        self.write_atomic("catalog", &data)?;
+        self.load()
     }
     pub fn commit(&self, expected: &Snapshot, candidate: &Catalog) -> Result<Snapshot> {
         let _lock = self.acquire()?;
         let current = self.load()?;
         if &current != expected { return Err(LocalError::Conflict); }
-        if candidate == current.catalog() { return Ok(current); }
-        let data = candidate.serialize();
-        if Catalog::parse(&data)? != *candidate { return Err(LocalError::Format); }
-        if let Some(bytes) = current.bytes.as_deref() {
-            self.write_atomic("catalog.previous", bytes)?;
-        }
-        self.write_atomic("catalog", &data)?;
-        self.load()
+        self.commit_locked(current, candidate)
     }
-    /// Recovery is explicit. The invalid current data is preserved locally
-    /// before replacement. Unsafe paths and oversized data remain untouched.
-    pub fn recover_previous(&self) -> Result<Snapshot> {
+    fn export_current_locked(&self, expected: &Snapshot) -> Result<Snapshot> {
+        let current = self.load()?;
+        if &current != expected { return Err(LocalError::Conflict); }
+        Ok(current)
+    }
+
+    /// Display export text only from the exact current catalog reviewed by
+    /// the caller. No new file or catalog version is written.
+    pub fn checked_export_text(&self, expected: &Snapshot) -> Result<String> {
         let _lock = self.acquire()?;
-        let current = self.read_private("catalog")?.ok_or(LocalError::NotCorrupt)?;
-        if Catalog::parse(&current).is_ok() { return Err(LocalError::NotCorrupt); }
-        let backup = self.read_private("catalog.previous")?.ok_or(LocalError::NoBackup)?;
-        Catalog::parse(&backup).map_err(|_| LocalError::NoBackup)?;
-        let archive = format!("catalog.corrupt-{}-{}", std::process::id(), TEMP_NO.fetch_add(1, Ordering::Relaxed));
-        self.new_private(&archive, &current)?;
-        self.sync_directory()?;
-        self.write_atomic("catalog", &backup)?;
+        Ok(self.export_current_locked(expected)?.catalog().export_labels())
+    }
+
+    /// Validate the *selected* parent and resolve its actual directory before
+    /// any file creation. Never place an interchange file in the database's
+    /// dedicated internal namespace, including an aliased path to that store.
+    /// The identified canonical parent is passed to the no-clobber writer.
+    fn export_destination(&self, path:&Path) -> std::result::Result<PathBuf,LabelExportError> {
+        use LabelExportError::{Snapshot,Destination};
+        if !path.is_absolute() || path.file_name().is_none() {
+            return Err(Destination(LocalError::UnsafePath));
+        }
+        let parent=path.parent().ok_or(Destination(LocalError::UnsafePath))?;
+        let observed=fs::symlink_metadata(parent).map_err(|_|Destination(LocalError::Io))?;
+        if !observed.is_dir() || observed.uid()!=self.uid || observed.mode()&0o022!=0 {
+            return Err(Destination(LocalError::UnsafePath));
+        }
+        let resolved=fs::canonicalize(parent).map_err(|_|Destination(LocalError::Io))?;
+        let actual=fs::symlink_metadata(&resolved).map_err(|_|Destination(LocalError::Io))?;
+        if !actual.is_dir() || actual.uid()!=self.uid || actual.mode()&0o022!=0
+            || observed.dev()!=actual.dev() || observed.ino()!=actual.ino()
+        {
+            return Err(Destination(LocalError::UnsafePath));
+        }
+        self.check_directory().map_err(Snapshot)?;
+        let store=fs::canonicalize(&self.directory).map_err(|_|Snapshot(LocalError::Io))?;
+        let store_meta=fs::symlink_metadata(&store).map_err(|_|Snapshot(LocalError::Io))?;
+        if !store_meta.is_dir() || store_meta.uid()!=self.uid || store_meta.mode()&0o077!=0 {
+            return Err(Snapshot(LocalError::UnsafePath));
+        }
+        if resolved.starts_with(&store) || (store_meta.dev()==actual.dev() && store_meta.ino()==actual.ino()) {
+            return Err(Destination(LocalError::UnsafePath));
+        }
+        Ok(resolved.join(path.file_name().ok_or(Destination(LocalError::UnsafePath))?))
+    }
+
+    /// Export only the current exact reviewed snapshot, with the original
+    /// cooperative writer lock held through the no-clobber durable file write.
+    /// Underlying catalog and previous version are never changed by export.
+    pub fn checked_export_file(&self, expected:&Snapshot, path:&Path)
+        -> std::result::Result<(),LabelExportError>
+    {
+        use LabelExportError::{Snapshot,Destination};
+        let _lock=self.acquire().map_err(Snapshot)?;
+        let current=self.export_current_locked(expected).map_err(Snapshot)?;
+        let target=self.export_destination(path)?;
+        export_label_file(&target,current.catalog()).map_err(Destination)
+    }
+
+    /// Review a valid current -> previous state, under the same cooperative
+    /// writer lock, without changing either catalog file. The exact current
+    /// and prior bytes are bound to the resulting opaque review.
+    pub fn review_previous(&self, expected: &Snapshot) -> Result<PreviousReview> {
+        let _lock = self.acquire()?;
+        let current = self.load()?;
+        if &current != expected { return Err(LocalError::Conflict); }
+        if current.bytes.is_none() { return Err(LocalError::NoBackup); }
+        let previous = self.read_private("catalog.previous")?.ok_or(LocalError::NoBackup)?;
+        PreviousReview::new(current, previous)
+    }
+    /// Confirm only the exact reviewed bytes. Before writing, rederive
+    /// the transition under the writer lock; an external change to either
+    /// version invalidates the review. A successful restore retains the
+    /// pre-restore state as the ordinary previous version (reviewable again).
+    pub fn restore_reviewed(&self, review: &PreviousReview) -> Result<Snapshot> {
+        let _lock = self.acquire()?;
+        let current = self.load()?;
+        if current != review.expected { return Err(LocalError::Conflict); }
+        let previous = self.read_private("catalog.previous")?.ok_or(LocalError::Conflict)?;
+        if previous != review.previous { return Err(LocalError::Conflict); }
+        let exact = PreviousReview::new(current.clone(), previous)?;
+        if &exact != review { return Err(LocalError::Conflict); }
+        self.commit_locked(current, &review.candidate)
+    }
+    fn recovery_identity(&self) -> Result<(u64, u64)> {
+        self.check_directory()?;
+        let md = fs::symlink_metadata(&self.directory).map_err(|_| LocalError::Io)?;
+        if !md.is_dir() || md.uid() != self.uid || md.mode() & 0o077 != 0 {
+            return Err(LocalError::UnsafePath);
+        }
+        Ok((md.dev(), md.ino()))
+    }
+
+    /// Preview only the readable, validated prior. Lock and bind both actual
+    /// byte states, including absent current, without committing/replacing
+    /// either version. A corrupt current is never parsed as displayable data.
+    pub fn review_recovery(&self) -> Result<RecoveryReview> {
+        let _lock = self.acquire()?;
+        let identity = self.recovery_identity()?;
+        let current = self.read_private("catalog")?;
+        if current.as_deref().is_some_and(|raw| Catalog::parse(raw).is_ok()) {
+            return Err(LocalError::NotCorrupt);
+        }
+        let previous = self.read_private("catalog.previous")?
+            .ok_or(if current.is_none() { LocalError::NotCorrupt } else { LocalError::NoBackup })?;
+        let candidate = Catalog::parse(&previous).map_err(|_| LocalError::NoBackup)?;
+        if self.recovery_identity()? != identity { return Err(LocalError::Conflict); }
+        Ok(RecoveryReview { directory: self.directory.clone(), identity, current, previous, candidate })
+    }
+
+    /// Recover exactly the reviewed bytes. No changed current or substitute
+    /// prior may be silently accepted, even if the new pair is individually
+    /// valid for recovery. A corrupt original is retained byte-for-byte; a
+    /// missing current has no original to archive. The prior stays intact.
+    /// Unknown newer allocator history cannot be reconstructed from a backup.
+    pub fn restore_recovery(&self, review: &RecoveryReview) -> Result<Snapshot> {
+        let _lock = self.acquire()?;
+        if self.directory != review.directory || self.recovery_identity()? != review.identity {
+            return Err(LocalError::Conflict);
+        }
+        let current = self.read_private("catalog")?;
+        if current != review.current { return Err(LocalError::Conflict); }
+        let previous = self.read_private("catalog.previous")?.ok_or(LocalError::Conflict)?;
+        if previous != review.previous { return Err(LocalError::Conflict); }
+        if current.as_deref().is_some_and(|raw| Catalog::parse(raw).is_ok()) {
+            return Err(LocalError::NotCorrupt);
+        }
+        let candidate = Catalog::parse(&previous).map_err(|_| LocalError::NoBackup)?;
+        if candidate != review.candidate || self.recovery_identity()? != review.identity {
+            return Err(LocalError::Conflict);
+        }
+        if let Some(raw) = current {
+            let archive = format!("catalog.corrupt-{}-{}", std::process::id(), TEMP_NO.fetch_add(1, Ordering::Relaxed));
+            self.new_private(&archive, &raw)?;
+            self.sync_directory()?;
+        }
+        self.write_atomic("catalog", &previous)?;
         self.load()
     }
 }
@@ -586,11 +827,15 @@ mod tests {
         let first = store.commit(&original, &c).unwrap();
         c.add("B").unwrap();
         let second = store.commit(&first, &c).unwrap();
-        assert_eq!(store.recover_previous(), Err(LocalError::NotCorrupt));
+        assert_eq!(store.review_recovery(), Err(LocalError::NotCorrupt));
         fs::write(store.directory.join("catalog"), b"broken sample").unwrap();
         assert_eq!(store.load(), Err(LocalError::Format));
         assert_eq!(store.commit(&second, &c), Err(LocalError::Format));
-        let restored = store.recover_previous().unwrap();
+        let reviewed = store.review_recovery().unwrap();
+        assert_eq!(reviewed.kind(), RecoveryKind::Corrupt);
+        assert_eq!(reviewed.entries()[0].name(), "A");
+        assert_eq!(fs::read(store.directory.join("catalog")).unwrap(), b"broken sample");
+        let restored = store.restore_recovery(&reviewed).unwrap();
         assert_eq!(restored, first);
         assert_eq!(fs::read(store.directory.join("catalog.previous")).unwrap(), first.bytes.unwrap());
         let archives: Vec<_> = fs::read_dir(&store.directory).unwrap().filter_map(|e| e.ok())
