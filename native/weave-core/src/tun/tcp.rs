@@ -42,6 +42,7 @@ pub(super) struct Session {
     peer_window: usize,
     duplicate_acks: u8,
     ack_pending: bool,
+    batched: bool,
     burst: usize,
     local_mss: u16,
     credit: u16,
@@ -99,6 +100,7 @@ impl Session {
             peer_window: usize::from(syn.window),
             duplicate_acks: 0,
             ack_pending: false,
+            batched: false,
             burst: (10 * mss).min(14600.max(2 * mss)),
             local_mss,
             credit,
@@ -226,6 +228,7 @@ impl Session {
     }
 
     fn flush(&mut self, names: &mut Dns<'_>, now: Instant, out: &mut Output<'_>) -> io::Result<()> {
+        self.batched = false;
         if self.upload_closed {
             return Ok(());
         }
@@ -471,7 +474,9 @@ impl Session {
                 self.next_in = self.next_in.wrapping_add(1);
             }
         }
-        if !batch {
+        if batch {
+            self.batched = true;
+        } else {
             self.flush(names, now, out)?;
         }
         self.idle = now
@@ -510,12 +515,12 @@ impl Session {
                 ready.stream(
                     socket,
                     self.read_budget() > 0,
-                    !self.upload.is_empty(),
+                    !self.batched && !self.upload.is_empty(),
                     &mut self.interest,
                 )?;
             }
         }
-        if self.ack_pending {
+        if self.ack_pending || self.batched {
             return Ok(Instant::now());
         }
         Ok(self
@@ -535,12 +540,15 @@ impl Session {
         if now >= self.idle {
             return Err(ErrorKind::TimedOut.into());
         }
-        if ready.stream_signaled(&self.interest) {
+        let signaled = ready.stream_signaled(&self.interest);
+        // A full frame was held only for coalescing. Attempt one nonblocking
+        // flush before asking the OS to watch for actual write backpressure.
+        if self.batched || signaled {
             let before = self.window();
             self.flush(names, now, out)?;
             let mut read = 0;
             let budget = self.read_budget();
-            if budget > 0 {
+            if signaled && budget > 0 {
                 match self.remote.as_mut().unwrap().read(&mut buf[..budget]) {
                     Ok(0) => {
                         self.eof = true;
