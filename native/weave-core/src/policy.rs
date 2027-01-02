@@ -1,6 +1,7 @@
 mod conjunction;
 mod domain_pattern;
 mod groups;
+mod logical;
 mod materialized;
 use groups::{Choice, Definition, Groups};
 pub use groups::{InvalidSelection, SelectionBatchError, MAX_SELECTION_BATCH};
@@ -229,6 +230,7 @@ pub(crate) struct Rules {
     keywords: Vec<(String, Hit)>,
     fixed_patterns: Vec<(domain_pattern::FixedPattern, Hit)>,
     conjunctions: conjunction::Conjunctions,
+    logical: Vec<logical::Logical>,
     v4: Networks,
     v6: Networks,
     ports: Vec<PortRule>,
@@ -403,6 +405,7 @@ impl Policy {
             keywords: Vec::new(),
             fixed_patterns: Vec::new(),
             conjunctions: conjunction::Conjunctions::default(),
+            logical: Vec::new(),
             v4: Networks::default(),
             v6: Networks::default(),
             ports: Vec::new(),
@@ -563,6 +566,17 @@ impl Policy {
                 }
                 continue;
             }
+            if logical::Logical::supports(&parts) {
+                let hit = Hit {
+                    line: i,
+                    exit: *labels.get(parts.last().ok_or(bad)?).ok_or(bad)?,
+                };
+                let (condition, _) = line.rsplit_once(',').ok_or(bad)?;
+                policy
+                    .logical
+                    .push(logical::Logical::compile(condition, hit).ok_or(bad)?);
+                continue;
+            }
             if parts[0] == "AND" && conjunction::Conjunction::supports(parts.get(1).copied()) {
                 let hit = Hit {
                     line: i,
@@ -699,6 +713,9 @@ impl Policy {
         self.rules
             .conjunctions
             .consider(host, port, protocol, &mut best);
+        for rule in &self.rules.logical {
+            rule.consider(host, port, protocol, &mut best);
+        }
         for &PortRule {
             lo,
             hi,

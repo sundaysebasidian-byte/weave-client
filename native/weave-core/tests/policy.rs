@@ -295,7 +295,7 @@ fn unsupported_or_ambiguous_domain_conjunctions_fail_closed() {
         "AND,((DOMAIN,foo.test),(NETWORK,TCP)),unknown",
         "AND,((DOMAIN,),(NETWORK,TCP)),REJECT",
         "AND,((DOMAIN-KEYWORD,fo(o),(NETWORK,TCP)),REJECT",
-        "OR,((DOMAIN,foo.test),(NETWORK,TCP)),REJECT",
+        "OR,((DOMAIN,foo.test),(NETWORK,SCTP)),REJECT",
         "AND,((IP-CIDR,127.0.0.0/8),(NETWORK,TCP)),REJECT",
     ] {
         assert_eq!(
@@ -812,4 +812,92 @@ fn fixed_width_pattern_bounds_and_refusals() {
     for bad in [too_long, wide_label] {
         assert!(Policy::compile(&format!("DOMAIN-REGEX,{bad},REJECT\nMATCH,DIRECT")).is_err());
     }
+}
+
+#[test]
+fn exact_generated_bounded_boolean_expression() {
+    use weave_core::Network;
+    let text = "AND,((AND,((OR,((AND,((DOMAIN-SUFFIX,example.test),(NOT,((DOMAIN,example.test))))),(DOMAIN,api.test))),(NETWORK,TCP))),(DST-PORT,443))";
+    let policy = Policy::compile(&format!(
+        "DOMAIN,first.example.test,DIRECT\n{text},REJECT\nMATCH,DIRECT"
+    ))
+    .unwrap();
+    for host in [
+        "example.test",
+        "a.example.test",
+        "a.b.example.test",
+        "api.test",
+        "first.example.test",
+        "fakeexample.test",
+        "api.test.other",
+        "other.test",
+        "192.0.2.1",
+        "2001:db8::1",
+    ] {
+        for network in [Network::Tcp, Network::Udp] {
+            for port in [1, 442, 443, 444, 65535] {
+                let matches = host != "first.example.test"
+                    && (host.ends_with(".example.test") || host == "api.test")
+                    && network == Network::Tcp
+                    && port == 443;
+                assert_eq!(
+                    policy.route_network(host, port, network),
+                    Some(if matches { "REJECT" } else { "DIRECT" }),
+                    "{host}:{port} {network:?}"
+                );
+            }
+        }
+    }
+    let negated =
+        Policy::compile("NOT,((DOMAIN-SUFFIX,example.com)),REJECT\nMATCH,DIRECT").unwrap();
+    assert_eq!(negated.route("other.test", 1), Some("REJECT"));
+    assert_eq!(negated.route("a.example.com", 1), Some("DIRECT"));
+    let either =
+        Policy::compile("OR,((DST-PORT,8000-9000),(NETWORK,UDP)),REJECT\nMATCH,DIRECT")
+            .unwrap();
+    for network in [Network::Tcp, Network::Udp] {
+        for port in 1..=u16::MAX {
+            let expected = (8000..=9000).contains(&port) || network == Network::Udp;
+            assert_eq!(
+                either.route_network("other.test", port, network),
+                Some(if expected { "REJECT" } else { "DIRECT" })
+            );
+        }
+    }
+    let pattern = Policy::compile(
+        r"OR,((DOMAIN-REGEX,^cdn[0-9]\.example\.com$),(DOMAIN,api.test)),REJECT
+MATCH,DIRECT",
+    )
+    .unwrap();
+    assert_eq!(pattern.route("cdn7.example.com", 1), Some("REJECT"));
+    assert_eq!(pattern.route("cdnx.example.com", 1), Some("DIRECT"));
+    assert_eq!(pattern.route("api.test", 1), Some("REJECT"));
+}
+
+#[test]
+fn generated_boolean_expression_refuses_out_of_scope() {
+    for bad in [
+        "OR,((DOMAIN,a.test),(NETWORK,TCP),(DOMAIN,b.test))",
+        "NOT,((DOMAIN,a.test),(DOMAIN,b.test))",
+        "OR,((DOMAIN,a.test))",
+        "OR,((DOMAIN,a.test),(PROCESS-NAME,client))",
+        "OR,((DOMAIN,a.test),(IP-CIDR,192.0.2.0/24,no-resolve))",
+        "OR,((DOMAIN,a.test),(DOMAIN,b.test)))",
+        "OR,((DOMAIN,a.test),(DOMAIN,b.test)",
+        "NOT,((DOMAIN,a.test)))",
+        "OR,((DOMAIN,a.test),(DST-PORT,0))",
+        "OR,((DOMAIN,a.test),(DST-PORT,9-1))",
+        "OR,((DOMAIN,a.test),(DST-PORT,1/2))",
+        "OR,((DOMAIN,a.test),(DOMAIN-REGEX,^.*$))",
+        "OR,((DOMAIN,A.test),(DOMAIN,b.test))",
+        "AND,((NETWORK,TCP),(DOMAIN,a.test),(DST-PORT,443))",
+        "AND,((NETWORK,TCP),(DST-PORT,443),(DOMAIN,a.test))",
+    ] {
+        assert!(Policy::compile(&format!("{bad},REJECT\nMATCH,DIRECT")).is_err());
+    }
+    let mut deep = "DOMAIN,a.test".to_owned();
+    for _ in 0..33 {
+        deep = format!("NOT,(({deep}))");
+    }
+    assert!(Policy::compile(&format!("{deep},REJECT\nMATCH,DIRECT")).is_err());
 }
