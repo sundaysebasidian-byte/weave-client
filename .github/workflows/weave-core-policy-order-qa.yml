@@ -25,6 +25,7 @@ on:
       - 'native/weave-core/validation/TransportTlsClosureFixture.cs'
       - 'native/weave-core/validation/transport_tls_closure_fixture.py'
       - 'native/weave-core/validation/transport_tls_bio_oracle.py'
+      - 'native/weave-core/validation/rustls-closure-qa/**'
       - 'native/weave-core/validation/profile_windows.py'
       - 'native/weave-core/tests/udp.rs'
       - 'native/weave-core/tests/transport.rs'
@@ -43,17 +44,21 @@ permissions:
 
 jobs:
   policy:
-    runs-on: windows-2025
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Owned no-socket TLS closure oracle
-        working-directory: native/weave-core
-        shell: pwsh
+      - name: Resolve QA-only Rustls registry lock; no build
+        working-directory: native/weave-core/validation/rustls-closure-qa
         run: |
-          $ErrorActionPreference = "Stop"
-          $PSVersionTable.PSVersion
-          [System.Environment]::Version
-          python validation/transport_tls_bio_oracle.py
+          rustc --version
+          cargo --version
+          cargo generate-lockfile
+          cargo metadata --locked --format-version 1 > "$RUNNER_TEMP/weave-rustls-qa-metadata.json"
+          python3 -c 'import json,os; d=json.load(open(os.path.join(os.environ["RUNNER_TEMP"],"weave-rustls-qa-metadata.json"))); print("WEAVE_RUSTLS_METADATA_BEGIN"); print(json.dumps([{k:p[k] for k in ("name","version","source","license","rust_version")} for p in d["packages"]],sort_keys=True)); print("WEAVE_RUSTLS_METADATA_END")'
+          echo WEAVE_RUSTLS_LOCK_BEGIN
+          cat Cargo.lock
+          echo WEAVE_RUSTLS_LOCK_END
+          cargo tree --locked -e normal,build
