@@ -63,8 +63,7 @@ fn admitted_classical_matches_flattened_supported_rows() {
         DOMAIN,tail.test,REJECT
         DST-PORT,1,REJECT
         MATCH,DIRECT";
-    let mut actual =
-        Policy::compile_materialized_with_classical(source, &old, &classical).unwrap();
+    let mut actual = Policy::compile_materialized_with_classical(source, &old, &classical).unwrap();
     let mut reference = Policy::compile(flattened).unwrap();
     for choice in ["DIRECT", "REJECT"] {
         actual.select("choice", choice).unwrap();

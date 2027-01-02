@@ -47,17 +47,15 @@ impl ClassicalEntry {
             return None;
         }
         match (kind, option) {
-            ("DOMAIN" | "DOMAIN-SUFFIX", None) if !value.ends_with('.') => {
-                Some(Self::Domain {
-                    suffix: kind == "DOMAIN-SUFFIX",
-                    name: domain(value)?,
-                })
-            }
+            ("DOMAIN" | "DOMAIN-SUFFIX", None) if !value.ends_with('.') => Some(Self::Domain {
+                suffix: kind == "DOMAIN-SUFFIX",
+                name: domain(value)?,
+            }),
             ("DOMAIN-KEYWORD", None)
                 if (1..=128).contains(&value.len())
-                    && value.bytes().all(|b| {
-                        b.is_ascii_alphanumeric() || b"_.@!+-".contains(&b)
-                    }) =>
+                    && value
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"_.@!+-".contains(&b)) =>
             {
                 Some(Self::Keyword(value.to_ascii_lowercase()))
             }
@@ -80,9 +78,7 @@ impl ClassicalEntry {
                 // One row per materialized entry; no union amplification.
                 let (lo, hi) = value.split_once('-').unwrap_or((value, value));
                 let number = |s: &str| {
-                    if !(1..=5).contains(&s.len())
-                        || !s.bytes().all(|b| b.is_ascii_digit())
-                    {
+                    if !(1..=5).contains(&s.len()) || !s.bytes().all(|b| b.is_ascii_digit()) {
                         return None;
                     }
                     s.parse::<u16>().ok()
