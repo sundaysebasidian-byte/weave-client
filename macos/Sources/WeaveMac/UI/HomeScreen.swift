@@ -435,6 +435,25 @@ private struct Sparkline: Shape {
     }
 }
 
+/// View-only search. The alias and the normalized original name are both
+/// searchable, but an alias-less miss never normalizes the same name twice.
+/// The selected aliases are captured once per real chooser body, not cached.
+enum HomeNodeSearch {
+    static func matching(_ nodes: [String], aliases: [String: String], query: String,
+                         displayLabel: (String) -> String = ClashNodeNames.display) -> [String] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nodes }
+        return nodes.filter { node in
+            if let alias = aliases[node], alias.localizedCaseInsensitiveContains(trimmed) { return true }
+            return displayLabel(node).localizedCaseInsensitiveContains(trimmed)
+        }
+    }
+
+    static func label(_ node: String, aliases: [String: String]) -> String {
+        aliases[node] ?? ClashNodeNames.display(node)
+    }
+}
+
 /// Where Android opens its exit chooser: the subscription, then its nodes.
 private struct ExitPopover: View {
     @Environment(\.dismiss) private var dismiss
@@ -442,20 +461,12 @@ private struct ExitPopover: View {
     let actions: HomeActions
     @State private var query = ""
 
-    private var nodes: [String] {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return display.nodes }
-        return display.nodes.filter { label($0).localizedCaseInsensitiveContains(trimmed) || ClashNodeNames.display($0).localizedCaseInsensitiveContains(trimmed) }
-    }
-
-    private func label(_ node: String) -> String {
-        display.subscription?.settings.aliases[node] ?? ClashNodeNames.display(node)
-    }
-
     var body: some View {
+        let subscription = display.subscription
+        let aliases = subscription?.settings.aliases ?? [:]
         VStack(alignment: .leading, spacing: 10) {
             Picker(L("订阅"), selection: Binding(get: { display.selectedSubscriptionID }, set: { actions.selectSubscription($0) })) {
-                if display.subscription == nil { Text(L("请选择")).tag(display.selectedSubscriptionID) }
+                if subscription == nil { Text(L("请选择")).tag(display.selectedSubscriptionID) }
                 ForEach(display.subscriptions) { Text($0.name).tag(Optional($0.id)) }
             }
             TextField(L("搜索节点"), text: $query)
@@ -470,9 +481,9 @@ private struct ExitPopover: View {
                         Divider().padding(.vertical, 3)
                     }
                     option(L("自动选择"), L("按延迟自动测试"), node: nil)
-                    let matches = nodes
+                    let matches = HomeNodeSearch.matching(display.nodes, aliases: aliases, query: query)
                     if matches.isEmpty, !query.isEmpty { Text(L("没有匹配的节点")).foregroundStyle(Color.weaveMuted) }
-                    ForEach(matches, id: \.self) { option(label($0), nil, node: $0) }
+                    ForEach(matches, id: \.self) { option(HomeNodeSearch.label($0, aliases: aliases), nil, node: $0) }
                 }
             }
             .frame(height: 300)
