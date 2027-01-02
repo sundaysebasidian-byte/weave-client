@@ -403,19 +403,19 @@ fn valid_response(bytes: &[u8]) -> bool {
     (header.starts_with(b"HTTP/1.0 200 ") || header.starts_with(b"HTTP/1.1 200 ")) && body == RESPONSE
 }
 
-fn observed_fixture_response(port: u16, origin: &Origin) -> bool {
-    if port == origin.port { return false; }
-    let before = origin.requests();
-    let result = (|| -> std::io::Result<bool> {
+fn observed_fixture_response(port:u16,origin:&Origin,read_timeout:Duration)->std::io::Result<bool>{
+    if port==origin.port{return Ok(false);}
+    let before=origin.requests();
+    let result=(||->std::io::Result<bool>{
         let mut stream = TcpStream::connect_timeout(&endpoint(port).into(), Duration::from_millis(700))?;
-        stream.set_read_timeout(Some(Duration::from_millis(900)))?;
+        stream.set_read_timeout(Some(read_timeout))?;
         stream.set_write_timeout(Some(Duration::from_millis(900)))?;
         write!(stream, "GET http://127.0.0.1:{}{REQUEST_PATH} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\n\r\n", origin.port, origin.port)?;
         let mut bytes = Vec::new();
         stream.take(4097).read_to_end(&mut bytes)?;
         Ok(bytes.len() <= 4096 && valid_response(&bytes))
     })();
-    result.unwrap_or(false) && origin.requests() > before
+    result.map(|valid|valid&&origin.requests()>before)
 }
 
 fn wait_ready(child:&mut OwnedProcess,port:u16,control:&StartControl,policy:StartPolicy)->Result<StartOutcome> {
@@ -446,6 +446,10 @@ fn wait_ready(child:&mut OwnedProcess,port:u16,control:&StartControl,policy:Star
 }
 
 fn check(model:&mut DesktopState,core:&VerifiedCore,child:&mut OwnedProcess,port:u16,origin:&Origin)->Result<()> {
+    check_observed(model,core,child,port,origin,Duration::from_millis(900),false)
+}
+fn check_observed(model:&mut DesktopState,core:&VerifiedCore,child:&mut OwnedProcess,port:u16,origin:&Origin,
+                  read_timeout:Duration,require_eof:bool)->Result<()> {
     let Effect::Check(probe)=model.request(Request::Check) else{return Err("model refused fixture check");};
     if let Err(error)=core.revalidate(){
         model.observe(Event::CheckFinished(probe,false));
@@ -462,7 +466,8 @@ fn check(model:&mut DesktopState,core:&VerifiedCore,child:&mut OwnedProcess,port
             return Err("owned verification listener unconfirmed before probe");
         }
     };
-    let response=observed_fixture_response(port,origin);
+    let observed=observed_fixture_response(port,origin,read_timeout);
+    let response=matches!(&observed,Ok(true));
     let continuous=matches!(child.owned_listener(port),Ok(Some(after)) if after==inode);
     let custody=core.revalidate();
     let success=response&&continuous&&custody.is_ok();
@@ -473,6 +478,7 @@ fn check(model:&mut DesktopState,core:&VerifiedCore,child:&mut OwnedProcess,port
         return Err("owned verification listener unconfirmed after probe");
     }
     eprintln!("WEAVE_RUST_CORE_VERIFY_OWNER_CONTINUITY_OK same-ready-inode-before-after");
+    if require_eof&&observed.is_err(){return Err("fixed probe completion not observed");}
     if !success || model.presentation().phase!=Phase::Verified{return Err("local fixture response did not verify");}
     Ok(())
 }

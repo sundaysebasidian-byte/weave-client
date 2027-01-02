@@ -20,7 +20,7 @@ struct FixedUpstream {
     forwarded:Arc<AtomicUsize>,
     refused:Arc<AtomicUsize>,
     wrong_target:Arc<AtomicUsize>,
-    reject_next:Arc<AtomicBool>,
+    reject_all:Arc<AtomicBool>,
     stop:Arc<AtomicBool>,
     thread:Option<thread::JoinHandle<()>>,
 }
@@ -51,9 +51,9 @@ impl FixedUpstream {
         let forwarded=Arc::new(AtomicUsize::new(0));
         let refused=Arc::new(AtomicUsize::new(0));
         let wrong_target=Arc::new(AtomicUsize::new(0));
-        let reject_next=Arc::new(AtomicBool::new(false));
+        let reject_all=Arc::new(AtomicBool::new(false));
         let stop=Arc::new(AtomicBool::new(false));
-        let (a,f,r,w,reject,done)=(accepted.clone(),forwarded.clone(),refused.clone(),wrong_target.clone(),reject_next.clone(),stop.clone());
+        let (a,f,r,w,reject,done)=(accepted.clone(),forwarded.clone(),refused.clone(),wrong_target.clone(),reject_all.clone(),stop.clone());
         let thread=thread::spawn(move ||{
             while !done.load(Ordering::Acquire){
                 let (mut peer,address)=match listener.accept(){
@@ -71,7 +71,7 @@ impl FixedUpstream {
                         return Ok(());
                     }
                     a.fetch_add(1,Ordering::Release);
-                    if reject.swap(false,Ordering::AcqRel){
+                    if reject.load(Ordering::Acquire){
                         r.fetch_add(1,Ordering::Release);
                         peer.write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")?;
                         return Ok(());
@@ -98,7 +98,7 @@ impl FixedUpstream {
                 if result.is_err(){eprintln!("WEAVE_LOCAL_RELAY_FIXTURE_REQUEST_UNCONFIRMED bounded-fixed-request");}
             }
         });
-        Ok(Self{port,accepted,forwarded,refused,wrong_target,reject_next,stop,thread:Some(thread)})
+        Ok(Self{port,accepted,forwarded,refused,wrong_target,reject_all,stop,thread:Some(thread)})
     }
     fn counts(&self)->(usize,usize,usize,usize){
         (self.accepted.load(Ordering::Acquire),self.forwarded.load(Ordering::Acquire),self.refused.load(Ordering::Acquire),self.wrong_target.load(Ordering::Acquire))
@@ -115,8 +115,9 @@ fn fixed_wrong_target_check(listener:u16,wrong:u16)->Result<()>{
     timeouts(&stream).map_err(fail)?;
     write!(stream,"GET http://127.0.0.1:{wrong}{REQUEST_PATH} HTTP/1.1\r\nHost: 127.0.0.1:{wrong}\r\nConnection: close\r\n\r\n").map_err(fail)?;
     let mut response=Vec::new();
-    let _=stream.take(4097).read_to_end(&mut response);
-    if valid_response(&response){return Err("wrong fixed target returned origin response");}
+    stream.set_read_timeout(Some(Duration::from_secs(7))).map_err(fail)?;
+    stream.take(4097).read_to_end(&mut response).map_err(|_|"wrong-target probe completion unconfirmed")?;
+    if response.len()>4096||valid_response(&response){return Err("wrong fixed target returned origin response");}
     Ok(())
 }
 
@@ -142,21 +143,34 @@ pub(super) fn run()->Result<()>{
         return Err("positive relay path not proven by exact upstream and origin counters");
     }
     println!("WEAVE_INSTALLED_RELAY_PATH_OK actual-fixed-connect actual-origin-response same-owned-listener");
-    upstream.reject_next.store(true,Ordering::Release);
+    // The pinned upstream retries the same proxy dial at most ten times
+    // within a five-second TCP context. A single 503 is not an outage.
+    // Hold the refusal until the actual client has observed terminal EOF.
+    upstream.reject_all.store(true,Ordering::Release);
     let before=origin.requests();let initial=upstream.counts();
-    if check(&mut model,&core,&mut child,listener,&origin).is_ok()
-        ||origin.requests()!=before||upstream.counts()!=(initial.0+1,initial.1,initial.2+1,initial.3)
+    let outcome=check_observed(&mut model,&core,&mut child,listener,&origin,Duration::from_secs(7),true);
+    let after=upstream.counts();
+    let attempts=after.0.saturating_sub(initial.0);
+    let refusals=after.2.saturating_sub(initial.2);
+    if outcome!=Err("local fixture response did not verify")||origin.requests()!=before
+        ||!(1..=10).contains(&attempts)||attempts!=refusals||after.1!=initial.1||after.3!=initial.3
         ||model.presentation().phase!=Phase::ReadyUnverified||child.poll()?.is_some(){
+        eprintln!("WEAVE_INSTALLED_RELAY_REFUSAL_UNCONFIRMED attempts={attempts} refusals={refusals} origin_delta={} forwarded_delta={} outcome={outcome:?}",origin.requests().saturating_sub(before),after.1.saturating_sub(initial.1));
         return Err("upstream refusal bypassed or misrepresented");
     }
-    println!("WEAVE_INSTALLED_RELAY_REFUSAL_OK actual-upstream-503 no-direct-origin-request same-owned-child");
+    upstream.reject_all.store(false,Ordering::Release);
+    println!("WEAVE_INSTALLED_RELAY_REFUSAL_OK actual-upstream-503 no-direct-origin-request same-owned-child attempts={attempts}");
     let inert=TcpListener::bind(endpoint(0)).map_err(fail)?;
     inert.set_nonblocking(true).map_err(fail)?;
     let wrong=inert.local_addr().map_err(fail)?.port();
     let before=origin.requests();let initial=upstream.counts();
+    let inode=child.owned_listener(listener)?.filter(|inode|child.ready_inode==Some(*inode)).ok_or("wrong-target owned listener unconfirmed")?;
     fixed_wrong_target_check(listener,wrong)?;
-    if upstream.counts()!=(initial.0,initial.1,initial.2,initial.3+1)||origin.requests()!=before
+    let after=upstream.counts();let attempts=after.3.saturating_sub(initial.3);
+    if !(1..=10).contains(&attempts)||after.0!=initial.0||after.1!=initial.1||after.2!=initial.2||origin.requests()!=before
+        ||child.owned_listener(listener)?!=Some(inode)
         ||!matches!(inert.accept(),Err(e) if e.kind()==std::io::ErrorKind::WouldBlock){
+        eprintln!("WEAVE_INSTALLED_RELAY_TARGET_UNCONFIRMED wrong_attempts={attempts} origin_delta={}",origin.requests().saturating_sub(before));
         return Err("wrong target was not refused by fixed upstream before any direct request");
     }
     drop(inert);
