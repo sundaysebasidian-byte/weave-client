@@ -325,6 +325,7 @@ pub unsafe extern "C" fn weave_lab_probe_tls_v2(port: u16, tls: *const Callbacks
         encrypted_tunnel(unsafe { *tls }, port, proto, path);
         pair_latency(unsafe { *tls }, port, proto, path);
         burst(unsafe { *tls }, port, proto, path);
+        tun_burst(unsafe { *tls }, port, proto, path);
         for identity in ["127.0.0.1", "::1"] {
             assert_eq!(apply(identity, "A"), bound);
             for name in ["ip-first.test", "ip-second.test"] {
@@ -632,6 +633,69 @@ fn pair_latency(tls: Callbacks, port: u16, proto: &str, path: &str) {
         (1, 1, 0, 132, 0, 0)
     );
     assert_eq!(s.tls_reused + s.doh_pipelined + s.dot_pipelined, 131);
+}
+
+// Unlike shared_query, every packet here requires its own cache miss.
+// Check question, address family and payload even if answers arrive out of order.
+fn tun_burst(tls: Callbacks, port: u16, proto: &str, path: &str) {
+    let cfg = format!(
+        "DNS,{}:{port},DUAL,{proto},resolver.test{path}\nDNS-MODE,redir-host\nMATCH,REJECT",
+        fixture_ip()
+    );
+    let policy =
+        weave_core::Policy::compile_with_tls(&cfg, Some(std::sync::Arc::new(tls))).unwrap();
+    let mut tun = weave_core::Tun::new(policy, 1500, 64).unwrap();
+    for phase in 0..2usize {
+        let before = tun.dns_stats().unwrap();
+        let mut times = [None; 64];
+        let start = Instant::now();
+        let mut q = *b"\0\0\x01\0\0\x01\0\0\0\0\0\0\x04q000\x04test\0\0\x01\0\x01";
+        for i in 0..64 {
+            let id = phase * 64 + i;
+            q[1] = id as u8;
+            q[14..17].copy_from_slice(format!("{id:03}").as_bytes());
+            q[24] = if i % 2 == 0 { 1 } else { 28 };
+            tun.input(&frame([198, 18, 0, 2], 53, &q), |_| {
+                panic!("expected asynchronous lookup {id}")
+            })
+            .unwrap();
+        }
+        while (tun.stats().dns_questions as usize) < (phase + 1) * 64 {
+            assert!(start.elapsed() < WAIT);
+            tun.poll(Duration::from_millis(50), |data| {
+                let answer = &data[28..];
+                let id = u16::from_be_bytes([answer[0], answer[1]]) as usize;
+                assert_eq!(id / 64, phase);
+                assert!(times[id % 64]
+                    .replace(start.elapsed().as_micros())
+                    .is_none());
+                assert_eq!(&answer[2..8], &[129, 128, 0, 1, 0, 1]);
+                assert_eq!(&answer[13..17], format!("q{id:03}").as_bytes());
+                if id % 2 == 0 {
+                    assert_eq!(answer[24], 1);
+                    assert!(answer.ends_with(&LOCAL.octets()));
+                } else {
+                    assert_eq!(answer[24], 28);
+                    assert!(answer.ends_with(&std::net::Ipv6Addr::LOCALHOST.octets()));
+                }
+            })
+            .unwrap();
+        }
+        let s = tun.dns_stats().unwrap();
+        let opened = s.tls_opened - before.tls_opened;
+        let reused = s.tls_reused - before.tls_reused;
+        let pipelined =
+            s.dot_pipelined + s.doh_pipelined - before.dot_pipelined - before.doh_pipelined;
+        assert_eq!(
+            (s.errors, s.tls_active, s.in_flight, s.entries),
+            (0, 0, 0, (phase + 1) * 64)
+        );
+        assert_eq!(opened + reused + pipelined, 128);
+        assert!(s.tls_opened <= 4 && s.tls_reconnected == 0 && s.tls_idle == s.tls_opened as usize);
+        let mut times = times.map(Option::unwrap);
+        times.sort_unstable();
+        println!("TLS_TUN_BURST {proto} phase={phase} names=64 queries=128 opened={opened} reused={reused} pipelined={pipelined} idle={} p50_us={} p95_us={} max_us={}",s.tls_idle,times[31],times[60],times[63]);
+    }
 }
 
 // New names prevent the cache or identical-question coalescing from hiding load.
