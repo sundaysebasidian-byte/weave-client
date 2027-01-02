@@ -1,0 +1,79 @@
+name: Isolated Android quality source check
+on:
+  push:
+    branches: [qa/android-quality-host-20270103]
+    paths: ['.github/workflows/qa-android-quality-host-20270103.yml']
+permissions:
+  contents: read
+jobs:
+  host:
+    if: >-
+      github.repository_id == '1335945585' &&
+      github.repository_owner_id == '292981763' &&
+      github.actor_id == '292981763' &&
+      github.ref == 'refs/heads/qa/android-quality-host-20270103' &&
+      github.event.before == '50f59ef4c5c6af827f88842af9b986a56b1e3a56' &&
+      github.event.created == false && github.event.deleted == false &&
+      github.event.forced == false && github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 50f59ef4c5c6af827f88842af9b986a56b1e3a56
+          persist-credentials: false
+      - name: Exact immutable product and release-source audit
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 50f59ef4c5c6af827f88842af9b986a56b1e3a56
+          test "$(git rev-parse 'HEAD^{tree}')" = dcb7d18aa1dd8e131ab4ce53108e64505032c538
+          test "$(git rev-parse 'HEAD:app/src/main/java/io/weave/client/core/vpn/UnderlyingNetworkMonitor.kt')" = 03d5dd32da4ef6a1100562503e5d7ac3d3cf5a60
+          test "$(git rev-parse 'HEAD:app/src/androidTest/java/io/weave/client/core/vpn/Android197NativeBenchmarkTest.kt')" = b7a1b398e5af472fa8dbb8990d912cfa3c6dcd6a
+          test "$(git rev-parse 'HEAD:app/src/androidTest/java/io/weave/client/ui/update/NextReleaseFeedTest.kt')" = 44f621887e956a46e7c2d0d82678f7442e261467
+          test "$(git rev-parse 'HEAD:app/src/main/java/io/weave/client/ui/update/ConditionalFeedPageCache.kt')" = d8e073a61d16cf2a5b40e50c121f71fbd3445c5e
+          test "$(git rev-parse 'HEAD:app/src/main/java/io/weave/client/ui/update/NextReleaseFeed.kt')" = 6b78b4e6dc56eb25b6300b5527380b1374539fe8
+          test "$(git rev-parse 'HEAD:app/src/test/java/io/weave/client/ui/update/ConditionalFeedPageCacheTest.kt')" = 79658f25050e8b991c8e892f278276217aadc6c8
+          test "$(git rev-parse 'HEAD:.github/workflows/android.yml')" = 95053b7e615e893f767ed2fa4a30c1da56a81dde
+          test "$(git rev-parse 'HEAD:docs/ANDROID_RELEASE_SOURCE_PREFLIGHT.md')" = c8fa2cec58164119b8a3a9009dbfb3906277b8e8
+          test "$(git rev-parse 'HEAD:tools/arm-managed-controller/checkout-provenance.py')" = 4dc25cb0b551ae5e097b9f0b7145fcba723e9ad7
+          test "$(git rev-parse 'HEAD:tools/check-android-pre-sign-source.py')" = 4148672e7336b13292b9fed7a43d4f16bbd52097
+          test "$(git rev-parse 'HEAD:tools/make-signing-intake.py')" = 29711ff8e53c06bb675d86596c227dc5a80d38c4
+          test "$(git rev-parse 'HEAD:tools/test-android-release-source-equivalence.py')" = fb52338e0f1edb44591a0471f93abbe8956957af
+          test "$(git rev-parse 'HEAD:app/src/main/java/io/weave/client/ui/WeaveStrandGeometry.kt')" = e91776ec575b30852f7160aadb515e2a3b879c7f
+          test "$(git rev-parse 'HEAD:app/src/main/java/io/weave/client/ui/HomeWeaveField.kt')" = 03aa87c1772317d69f8eb48053e09c1166f02783
+          test "$(git rev-parse 'HEAD:app/src/test/java/io/weave/client/ui/WeaveStrandGeometryTest.kt')" = 5357bdc6b4c7edf5575a93c2df0e6dd25f1ed235
+          python3 -I -B tools/test-android-release-source-equivalence.py
+          python3 -I -B tools/test-android-ci-scope.py
+          python3 -I -B tools/test-android-main-reuse.py
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools
+          cmdline-tools-version: '15859902'
+      - name: Install exact existing locked Android toolchain
+        run: sdkmanager "build-tools;36.0.0" "platforms;android-37.0" "ndk;29.0.14206865" "cmake;3.31.6"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Compile product and existing native test source; focused JVM regression
+        run: |
+          ./gradlew :app:compileDebugKotlin :app:compileDebugAndroidTestKotlin :app:testDebugUnitTest --tests 'io.weave.client.ui.WeaveStrandGeometryTest' --tests 'io.weave.client.core.vpn.NetworkAvailabilityTrackerTest' --tests 'io.weave.client.ui.update.ConditionalFeedPageCacheTest' --no-daemon --no-configuration-cache --console=plain
+      - name: Verify full exact selected JVM results (not device tests or measured FPS)
+        run: |
+          python3 -I -B - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          expected = {
+            'io.weave.client.ui.WeaveStrandGeometryTest': ["aStraightThreadRunsEdgeToEdgeAndRests","theLoopRisesAboveTheThreadAndCrossesOnTheCentreLine","aLoopTooSmallToCrossHasNoCrossing","theTaperIsFineAtBothEndsAndFullInTheMiddle","lengthAccumulatesAlongTheDrawnPart","aFailedAttemptDropsOnlyTheEnd","failedConnectionDropsTheVisibleTipNotTheUndrawnHalf","reusedTaperTracksRevealAndDensityChanges","travellingWavesStaySubPixelCloseToTheOriginalAcrossTheClockWrap","wrappingPreservesEveryMotionAndLongSessionsKeepMoving","resizingAndPartialRevealDoNotReuseThePreviousLoop","glintWashesPreserveEveryOriginalFloatBit","measuredSegmentSearchMatchesOldScanAcrossWidthsRevealAndCoincidentPoints"],
+            'io.weave.client.core.vpn.NetworkAvailabilityTrackerTest': ['duplicate callbacks do not trigger recovery','handover reports changes without false unavailability','stableSnapshotIsImmutableAndOldSnapshotDoesNotChange'],
+            'io.weave.client.ui.update.ConditionalFeedPageCacheTest': ['revalidatesBeforeReusingAndReplacesChangedRepresentation','neverUsesAStalePageAfterFailureOrUnknownValidator','scopesAndEvictsByLeastRecentlyUsedPage'],
+          }
+          root=Path('app/build/test-results/testDebugUnitTest')
+          for suite,names in expected.items():
+            x=ET.parse(root/f'TEST-{suite}.xml').getroot()
+            assert x.attrib['tests']==str(len(names)) and x.attrib['failures']=='0' and x.attrib['errors']=='0' and x.attrib['skipped']=='0'
+            assert {c.attrib['name'] for c in x.findall('testcase')}==set(names)
+            print('EXACT_ANDROID_HOST_SUITE_PASS',suite,len(names))
+          print('EXACT_ANDROID_QUALITY_HOST_PASS','50f59ef4c5c6af827f88842af9b986a56b1e3a56','dcb7d18aa1dd8e131ab4ce53108e64505032c538',sum(map(len,expected.values())))
+          PY
