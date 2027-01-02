@@ -292,10 +292,10 @@ fn udp_scale() {
     }
     let trials = 1024;
     #[cfg(feature = "device-test")]
-    let trials = if std::env::var("WEAVE_UDP_SCALE_TRIALS").as_deref() == Ok("16384") {
-        16384
-    } else {
-        trials
+    let trials = match std::env::var("WEAVE_UDP_SCALE_TRIALS").as_deref() {
+        Ok("16384") => 16384,
+        Ok("1048576") => 1048576,
+        _ => trials,
     };
     let mut samples = Vec::with_capacity(trials);
     let mut data = [0x6b; 64];
@@ -318,7 +318,9 @@ fn udp_scale() {
     let (s50, s95) = percentiles(&mut setup);
     let (p50, p95) = percentiles(&mut samples);
     let p99 = samples[samples.len() * 99 / 100];
-    println!("TUN_UDP_SCALE ip=dual open=128 samples={trials} setup_p50_us={s50} setup_p95_us={s95} p50_us={p50} p95_us={p95} p99_us={p99} verified={}", 128 + samples.len());
+    let max = samples[trials - 1];
+    let p999 = samples[trials * 999 / 1000];
+    println!("TUN_UDP_SCALE ip=dual open=128 samples={trials} setup_p50_us={s50} setup_p95_us={s95} p50_us={p50} p95_us={p95} p99_us={p99} p999_us={p999} max_us={max} verified={}", 128 + samples.len());
     hold_sample();
 }
 

@@ -189,16 +189,18 @@ def run_engine(directory, reference, weave, port, mode, index, queue=None, batch
                 time.sleep(0.75)
                 print("TUN_BEGIN", tag, "idle_kib=" + str(memory(engine.pid)), flush=True)
                 losses = [] if scale_only else [f"{tag} ip={v}" for v in (4, 6) if not measure(engine, tag, v)]
-                if reference is not None or scale_only or shallow is not None:
+                if SYSTEM == "Windows" or reference is not None or scale_only or shallow is not None:
                     for version in (4, 6):
                         assert measure(engine, tag, version, scale=True)
-                if reference is not None and not measure(engine, tag, "dual"):
+                if (SYSTEM == "Windows" or reference is not None) and not measure(engine, tag, "dual"):
                     losses.append(f"{tag} ip=dual")
                 if os.environ.get("WEAVE_UDP_COUNTERS") == "1":
                     subprocess.run(["pktmon", "counters", "--type", "drop", "--drop-reason"], check=True)
                 if mode == "weave":
                     engine.communicate("stop\n", timeout=10)
                     assert engine.returncode == 0
+                    if SYSTEM == "Windows" and os.environ.get("WEAVE_WINTUN_QUEUE") == "1":
+                        assert b"DEVICE_WINTUN signed=0.14.1 notify=" in log.read_bytes()
                 print("TUN_FINISHED", tag, flush=True)
                 return losses
             finally:
@@ -240,19 +242,25 @@ def main(directory):
     tune = sys.argv[1:] in (["--utun-queues"], ["--utun-batch"], ["--utun-adaptive"], ["--utun-scale"])
     if tune and SYSTEM != "Darwin":
         raise RuntimeError("utun queue comparison requires macOS")
-    reference = None if tune else Path(os.environ["WEAVE_TEST_MIHOMO"]).resolve()
+    local_only = sys.argv[1:] == ["--wintun-queue"]
+    if local_only:
+        assert SYSTEM == "Windows" and os.environ["WEAVE_WINTUN_QUEUE"] == "1"
+    reference = None if tune or local_only else Path(os.environ["WEAVE_TEST_MIHOMO"]).resolve()
     weave = BIN / ("tun_device" + SUFFIX)
     if SYSTEM == "Windows":
         tunnel.wintun(directory / "wintun.dll")
         weave = Path(shutil.copy2(weave, directory))
-        reference = Path(shutil.copy2(reference, directory))
+        if reference is not None:
+            reference = Path(shutil.copy2(reference, directory))
     with subprocess.Popen([BIN / ("tun_bench" + SUFFIX), "echo"], text=True, stdout=subprocess.PIPE, **CHILD) as echo:
         try:
             ready, number = echo.stdout.readline().split()
             assert ready == "FIXTURE"
             engines = ["weave", "mixed", "gvisor"]
             losses = []
-            if sys.argv[1:] == ["--utun-scale"]:
+            if local_only:
+                losses.extend(run_engine(directory, None, weave, int(number), "weave", 1))
+            elif sys.argv[1:] == ["--utun-scale"]:
                 # Hold kernel receive bytes constant while varying depth and syscall batch.
                 configs = [(4096, frames, batch)
                            for frames in (256, 384, 512, 1024) for batch in (16, 32, 64)]

@@ -230,19 +230,24 @@ jobs:
         run: |
           cargo build --offline --locked --release --example tun_bench --example tun_device
           if [[ "$RUNNER_OS" == Windows ]]; then
+            cargo test --offline --locked --release --test wintun_ring
             cargo test --offline --locked --release --lib ready::
             cargo test --offline --locked --release --test dns tcp_
-            if [[ "${{ contains(github.event.head_commit.message, '[udp-long]') || contains(github.event.head_commit.message, '[udp-scale]') }}" == true ]]; then
+            if [[ "${{ contains(github.event.head_commit.message, '[notify]') || contains(github.event.head_commit.message, '[udp-long]') || contains(github.event.head_commit.message, '[udp-scale]') }}" == true ]]; then
               cargo build --offline --locked --release --features device-test --example tun_bench --example tun_device
               if [[ "${{ contains(github.event.head_commit.message, '[notify]') }}" == true ]]; then
                 export WEAVE_WINTUN_QUEUE=1
+                if [[ "${{ contains(github.event.head_commit.message, '[udp-million]') }}" == true ]]; then
+                  WEAVE_UDP_SCALE_TRIALS=1048576 python validation/tun_compare.py --wintun-queue
+                  exit 0
+                fi
               fi
               if [[ "${{ contains(github.event.head_commit.message, '[udp-scale]') }}" == true ]]; then
                 export WEAVE_UDP_SCALE_TRIALS=16384
                 if [[ "${{ contains(github.event.head_commit.message, '[udp-counts]') }}" == true ]]; then
                   export WEAVE_UDP_COUNTERS=1
                 fi
-              else
+              elif [[ "${{ contains(github.event.head_commit.message, '[udp-long]') }}" == true ]]; then
                 export WEAVE_TUN_UDP_TRIALS=16384
               fi
             fi
