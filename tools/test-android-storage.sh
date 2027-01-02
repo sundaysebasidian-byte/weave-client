@@ -90,6 +90,14 @@ cleanup() {
 }
 trap cleanup EXIT
 python3 "$root/tools/wait-android-ready.py" "$serial" | tee "$results/readiness.txt"
+# Verify the actual guest before any mutating guest operation. The current
+# installer-cancellation case requires API 31+ and an external, non-FTL owner.
+sdk=$("${target[@]}" shell getprop ro.build.version.sdk | tr -d '\r')
+[[ $sdk =~ ^[0-9]+$ && $sdk -ge 31 ]]
+ftl=$("${target[@]}" shell settings get system firebase.test.lab | tr -d '\r')
+[[ $ftl == null || $ftl == false || $ftl == 0 ]] || {
+  echo 'External VPN fixture must not manage Test Lab permissions.' >&2; exit 1;
+}
 # The hosted AVD can suspend its display before the first Compose assertion.
 # Keep the explicitly disposable device awake for both instrumentation batches.
 "${target[@]}" shell svc power stayon true
@@ -104,8 +112,11 @@ aapt2="$ANDROID_HOME/build-tools/36.0.0/aapt2"
 [[ -x $aapt2 ]] || { echo 'Android build-tools aapt2 is required.' >&2; exit 1; }
 product_id=$("$aapt2" dump packagename "$product_apk")
 test_id=$("$aapt2" dump packagename "$test_apk")
-[[ $product_id =~ ^io\.weave\.client(\.next)?$ && $test_id == "$product_id.test" ]] ||
-  { echo 'Unexpected debug/test APK identities.' >&2; exit 1; }
+# This checkout builds io.weave.client.next; the current real installer case
+# is pinned to that identity. Historical io.weave.client APKs must use their
+# matching historical test checkout, not a mixed current fixture.
+[[ $product_id == io.weave.client.next && $test_id == io.weave.client.next.test ]] ||
+  { echo 'Current external fixture requires the exact .next debug/test APK identities.' >&2; exit 1; }
 component="$test_id/androidx.test.runner.AndroidJUnitRunner"
 if [[ -n ${WEAVE_STABLE_DEBUG_APK:-} ]]; then
   [[ $("$aapt2" dump packagename "$WEAVE_STABLE_DEBUG_APK") == "$product_id" ]]
@@ -599,14 +610,7 @@ vpn_classes=io.weave.client.core.engine.NetworkRecordsVpnTest,io.weave.client.co
 vpn_args=(-e isolatedVpnTest true -e class "$vpn_classes")
 # An earlier run's backup picker leaves airplane mode on. The hotspot takes over Wi-Fi, so a reload needs mobile data.
 "${target[@]}" shell cmd connectivity airplane-mode disable
-# External host-owned guest only, not managed Test Lab.
-[[ $product_id == io.weave.client.next && $test_id == io.weave.client.next.test ]]
-sdk=$("${target[@]}" shell getprop ro.build.version.sdk | tr -d '\r')
-[[ $sdk =~ ^[0-9]+$ && $sdk -ge 31 ]]
-ftl=$("${target[@]}" shell settings get system firebase.test.lab | tr -d '\r')
-[[ $ftl == null || $ftl == false || $ftl == 0 ]] || {
-  echo 'External VPN fixture must not manage Test Lab permissions.' >&2; exit 1;
-}
+# External host-owned guest and actual paired APK identities were verified before installation.
 original_activate_mode=$(read_external_appop_mode ACTIVATE_VPN)
 original_install_mode=$(read_external_appop_mode REQUEST_INSTALL_PACKAGES)
 if [[ $original_activate_mode != allow ]]; then
