@@ -549,3 +549,92 @@ fn unsupported_clash_domain_pattern_is_not_silently_widened() {
         );
     }
 }
+
+#[test]
+fn detached_checked_manual_selection_snapshot() {
+    use weave_core::Network;
+    let config = "SELECT,main,child,REJECT\nSELECT,child,leaf,REJECT\nSELECT,leaf,REJECT,DIRECT\nDOMAIN,fixed.test,DIRECT\nNETWORK,UDP,child\nMATCH,main";
+    let original = Policy::compile(config).unwrap();
+    for main in ["child", "REJECT"] {
+        for child in ["leaf", "REJECT"] {
+            for leaf in ["DIRECT", "REJECT"] {
+                let batch = [("main", main), ("child", child), ("leaf", leaf)];
+                let mut sequential = Policy::compile(config).unwrap();
+                let mut changed = false;
+                for (group, member) in batch {
+                    changed |= sequential.select(group, member).unwrap();
+                }
+                for order in [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
+                    let ordered = order.map(|i| batch[i]);
+                    let result = original.with_checked_selections(&ordered).unwrap();
+                    assert_eq!(result.is_some(), changed);
+                    let staged = result.as_ref().unwrap_or(&original);
+                    for group in ["main", "child", "leaf"] {
+                        assert_eq!(staged.selected(group), sequential.selected(group));
+                    }
+                    for host in ["fixed.test", "other.test", "192.0.2.1", "2001:db8::1"] {
+                        for network in [Network::Tcp, Network::Udp] {
+                            assert_eq!(
+                                staged.route_network(host, 443, network),
+                                sequential.route_network(host, 443, network)
+                            );
+                        }
+                    }
+                    assert!(staged.with_checked_selections(&ordered).unwrap().is_none());
+                }
+            }
+        }
+    }
+    assert_eq!(original.selected("main"), Some("child"));
+    assert_eq!(original.selected("child"), Some("leaf"));
+    assert_eq!(original.selected("leaf"), Some("REJECT"));
+    assert_eq!(original.route("other.test", 443), Some("REJECT"));
+}
+
+#[test]
+fn detached_checked_manual_selection_refusals_are_atomic() {
+    use weave_core::{InvalidSelection, SelectionBatchError, MAX_SELECTION_BATCH};
+    let original = Policy::compile("SELECT,main,child,REJECT\nSELECT,child,REJECT,DIRECT\nMATCH,main").unwrap();
+    let assert_error = |batch: &[(&str, &str)], expected| {
+        assert_eq!(original.with_checked_selections(batch).err(), Some(expected));
+        assert_eq!(original.selected("main"), Some("child"));
+        assert_eq!(original.selected("child"), Some("REJECT"));
+        assert_eq!(original.route("fixed.test", 443), Some("REJECT"));
+    };
+    assert_error(
+        &[("child", "DIRECT"), ("missing", "DIRECT")],
+        SelectionBatchError::Invalid { index: 2, reason: InvalidSelection::Group },
+    );
+    assert_error(
+        &[("child", "DIRECT"), ("main", "DIRECT")],
+        SelectionBatchError::Invalid { index: 2, reason: InvalidSelection::Member },
+    );
+    assert_error(
+        &[("child", "DIRECT"), ("child", "DIRECT")],
+        SelectionBatchError::Duplicate(2),
+    );
+    assert_error(
+        &[("child", "REJECT"), ("child", "DIRECT")],
+        SelectionBatchError::Duplicate(2),
+    );
+    assert_error(
+        &[("child", "DIRECT"), (&"x".repeat(2049), "REJECT")],
+        SelectionBatchError::TooLong(2),
+    );
+    assert_error(
+        &[("child", "DIRECT"); MAX_SELECTION_BATCH + 1],
+        SelectionBatchError::TooMany,
+    );
+    assert!(original.with_checked_selections(&[]).unwrap().is_none());
+    let mut config = String::new();
+    let names: Vec<_> = (0..MAX_SELECTION_BATCH).map(|i| format!("g{i}")).collect();
+    for name in &names {
+        config.push_str(&format!("SELECT,{name},REJECT,DIRECT\n"));
+    }
+    config.push_str("MATCH,g0");
+    let original = Policy::compile(&config).unwrap();
+    let batch: Vec<_> = names.iter().map(|name| (name.as_str(), "DIRECT")).collect();
+    let staged = original.with_checked_selections(&batch).unwrap().unwrap();
+    assert!(names.iter().all(|name| staged.selected(name) == Some("DIRECT")));
+    assert!(names.iter().all(|name| original.selected(name) == Some("REJECT")));
+}

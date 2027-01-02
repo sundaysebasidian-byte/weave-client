@@ -2,7 +2,7 @@ mod conjunction;
 mod domain_pattern;
 mod groups;
 mod materialized;
-pub use groups::InvalidSelection;
+pub use groups::{InvalidSelection, SelectionBatchError, MAX_SELECTION_BATCH};
 use groups::{Choice, Definition, Groups};
 pub use materialized::{
     MaterializedClassicalRuleSet, MaterializedEntries, MaterializedError, MaterializedRuleSet,

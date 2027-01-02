@@ -1,6 +1,20 @@
 use super::{HashMap, InvalidLine, Policy, Rules};
 use std::collections::HashSet;
 
+/// A detached, explicit selection snapshot is bounded to 32 manual groups.
+pub const MAX_SELECTION_BATCH: usize = 32;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SelectionBatchError {
+    TooMany,
+    TooLong(usize),
+    Duplicate(usize),
+    Invalid {
+        index: usize,
+        reason: InvalidSelection,
+    },
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InvalidSelection {
     Group,
@@ -136,11 +150,11 @@ impl Policy {
         Some(self.rules.name(self.choices[index].member))
     }
 
-    fn change(
+    fn selection(
         &self,
         group: &str,
         member: &str,
-    ) -> Result<Option<(usize, usize)>, InvalidSelection> {
+    ) -> Result<(usize, usize), InvalidSelection> {
         let index = self
             .rules
             .groups
@@ -152,7 +166,63 @@ impl Policy {
             .copied()
             .find(|&id| self.rules.name(id) == member)
             .ok_or(InvalidSelection::Member)?;
+        Ok((index, id))
+    }
+
+    fn change(
+        &self,
+        group: &str,
+        member: &str,
+    ) -> Result<Option<(usize, usize)>, InvalidSelection> {
+        let (index, id) = self.selection(group, member)?;
         Ok((self.choices[index].member != id).then_some((index, id)))
+    }
+
+    /// Validate a whole manual choice batch and return a detached policy snapshot.
+    /// Duplicate groups are refused even if the two values agree. Unknown
+    /// groups or non-immediate members reject the entire batch. No inputs are
+    /// borrowed by the returned policy; the original policy is unchanged.
+    /// This does not install a policy or perform network operations.
+    pub fn with_checked_selections(
+        &self,
+        selections: &[(&str, &str)],
+    ) -> Result<Option<Self>, SelectionBatchError> {
+        if selections.len() > MAX_SELECTION_BATCH {
+            return Err(SelectionBatchError::TooMany);
+        }
+        let mut validated = Vec::with_capacity(selections.len());
+        for (i, &(group, member)) in selections.iter().enumerate() {
+            let position = i + 1;
+            if group.len() > 2048 || member.len() > 2048 {
+                return Err(SelectionBatchError::TooLong(position));
+            }
+            let (index, id) = self
+                .selection(group, member)
+                .map_err(|reason| SelectionBatchError::Invalid {
+                    index: position,
+                    reason,
+                })?;
+            if validated.iter().any(|&(old, _)| old == index) {
+                return Err(SelectionBatchError::Duplicate(position));
+            }
+            validated.push((index, id));
+        }
+        if validated
+            .iter()
+            .all(|&(index, id)| self.choices[index].member == id)
+        {
+            return Ok(None);
+        }
+        let mut choices = self.choices.clone();
+        for (index, id) in validated {
+            choices[index].member = id;
+        }
+        self.rules.resolve(&mut choices);
+        Ok(Some(Self {
+            sockets: self.sockets.clone(),
+            rules: self.rules.clone(),
+            choices,
+        }))
     }
 
     /// Selection updates only the small routing snapshot, never the DNS cache,
