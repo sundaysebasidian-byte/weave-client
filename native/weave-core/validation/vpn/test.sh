@@ -15,7 +15,7 @@ cp target/x86_64-linux-android/release/examples/{libprobe.so,libweave_lab.so} "$
 duration=${WEAVE_DEVICE_SECONDS:-0}
 timeout=$((60 + duration))
 if [[ "${1:-}" == --compare ]]; then
-    timeout=240
+    timeout=420
     python3 validation/tun_compare.py --android-prepare
     # The standalone Android release wants the system package database. Build
     # the same pinned upstream with Weave's VpnService tags and no app patches.

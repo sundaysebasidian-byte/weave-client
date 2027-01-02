@@ -104,17 +104,22 @@ def memory(pid):
     return int(subprocess.check_output(["ps", "-o", "rss=", "-p", str(pid)]))
 
 
-def measure(engine, tag, version):
+def measure(engine, tag, version, scale=False):
     verified = False
-    args = [BIN / ("tun_bench" + SUFFIX), "measure", str(version)]
+    args = [BIN / ("tun_bench" + SUFFIX), "scale" if scale else "measure", str(version)]
     with subprocess.Popen(args, text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE, **CHILD) as client:
         try:
             for line in client.stdout:
                 if line.strip() == "TUN_SAMPLE":
                     usage = memory(engine.pid)
-                    print(f"TUN_MEMORY {tag} ip={version} open_tcp=32 open_udp=8 rss_kib={usage}", flush=True)
+                    if scale:
+                        print(f"TUN_SCALE_MEMORY {tag} ip={version} open_tcp=128 rss_kib={usage}", flush=True)
+                    else:
+                        print(f"TUN_MEMORY {tag} ip={version} open_tcp=32 open_udp=8 rss_kib={usage}", flush=True)
                     break
                 key, row = line.strip().split(" ", 1)
+                if key == "TUN_SCALE":
+                    verified = "verified_mib=16" in row.split()
                 if key == "TUN_UDP":
                     verified = "verified=2568" in row.split()
                 print(f"{key} {tag} {row}", flush=True)
@@ -173,6 +178,9 @@ def run_engine(directory, reference, weave, port, mode, index, queue=None, batch
                 time.sleep(0.75)
                 print("TUN_BEGIN", tag, "idle_kib=" + str(memory(engine.pid)), flush=True)
                 losses = [f"{tag} ip={v}" for v in (4, 6) if not measure(engine, tag, v)]
+                if reference is not None:
+                    for version in (4, 6):
+                        assert measure(engine, tag, version, scale=True)
                 if mode == "weave":
                     engine.communicate("stop\n", timeout=10)
                     assert engine.returncode == 0

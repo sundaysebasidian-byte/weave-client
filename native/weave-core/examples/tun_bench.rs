@@ -171,20 +171,52 @@ fn check_udp(
     }
 }
 
-fn measure(version: &str) {
+fn hold_sample() {
+    println!("TUN_SAMPLE");
+    let mut line = String::new();
+    std::io::stdin().read_line(&mut line).unwrap();
+}
+
+fn parallel(channels: &mut [TcpStream]) -> f64 {
+    let start = Instant::now();
+    thread::scope(|pool| {
+        for (lane, group) in channels.chunks_mut(16).enumerate() {
+            pool.spawn(move || {
+                let mut payload = vec![lane as u8; 16384];
+                let mut reply = vec![0; payload.len()];
+                for pass in 0..8 {
+                    payload[0] = pass;
+                    for (n, peer) in group.iter_mut().enumerate() {
+                        payload[1] = n as u8;
+                        peer.write_all(&payload).unwrap();
+                    }
+                    for (n, peer) in group.iter_mut().enumerate() {
+                        payload[1] = n as u8;
+                        peer.read_exact(&mut reply).unwrap();
+                        assert!(reply == payload, "wrong payload in lane {lane} peer {n}");
+                    }
+                }
+            });
+        }
+    });
+    16.0 / start.elapsed().as_secs_f64()
+}
+
+fn measure(version: &str, scale: bool) {
     #[cfg(target_os = "android")]
     android::bind_client();
     let addr = destination(version);
     let mut setup = Vec::new();
     let mut channels = Vec::new();
-    for i in 0..32u8 {
+    let count = if scale { 128 } else { 32 };
+    for i in 0..count {
         let now = Instant::now();
         let mut stream = TcpStream::connect_timeout(&addr, LIMIT).unwrap();
         stream.set_read_timeout(Some(LIMIT)).unwrap();
         stream.set_write_timeout(Some(LIMIT)).unwrap();
         stream.set_nodelay(true).unwrap();
         // A completed kernel connect alone does not imply upstream readiness.
-        check_tcp(&mut stream, &[i; 64], &mut [0; 64]);
+        check_tcp(&mut stream, &[i as u8; 64], &mut [0; 64]);
         setup.push(now.elapsed().as_micros());
         channels.push(stream);
     }
@@ -195,10 +227,18 @@ fn measure(version: &str) {
         let mut msg = [0x6b; 64];
         msg[..4].copy_from_slice(&(n as u32).to_be_bytes());
         let now = Instant::now();
-        check_tcp(&mut channels[n % 32], &msg, &mut [0; 64]);
+        check_tcp(&mut channels[n % count], &msg, &mut [0; 64]);
         samples.push(now.elapsed().as_micros());
     }
     let (p50, p95) = percentiles(&mut samples);
+    if scale {
+        let rate = parallel(&mut channels);
+        println!("TUN_SCALE ip={version} open={count} samples={trials} setup_p50_us={s50} setup_p95_us={s95} p50_us={p50} p95_us={p95} bulk_mib_s={rate:.3} verified_mib=16");
+        #[cfg(target_os = "macos")]
+        darwin::counters(&channels, version);
+        hold_sample();
+        return;
+    }
     let start = Instant::now();
     thread::scope(|pool| {
         for (lane, stream) in channels[..8].iter_mut().enumerate() {
@@ -282,9 +322,7 @@ fn measure(version: &str) {
         eprintln!("TUN_UDP_LOSS ip={version} missing={missed}");
     }
     // Allow the parent to sample both transports while sockets remain live.
-    println!("TUN_SAMPLE");
-    let mut line = String::new();
-    std::io::stdin().read_line(&mut line).unwrap();
+    hold_sample();
     drop((channels, datagrams));
 }
 
@@ -295,7 +333,9 @@ fn main() {
             android::run(lib, files, network, mtu)
         }
         [mode] if mode == "echo" => fixture(),
-        [mode, version] if mode == "measure" => measure(version),
+        [mode, version] if mode == "measure" || mode == "scale" => {
+            measure(version, mode == "scale")
+        }
         _ => panic!("tun_bench echo | measure 4|6, only with the isolated fixture"),
     }
 }

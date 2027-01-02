@@ -26,16 +26,21 @@ fn memory(engine: &Child) -> u64 {
     rss.split_whitespace().next().unwrap().parse().unwrap()
 }
 
-fn measure(bin: &Path, network: &str, engine: &Child, tag: &str, version: &str) {
+fn measure(bin: &Path, network: &str, engine: &Child, tag: &str, version: &str, scale: bool) {
     let mut client = Command::new(bin)
-        .args(["measure", version])
+        .args([if scale { "scale" } else { "measure" }, version])
         .env("TEST_VPN_NETWORK", network)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
     let mut lines = BufReader::new(client.stdout.take().unwrap()).lines();
-    for key in ["TUN_TCP", "TUN_UDP"] {
+    let keys: &[&str] = if scale {
+        &["TUN_SCALE"]
+    } else {
+        &["TUN_TCP", "TUN_UDP"]
+    };
+    for &key in keys {
         let line = lines.next().unwrap().unwrap();
         let (actual, rest) = line.split_once(' ').unwrap();
         assert_eq!(key, actual);
@@ -48,10 +53,17 @@ fn measure(bin: &Path, network: &str, engine: &Child, tag: &str, version: &str) 
         }
     }
     assert_eq!(lines.next().unwrap().unwrap(), "TUN_SAMPLE");
-    println!(
-        "TUN_MEMORY {tag} ip={version} open_tcp=32 open_udp=8 rss_kib={}",
-        memory(engine)
-    );
+    if scale {
+        println!(
+            "TUN_SCALE_MEMORY {tag} ip={version} open_tcp=128 rss_kib={}",
+            memory(engine)
+        );
+    } else {
+        println!(
+            "TUN_MEMORY {tag} ip={version} open_tcp=32 open_udp=8 rss_kib={}",
+            memory(engine)
+        );
+    }
     drop(client.stdin.take());
     assert!(client.wait().unwrap().success());
 }
@@ -131,8 +143,10 @@ pub fn run(lib: &str, files: &str, network: &str, mtu: &str) {
             }
             thread::sleep(Duration::from_millis(750));
             println!("TUN_BEGIN {tag} mtu={mtu} idle_kib={}", memory(&engine));
-            for version in ["4", "6"] {
-                measure(&bin, network, &engine, &tag, version);
+            for scale in [false, true] {
+                for version in ["4", "6"] {
+                    measure(&bin, network, &engine, &tag, version, scale);
+                }
             }
             assert!(engine.try_wait().unwrap().is_none());
             if weave {

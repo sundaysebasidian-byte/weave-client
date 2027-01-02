@@ -12,7 +12,7 @@ fn main() -> io::Result<()> {
     let port: u16 = args[1].parse().unwrap();
     let cfg=format!("SOCKS5,lab,127.0.0.1:{port}\nIP-CIDR,192.0.2.7/32,lab,no-resolve\nIP-CIDR6,2001:db8:4::7/128,lab,no-resolve\nMATCH,REJECT");
     let mtu = args.get(3).map_or(1500, |v| v.parse().unwrap());
-    let mut tun = Tun::new(Policy::compile(&cfg).unwrap(), mtu, 128)?;
+    let mut tun = Tun::new(Policy::compile(&cfg).unwrap(), mtu, 512)?;
     let batch = args.get(4).map(|count| (mtu, count.parse().unwrap()));
     pump::drive(&mut tun, &args[2], batch)?;
     let s = tun.stats();
