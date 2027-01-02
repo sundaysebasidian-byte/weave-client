@@ -1,0 +1,54 @@
+name: Linux private source handoff integrity
+
+on:
+  push:
+    branches: ['feat/linux-foundation-20270101']
+    paths: ['linux/source-handoff/**', '.github/workflows/linux-source-handoff.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  private-source:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-22.04, ubuntu-22.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      CARGO_BUILD_JOBS: 2
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify private handoff harness syntax
+        run: |
+          bash -n linux/source-handoff/verify-source.sh
+          bash -n linux/source-handoff/run-source-launch.sh
+          python3 -B -c 'import ast; ast.parse(open("linux/source-handoff/inventory.py").read())'
+      - name: Install ordinary official native build dependencies
+        run: |
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 update
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 install --no-install-recommends -y libgtk-4-dev dpkg-dev desktop-file-utils
+          rustc -vV
+          cargo -V
+      - name: Original exact default-feature release binary
+        run: |
+          mkdir -m 755 "$RUNNER_TEMP/weave-source-package"
+          CARGO_TARGET_DIR="$RUNNER_TEMP/weave-source-original-target" cargo build --release --locked --no-default-features --manifest-path linux/ui/Cargo.toml
+          install -m 755 "$RUNNER_TEMP/weave-source-original-target/release/weave-linux-desktop" "$RUNNER_TEMP/weave-source-package/original"
+      - name: Private portable source archive and independent relocated Cargo-offline build
+        run: bash linux/source-handoff/verify-source.sh "$RUNNER_TEMP/weave-source-package/original" "$RUNNER_TEMP/weave-source-package"
+      - name: Prepare existing pinned official Debian runtime
+        run: docker build -t weave-source-handoff-local linux/deb
+      - name: Actual installed rootless launch of the offline-built package
+        run: |
+          docker run --rm --network none --cap-drop ALL \
+            --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add SETUID --cap-add SETGID \
+            --security-opt=no-new-privileges --pids-limit 128 --memory 1024m \
+            --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=256m \
+            --mount "type=bind,source=$RUNNER_TEMP/weave-source-package,target=/fixture,readonly" \
+            weave-source-handoff-local bash /fixture/run-source-launch.sh
