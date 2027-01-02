@@ -62,6 +62,12 @@ class Engine:
         packed += bytes([APP_POOL.prefixlen])
         return self.lib.weave_lab_tun_set_addresses_v1(self.handle, packed, len(packed))
 
+    def prepare(self, adapter):
+        # Both loss directions share one utun. Queue setup must precede the first packet.
+        if platform.system() == "Darwin":
+            self.lib.weave_lab_tun_prepare_utun.argtypes = [PTR, c.c_int]
+            assert self.lib.weave_lab_tun_prepare_utun(self.handle, adapter[2]) == 0
+
     def apply(self, rules, callbacks=None):
         return self.lib.weave_lab_tun_apply_v2(self.handle, rules, len(rules), callbacks)
 
@@ -267,9 +273,6 @@ def pump(engine, adapter):
     stop = threading.Event()
     errors = []
     read, write, source = adapter
-    if platform.system() == "Darwin":
-        engine.lib.weave_lab_tun_prepare_utun.argtypes = [PTR, c.c_int]
-        assert engine.lib.weave_lab_tun_prepare_utun(engine.handle, source) == 0
     wait = engine.lib.weave_lab_tun_wait_event if platform.system() == "Windows" else engine.lib.weave_lab_tun_wait_fd
     ignored = Counter()
     sent = set()
@@ -440,6 +443,7 @@ def main():
         engine = Engine(rules)
         stack.callback(engine.close)
         assert engine.addresses() == 0
+        engine.prepare(adapter)
         assert engine.apply(b"MATCH,bad") == -1
         try:
             with pump(engine, adapter):

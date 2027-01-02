@@ -315,14 +315,21 @@ fn ignore_wrong_id_reject_wrong_question_and_malformed_answers() {
 
 #[test]
 fn truncated_udp_uses_length_framed_tcp() {
-    let (s, tcp) = (0..16)
-        .find_map(|_| {
-            let udp = socket();
-            TcpListener::bind(udp.local_addr().unwrap())
-                .ok()
-                .map(|l| (udp, l))
-        })
-        .unwrap();
+    // A free UDP port may still be unavailable to TCP on a busy Windows runner.
+    let mut attempts = 0;
+    let (s, tcp) = loop {
+        attempts += 1;
+        let tcp = TcpListener::bind((LOCAL, 0)).unwrap();
+        let addr = tcp.local_addr().unwrap();
+        match UdpSocket::bind(addr) {
+            Ok(udp) => break (udp, tcp),
+            Err(e) if e.kind() == ErrorKind::AddrInUse && attempts < 16 => continue,
+            Err(e) => {
+                panic!("DNS fixture could not bind UDP on {addr} after {attempts} attempts: {e}")
+            }
+        }
+    };
+    s.set_read_timeout(Some(WAIT)).unwrap();
     let p = policy(&s, "A");
     #[cfg(any(target_os = "linux", target_os = "android"))]
     let guards = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));

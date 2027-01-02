@@ -211,6 +211,7 @@ def main(seconds=70):
         engine = tunnel.Engine(f"DNS,127.0.0.1:{dns.server_address[1]},A\nDOMAIN,item.test,DIRECT\nMATCH,REJECT".encode())
         stack.callback(engine.close)
         assert engine.addresses() == 0
+        engine.prepare(adapter)
         if seconds == 0:
             loss(adapter, engine, server.server_address[1])
             upload_loss(adapter, engine, server.server_address[1])
