@@ -8,6 +8,84 @@ import Testing
 
 @Suite("Subscription selection and staged refresh") @MainActor
 struct SubscriptionSelectionTests {
+    @Test func mainPageGraphReceivesDirectModalChangesButNotUnrelatedModelPulses() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.close() }
+        let model = fixture.model()
+        let modals = MainModalPresentation(model: model)
+        var shellEvents = 0
+        var modelEvents = 0
+        let shell = modals.objectWillChange.sink { shellEvents += 1 }
+        let direct = model.objectWillChange.sink { modelEvents += 1 }
+        defer { shell.cancel(); direct.cancel() }
+        #expect(modals.readyVersion == nil)
+        for index in 0..<64 {
+            model.importLink = "fixture-\(index)"
+            model.transferBusy = index.isMultiple(of: 2)
+        }
+        #expect(modelEvents == 128)
+        #expect(shellEvents == 0)
+
+        // Distinct preview payloads can have the SAME identity (subscription ID).
+        // Every real publication must invalidate the original model-backed sheet.
+        let original = fixture.vault.subscriptions[0]
+        let first = try PendingSubscriptionUpdate(original: original, source: original.source,
+                                                  payload: Self.payload("First"))
+        let second = try PendingSubscriptionUpdate(original: original, source: original.source,
+                                                   payload: Self.payload("Second"))
+        #expect(first.id == second.id)
+        model.pendingSubscriptionUpdate = first
+        #expect(shellEvents == 1)
+        #expect(model.pendingSubscriptionUpdate?.nodes == ["First"])
+        model.pendingSubscriptionUpdate = second
+        #expect(shellEvents == 2)
+        #expect(model.pendingSubscriptionUpdate?.nodes == ["Second"])
+        model.pendingSubscriptionUpdate = nil
+        #expect(shellEvents == 3)
+
+        let account = AccountRequest(fetched: DirectSubscriptionImporter.inline("fixture-only"),
+                                     name: "fixture", options: SubscriptionOptions())
+        model.accountRequest = account
+        #expect(shellEvents == 4)
+        #expect(model.accountRequest?.id == account.id)
+        model.accountRequest = nil
+        #expect(shellEvents == 5)
+        #expect(modals.readyVersion == nil)
+    }
+
+    @Test func mainModalProjectionUpdatesOnlyActualReadyVersionAndDirectModalEvents() {
+        let pending = PassthroughSubject<Void, Never>()
+        let account = PassthroughSubject<Void, Never>()
+        let states = CurrentValueSubject<AppUpdater.State, Never>(.ready("1.2.3"))
+        let modals = MainModalPresentation(initialState: states.value,
+            pendingChanges: pending.eraseToAnyPublisher(), accountChanges: account.eraseToAnyPublisher(),
+            updateStates: states.eraseToAnyPublisher())
+        #expect(modals.readyVersion == "1.2.3")
+        var events = 0
+        let observation = modals.objectWillChange.sink { events += 1 }
+        defer { observation.cancel() }
+        states.send(.ready("1.2.3"))
+        #expect(events == 0)
+        states.send(.checking)
+        #expect(events == 1)
+        #expect(modals.readyVersion == nil)
+        let irrelevant: [AppUpdater.State] = [.idle, .upToDate, .downloading("2.0.0"), .available("2.0.0"), .failed("fixture")]
+        for state in irrelevant {
+            states.send(state)
+        }
+        #expect(events == 1)
+        states.send(.ready("2.0.0"))
+        #expect(events == 2)
+        #expect(modals.readyVersion == "2.0.0")
+        pending.send(())
+        account.send(())
+        #expect(events == 4)
+        #expect(modals.readyVersion == "2.0.0")
+        states.send(.ready("2.0.1"))
+        #expect(events == 5)
+        #expect(modals.readyVersion == "2.0.1")
+    }
+
     @Test func alwaysResidentStatusIgnoresUnrelatedModelAndInvisibleLatencyChanges() async throws {
         let fixture = try await Fixture()
         defer { fixture.close() }

@@ -36,17 +36,23 @@ PY_CHECK
   if [[ "$lightweight_status" == 0 ]]; then
     host_status=0
     python3 -B "$macos_root/Tools/LightweightQA/test_main_host.py"
-    python3 -B "$macos_root/Tools/LightweightQA/main-host.py" "$app" "$evidence/main-host" || host_status=$?
-    python3 - "$evidence/main-host/terminal.json" <<'PY_HOST'
+    python3 -B "$macos_root/Tools/LightweightQA/test_memory_regions.py"
+    python3 -B "$macos_root/Tools/LightweightQA/test_connected_main_host.py"
+    # One matched, controlled-connected supplemental tour, not another
+    # offline timing repeat. Existing original lightweight and smoke gates
+    # remain mandatory. Local relay only; no public test destination.
+    python3 -B "$macos_root/Tools/LightweightQA/connected-main-host.py" "$app" "$evidence/main-host-connected" || host_status=$?
+    python3 - "$evidence/main-host-connected/terminal.json" <<'PY_HOST'
 import json, sys
 from pathlib import Path
 r = json.loads(Path(sys.argv[1]).read_text())
-assert r["safeToContinue"] is True
-if r["actualComparisonComplete"] is not True:
-    print("HOLD: same-host resource comparison incomplete; no measured improvement claimed")
+assert r["fixtureCleanupExact"] is True
+assert r["appOnly"] is True and r["coreMemoryIncluded"] is False and r["noExternalRelay"] is True
+if r["actualConnectedComparisonComplete"] is not True:
+    print("HOLD: controlled connected main-host comparison incomplete; no measured improvement claimed")
 PY_HOST
     if [[ "$host_status" != 0 ]]; then
-      echo "HOLD: separate main-host observation exit $host_status"
+      echo "HOLD: separate controlled connected main-host observation exit $host_status"
     fi
   fi
 fi
