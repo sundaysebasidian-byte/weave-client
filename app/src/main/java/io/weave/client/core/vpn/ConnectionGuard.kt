@@ -39,6 +39,7 @@ internal data class GuardSession(
     val updating: Long = 0L,
     /** Newest first, [last] included. */
     val history: List<GuardEvent> = listOfNotNull(last),
+    val updatePause: UpdatePauseTicket? = null,
 ) {
     /** The same interruption may be read again later; a run of network losses counts as one. */
     fun noted(event: GuardEvent?): GuardSession {
@@ -63,6 +64,8 @@ internal data class GuardSession(
     }
 
     fun pausedForUpdate(currentBoot: Int, now: Long) = updating > 0L && sameBoot(currentBoot) && now - updating in 0..600_000L
+
+    fun updateOwner() = UpdatePauseOwner(pid, started, boot)
 
     fun sameBoot(current: Int) = boot >= 0 && boot == current
 
@@ -190,6 +193,15 @@ internal class ConnectionGuard(context: Context) {
         val session = ProfileStorage.access(app) { read() }
         // Before Android 14 the OS could report an update and an explicit stop identically.
         // Build 153 has only the resumable bit. Require evidence for the VPN process itself.
+        val boot = bootCount()
+        val time = System.currentTimeMillis()
+        val ticket = session.updatePause
+        if (ticket != null && ticket.owner.validAt(boot)) {
+            // An old confirmation can remain visible well beyond the success TTL. A sticky
+            // restart must never treat that deliberate pause as an unexpected process loss.
+            return trigger == ResumeTrigger.UPDATE && ticket.matches(ticket.sessionId, boot, time) &&
+                ticket.phase == UpdatePausePhase.PAUSED && session.pausedForUpdate(boot, time)
+        }
         if (trigger == ResumeTrigger.UPDATE) {
             if (session.pausedForUpdate(bootCount(), System.currentTimeMillis())) return true
             if (Build.VERSION.SDK_INT < 34) return false
@@ -213,7 +225,7 @@ internal class ConnectionGuard(context: Context) {
             val method = if (automatic) RecoveryMethod.AUTOMATIC else RecoveryMethod.MANUAL
             val interruption = recent?.copy(pending = true)
             old.noted(interruption).recovered(method, now, android.os.SystemClock.elapsedRealtime(), boot)
-                .copy(pid = Process.myPid(), started = now, boot = boot, updating = 0L)
+                .copy(pid = Process.myPid(), started = now, boot = boot, updating = 0L, updatePause = null)
         }
         if (current()) ConnectionWatchJob.watch(app, wanted = true)
     }
@@ -227,26 +239,100 @@ internal class ConnectionGuard(context: Context) {
         }
     }
 
-    /**
-     * Android can keep a packet filter for the old tunnel when an app is replaced while its VPN is up.
-     * Weave then has no network until the phone restarts, so the tunnel closes before the installer runs.
-     */
-    fun pausedForUpdate() {
-        ConnectionWatchJob.watch(app, wanted = false)
-        update { it.ended().copy(updating = System.currentTimeMillis()) }
-    }
-
-    private fun GuardSession.ended() = copy(pid = 0, started = 0L, boot = bootCount(), updating = 0L)
-
-    /** True once, when the update that Weave had paused for did not happen. */
-    fun endUpdatePause(): Boolean {
-        var paused = false
-        update {
-            paused = it.pausedForUpdate(bootCount(), System.currentTimeMillis())
-            it.copy(updating = 0L)
+    /** Do not let installer failure callbacks consume any other installer session. */
+    fun reserveUpdatePause(id: Int): Boolean {
+        var accepted = false
+        val saved = update { state ->
+            val boot = bootCount()
+            val now = System.currentTimeMillis()
+            val existing = state.updatePause
+            val reusable = existing?.takeIf { it.matches(it.sessionId, boot, now) }
+            val ticket = if (reusable != null) reusable else {
+                if (state.pid <= 0 || lost(state)) return@update state
+                UpdatePauseProtocol.reserve(null, id, state.updateOwner(), boot, now)
+            }
+            accepted = ticket?.matches(id, boot, now) == true && ticket.phase in setOf(
+                UpdatePausePhase.REQUESTED, UpdatePausePhase.STOPPING, UpdatePausePhase.PAUSED,
+            )
+            if (accepted) state.copy(updatePause = ticket) else state
         }
-        return paused
+        return saved && accepted
     }
+
+    fun isUpdatePauseIdle(): Boolean = ProfileStorage.access(app) {
+        val ticket = read().updatePause
+        ticket == null || !ticket.matches(ticket.sessionId, bootCount(), System.currentTimeMillis())
+    }
+
+    fun updatePausePhase(id: Int): UpdatePausePhase? = ProfileStorage.access(app) {
+        val now = System.currentTimeMillis()
+        read().updatePause?.takeIf { it.matches(id, bootCount(), now) }?.phase
+    }
+
+    fun claimUpdatePause(id: Int): UpdatePauseTicket? {
+        var claimed: UpdatePauseTicket? = null
+        val saved = update { old ->
+            if (old.pid != Process.myPid()) return@update old
+            val result = UpdatePauseProtocol.claim(
+                old.updatePause, id, old.updateOwner(), bootCount(), System.currentTimeMillis(),
+            )
+            if (result.effect != UpdatePauseEffect.STOP) return@update old
+            claimed = result.ticket
+            old.copy(updatePause = result.ticket)
+        }
+        return claimed.takeIf { saved }
+    }
+
+    /** An unaccepted command never closed a tunnel and can never issue a resume. */
+    fun rejectUpdateStop(ticket: UpdatePauseTicket) {
+        update {
+            val current = it.updatePause
+            if (current?.sessionId == ticket.sessionId && current.owner == ticket.owner &&
+                current.phase in setOf(UpdatePausePhase.STOPPING, UpdatePausePhase.CANCELLED_STOPPING)
+            ) it.copy(updatePause = null) else it
+        }
+    }
+
+    /** Called after both the old engine and its held Android TUN descriptor have closed. */
+    fun finishUpdatePause(ticket: UpdatePauseTicket, current: () -> Boolean): UpdatePauseEffect {
+        var effect = UpdatePauseEffect.NONE
+        val saved = update { old ->
+            if (!current()) return@update old
+            val now = System.currentTimeMillis()
+            val result = UpdatePauseProtocol.closed(old.updatePause, ticket.sessionId, ticket.owner, bootCount(), now)
+            effect = result.effect
+            if (effect == UpdatePauseEffect.NONE) return@update old
+            old.ended().copy(updatePause = result.ticket,
+                updating = if (effect == UpdatePauseEffect.ACK_PAUSED) now else 0L)
+        }
+        if (!saved || !current()) return UpdatePauseEffect.NONE
+        if (effect != UpdatePauseEffect.NONE) ConnectionWatchJob.watch(app, wanted = false)
+        return effect
+    }
+
+    fun cancelUpdatePause(id: Int): Boolean {
+        var resume = false
+        val saved = update { old ->
+            val result = UpdatePauseProtocol.cancel(old.updatePause, id, bootCount(), System.currentTimeMillis())
+            resume = result.effect == UpdatePauseEffect.RESUME
+            old.copy(updatePause = result.ticket, updating = if (resume) 0L else old.updating)
+        }
+        return saved && resume
+    }
+
+    fun canRecoverUpdatePause(id: Int): Boolean = ProfileStorage.access(app) {
+        val ticket = read().updatePause
+        // An app-issued cancellation never authorizes an unrelated/recreated VPN owner.
+        ticket?.owner?.pid == Process.myPid() &&
+            UpdatePauseProtocol.canRecover(ticket, id, bootCount(), System.currentTimeMillis())
+    }
+
+    /** A fresh owner wins, and leaves no old install callback entitled to reopen the tunnel. */
+    fun retireUpdatePause() {
+        update { if (it.updatePause != null) it.copy(updatePause = null, updating = 0L) else it }
+    }
+
+    private fun GuardSession.ended() = copy(pid = 0, started = 0L, boot = bootCount(), updating = 0L, updatePause = null)
 
     fun restored(method: RecoveryMethod, current: () -> Boolean) = update {
         if (it.pid == Process.myPid() && current()) {
@@ -275,7 +361,18 @@ internal class ConnectionGuard(context: Context) {
             val history = json.optJSONArray("history")?.let { saved ->
                 (0 until minOf(saved.length(), GuardSession.MAX_EVENTS)).mapNotNull { event(saved.getJSONObject(it)) }
             } ?: listOfNotNull(last)
-            GuardSession(json.getInt("pid"), json.getLong("started"), json.getInt("boot"), last, json.optLong("updating"), history)
+            val ticket = json.optJSONObject("updatePause")?.let { saved ->
+                val owner = UpdatePauseOwner(saved.optInt("pid", -1), saved.optLong("started", -1),
+                    saved.optInt("boot", -1))
+                val id = saved.optInt("sessionId", -1)
+                val changed = saved.optLong("changedAt", -1)
+                val phase = UpdatePausePhase.entries.find { it.name == saved.optString("phase") }
+                if (phase != null && id >= 0 && changed > 0 && owner.validAt(owner.boot)) {
+                    UpdatePauseTicket(id, owner, phase, changed)
+                } else null
+            }
+            GuardSession(json.getInt("pid"), json.getLong("started"), json.getInt("boot"), last,
+                json.optLong("updating"), history, ticket)
         } catch (_: JSONException) {
             Log.w(TAG, "Invalid connection history")
             GuardSession()
@@ -285,14 +382,20 @@ internal class ConnectionGuard(context: Context) {
         }
     }
 
-    private fun update(change: (GuardSession) -> GuardSession) {
+    private fun update(change: (GuardSession) -> GuardSession): Boolean =
         try {
             ProfileStorage.access(app) {
                 val old = read()
                 val next = change(old)
-                if (old == next) return@access
+                if (old == next) return@access true
                 val json = JSONObject().put("pid", next.pid).put("started", next.started).put("boot", next.boot)
                 if (next.updating > 0L) json.put("updating", next.updating)
+                next.updatePause?.let { ticket ->
+                    json.put("updatePause", JSONObject().put("sessionId", ticket.sessionId)
+                        .put("pid", ticket.owner.pid).put("started", ticket.owner.started)
+                        .put("boot", ticket.owner.boot).put("phase", ticket.phase.name)
+                        .put("changedAt", ticket.changedAt))
+                }
                 fun JSONObject.event(event: GuardEvent) = put("reason", event.reason.name).put("time", event.time)
                     .put("duration", event.duration).put("method", event.method?.name)
                     .put("pending", event.pending).put("elapsed", event.elapsed)
@@ -306,11 +409,18 @@ internal class ConnectionGuard(context: Context) {
                     file.failWrite(stream)
                     throw error
                 }
+                if (old.updatePause == next.updatePause) true else {
+                    // Android AtomicFile.finishWrite can log a failed sync/rename without
+                    // throwing. Do not emit STOP, ACK or RESUME without matching readback.
+                    val saved = read()
+                    saved.updatePause == next.updatePause && saved.pid == next.pid &&
+                        saved.started == next.started && saved.boot == next.boot && saved.updating == next.updating
+                }
             }
         } catch (_: IOException) {
             Log.w(TAG, "Cannot save connection history")
+            false
         }
-    }
 
     private companion object { const val TAG = "ConnectionGuard" }
 }

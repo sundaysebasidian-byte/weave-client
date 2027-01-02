@@ -195,6 +195,13 @@ object CoreClient {
     internal suspend fun metered(): Boolean =
         request(CoreIpc.MSG_METERED, timeoutMs = QUERY_TIMEOUT_MS)?.getOrNull()?.getBoolean("metered", true) ?: true
 
+    internal suspend fun queryUpdateRoute(): io.weave.client.core.vpn.UpdateRoute {
+        val route = request(CoreIpc.MSG_QUERY_UPDATE_ROUTE, timeoutMs = QUERY_TIMEOUT_MS)
+            ?.getOrNull()?.getString("route")
+        return io.weave.client.core.vpn.UpdateRoute.entries.firstOrNull { it.name == route }
+            ?: io.weave.client.core.vpn.UpdateRoute.UNCONFIRMED
+    }
+
     suspend fun queryRuntime(): EngineRuntimeSnapshot? =
         request(CoreIpc.MSG_QUERY_RUNTIME, timeoutMs = QUERY_TIMEOUT_MS)?.getOrNull()?.let { bundle ->
             mutableLockdown.value = bundle.lockdown()

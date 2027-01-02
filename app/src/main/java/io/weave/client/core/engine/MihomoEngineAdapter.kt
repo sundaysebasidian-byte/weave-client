@@ -542,6 +542,9 @@ class MihomoEngineAdapter(context: Context) : EngineAdapter {
 
     override suspend fun stop() = stopNative(preserveValidation = false)
 
+    /** Do not hide a NativeBridge stop failure from installer admission. */
+    internal suspend fun stopForInstaller() = stopNative(preserveValidation = false, requireTunClose = true)
+
     /** Candidate configuration was validated immediately before stopping the previous tunnel. */
     internal suspend fun stopForReconfiguration() = stopNative(preserveValidation = true)
 
@@ -549,7 +552,7 @@ class MihomoEngineAdapter(context: Context) : EngineAdapter {
         withTimeoutOrNull(RECORD_CLEAR_TIMEOUT_MS) { CoreApi(appContext).stopRecording() }
     }
 
-    private suspend fun stopNative(preserveValidation: Boolean) {
+    private suspend fun stopNative(preserveValidation: Boolean, requireTunClose: Boolean = false) {
         // Preempt any in-flight multi-round health check so disconnect/onRevoke/onDestroy
         // cannot starve behind minutes of probing and exceed TEARDOWN_TIMEOUT_MS.
         ACTIVE_HEALTH_CHECK.getAndSet(null)?.cancel()
@@ -557,7 +560,7 @@ class MihomoEngineAdapter(context: Context) : EngineAdapter {
             if (NativeBridge.isLoaded) {
                 // Network records belong to one connection; a reconfiguration keeps them.
                 if (!preserveValidation) forgetNetworkRecord()
-                runCatching { NativeBridge.stopTun() }
+                if (requireTunClose) NativeBridge.stopTun() else runCatching { NativeBridge.stopTun() }
                 // DNS and fake-IP caches live in the process-wide Mihomo core. Clear them between
                 // candidate profiles so switching to a filtering resolver cannot retain mappings
                 // created by the previous DNS profile.
