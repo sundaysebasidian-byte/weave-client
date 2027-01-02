@@ -928,12 +928,18 @@ fn build(app: &gtk::Application) {
                 assert!(start.elapsed()<std::time::Duration::from_secs(10));
                 glib::timeout_future(std::time::Duration::from_millis(50)).await;
             }
-            assert!(window.is_visible());
-            nav_catalog.emit_clicked();
-            let quit=application.lookup_action("prototype-quit").expect("explicit quit action");
-            catalog_harness.verify_pending_close_with(&window,||quit.activate(None),||{
-                assert!(!tray.quit_pending());
-                eprintln!("WEAVE_TRAY_PENDING_QUIT_REFUSAL_CLEARED");
+            // Host observation is asynchronous. The existing synchronous
+            // native smoke helper iterates the main context while waiting for
+            // a writer; run it in a separate GLib source, not inside a
+            // TaskSource future (which cannot re-enter the futures executor).
+            glib::timeout_add_local_once(std::time::Duration::from_millis(0),move ||{
+                assert!(window.is_visible());
+                nav_catalog.emit_clicked();
+                let quit=application.lookup_action("prototype-quit").expect("explicit quit action");
+                catalog_harness.verify_pending_close_with(&window,||quit.activate(None),||{
+                    assert!(!tray.quit_pending());
+                    eprintln!("WEAVE_TRAY_PENDING_QUIT_REFUSAL_CLEARED");
+                });
             });
         });
         return;
