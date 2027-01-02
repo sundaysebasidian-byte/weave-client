@@ -4,6 +4,7 @@
 #[allow(unsafe_code)]
 mod darwin;
 mod dns;
+mod listener;
 pub use dns::{DnsStats, DnsTls, Resolver, TlsStream};
 mod policy;
 #[allow(unsafe_code)]
@@ -22,9 +23,8 @@ pub use tun::{Tun, TunAddresses, TunStats, TunWaker};
 mod udp;
 mod wire;
 
-use policy::Exit;
 use std::collections::HashMap;
-use std::io::{self, ErrorKind, Write};
+use std::io::{self, ErrorKind};
 use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::thread::{self, JoinHandle};
@@ -184,7 +184,7 @@ impl Core {
         let accept = shared.clone();
         let acceptor = thread::Builder::new()
             .name("weave-listen".into())
-            .spawn(move || accept_loop(listener, signal, accept, limit, senders))?;
+            .spawn(move || listener::accept_loop(listener, signal, accept, limit, senders))?;
         Ok(Self {
             addr,
             shared,
@@ -283,186 +283,4 @@ impl Drop for Core {
     fn drop(&mut self) {
         let _ = self.close();
     }
-}
-
-fn worker() -> thread::Builder {
-    thread::Builder::new()
-        .name("weave-tcp".into())
-        .stack_size(256 * 1024)
-}
-
-fn accept_loop(
-    listener: TcpListener,
-    signal: ready::Signal,
-    shared: Arc<Shared>,
-    limit: usize,
-    senders: Vec<Arc<relay::Sender>>,
-) -> io::Result<()> {
-    let idle = Arc::new(Mutex::new(Vec::<std::sync::mpsc::Sender<Handshake>>::new()));
-    let retained = if cfg!(any(windows, target_os = "macos")) {
-        4
-    } else {
-        2
-    };
-    let mut events = ready::Ready::default();
-    let incoming = events.watch(&listener);
-    let notify = events.watch(&signal);
-    let mut next = shared.expire_dns(Instant::now());
-    let mut id = 0;
-    loop {
-        let ms = next.map_or(-1, |end| {
-            end.saturating_duration_since(Instant::now()).as_millis() as i32 + 1
-        });
-        match events.wait(ms) {
-            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-            result => result?,
-        }
-        if events.signaled(notify) {
-            ready::drain(&signal)?;
-            if shared.state.lock().unwrap().stopping {
-                return Ok(());
-            }
-        }
-        if events.signaled(notify) || next.is_some_and(|end| end <= Instant::now()) {
-            next = shared.expire_dns(Instant::now());
-        }
-        if !events.signaled(incoming) {
-            continue;
-        }
-        let (stream, _) = match listener.accept() {
-            Err(e) if e.kind() == ErrorKind::WouldBlock => continue,
-            result => result?,
-        };
-        // Accepted sockets inherit nonblocking mode on some platforms.
-        stream.set_nonblocking(false)?;
-        id += 1;
-        let client = Arc::new(stream);
-        {
-            let mut state = shared.state.lock().unwrap();
-            if state.stopping {
-                return Ok(());
-            }
-            if state.sessions.len() >= limit {
-                state.stats.overloaded += 1;
-                continue;
-            }
-            state.sessions.insert(
-                id,
-                Pair {
-                    client: client.clone(),
-                    remote: None,
-                },
-            );
-        }
-        let context = shared.clone();
-        let relay = senders[id as usize % senders.len()].clone();
-        let job = Handshake {
-            context,
-            id,
-            client,
-            relay,
-        };
-        let started = {
-            let ready = idle.lock().unwrap().pop();
-            if let Some(worker) = ready {
-                worker.send(job).is_ok()
-            } else {
-                let pool = Arc::downgrade(&idle);
-                worker()
-                    .spawn(move || {
-                        let mut next = job;
-                        loop {
-                            next.run();
-                            let (tx, rx) = std::sync::mpsc::channel();
-                            // Idle workers hold neither sessions nor relay handles. Dropping
-                            // the listener closes all parked channels, including on stop.
-                            {
-                                let Some(pool) = pool.upgrade() else { break };
-                                let mut waiting = pool.lock().unwrap();
-                                if waiting.len() == retained {
-                                    break;
-                                }
-                                waiting.push(tx);
-                            }
-                            let Ok(value) = rx.recv() else { break };
-                            next = value;
-                        }
-                    })
-                    .is_ok()
-            }
-        };
-        if !started {
-            shared.finish(id, Outcome::Failed);
-        }
-    }
-}
-
-struct Handshake {
-    context: Arc<Shared>,
-    id: u64,
-    client: Arc<TcpStream>,
-    relay: Arc<relay::Sender>,
-}
-
-impl Handshake {
-    fn run(self) {
-        let outcome = session(&self.context, self.id, &self.client, &self.relay);
-        self.context
-            .finish(self.id, outcome.unwrap_or(Outcome::Failed));
-    }
-}
-
-fn session(
-    shared: &Shared,
-    id: u64,
-    socket: &Arc<TcpStream>,
-    relay: &relay::Sender,
-) -> io::Result<Outcome> {
-    let mut client = socket.as_ref();
-    let mut input = wire::reader(client, shared)?;
-    let (proto, target) = match wire::inbound(&mut input, client)? {
-        wire::Request::Connect(protocol, target) => (protocol, target),
-        wire::Request::Associate(source) => {
-            if !input.buffer().is_empty() {
-                wire::Protocol::Socks.reject(client, 1)?;
-                return Ok(Outcome::Rejected);
-            }
-            drop(input);
-            return udp::associate(shared, id, client, source);
-        }
-    };
-    let snapshot = shared.policy.read().unwrap().clone();
-    let exit = snapshot.exit(&target.host, target.port);
-    if matches!(exit, Exit::Reject) {
-        proto.reject(client, 2)?;
-        return Ok(Outcome::Rejected);
-    }
-    let open = || -> io::Result<_> {
-        let remote = Arc::new(wire::dial(exit, &target, shared, &snapshot)?);
-        {
-            let mut state = shared.state.lock().unwrap();
-            if state.stopping {
-                return Err(ErrorKind::Interrupted.into());
-            }
-            state.sessions.get_mut(&id).unwrap().remote = Some(remote.clone());
-        }
-        let early = wire::upstream(exit, &target, &remote, shared)?;
-        Ok((remote, early))
-    };
-    let (remote, early) = open().inspect_err(|_| {
-        let _ = proto.reject(client, 1);
-    })?;
-    drop(snapshot);
-    remote.set_write_timeout(Some(wire::HANDSHAKE))?;
-    proto.ready(client, remote.local_addr()?)?;
-    client.write_all(&early)?;
-    (&*remote).write_all(input.buffer())?;
-    relay.submit(
-        id,
-        socket.clone(),
-        remote,
-        input.buffer().len() as u64,
-        early.len() as u64,
-    )?;
-    Ok(Outcome::Relaying)
 }

@@ -57,8 +57,7 @@ pub(crate) fn reader<'a>(
 ) -> io::Result<BufReader<Timed<'a>>> {
     stream.set_nodelay(true)?;
     stream.set_write_timeout(Some(HANDSHAKE))?;
-    // Most control messages fit in one small read. Long headers are
-    // assembled by header(), with the same independent 8192-byte limit.
+    // Most control messages fit in one small read. Longer headers use HEADER_LIMIT.
     Ok(BufReader::with_capacity(
         512,
         Timed {
@@ -98,9 +97,11 @@ pub(crate) fn address(r: &mut impl Read, kind: u8) -> io::Result<Target> {
     })
 }
 
+const HEADER_LIMIT: usize = 8192;
+
 fn header(input: &mut impl BufRead) -> io::Result<String> {
     let mut buf = Vec::with_capacity(256);
-    let mut input = input.take(8192);
+    let mut input = input.take(HEADER_LIMIT as u64);
     while !buf.ends_with(b"\r\n\r\n") {
         if input.read_until(b'\n', &mut buf)? == 0 || !buf.ends_with(b"\r\n") {
             return Err(invalid());
@@ -112,8 +113,8 @@ fn header(input: &mut impl BufRead) -> io::Result<String> {
     String::from_utf8(buf).map_err(|_| invalid())
 }
 
-fn connect_request(input: &mut impl BufRead) -> io::Result<Target> {
-    let header = header(input)?;
+fn connect_request(input: &[u8]) -> io::Result<Target> {
+    let header = std::str::from_utf8(input).map_err(|_| invalid())?;
     let mut words = header.lines().next().ok_or_else(invalid)?.split(' ');
     let (Some("CONNECT"), Some(authority), Some("HTTP/1.1" | "HTTP/1.0"), None) =
         (words.next(), words.next(), words.next(), words.next())
@@ -138,37 +139,8 @@ fn connect_request(input: &mut impl BufRead) -> io::Result<Target> {
     })
 }
 
-pub(crate) fn inbound(input: &mut impl BufRead, mut out: &TcpStream) -> io::Result<Request> {
-    if input.fill_buf()?.first() == Some(&5) {
-        input.consume(1);
-        if !field(input)?.contains(&0) {
-            out.write_all(&[5, 255])?;
-            return Err(invalid());
-        }
-        out.write_all(&[5, 0])?;
-        let [version, command, reserved, kind] = bytes(input)?;
-        if version != 5 || reserved != 0 || !matches!(command, 1 | 3) {
-            Protocol::Socks.reject(out, 7)?;
-            return Err(invalid());
-        }
-        match address(input, kind) {
-            Ok(target) if command == 3 => Ok(Request::Associate(target)),
-            Ok(target) if target.port != 0 => Ok(Request::Connect(Protocol::Socks, target)),
-            _ => {
-                Protocol::Socks.reject(out, 8)?;
-                Err(invalid())
-            }
-        }
-    } else {
-        match connect_request(input) {
-            Ok(target) if target.port != 0 => Ok(Request::Connect(Protocol::Http, target)),
-            _ => {
-                out.write_all(b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n")?;
-                Err(invalid())
-            }
-        }
-    }
-}
+mod inbound;
+pub(crate) use inbound::Incoming;
 
 impl Protocol {
     pub(crate) fn reject(&self, mut out: &TcpStream, status: u8) -> io::Result<()> {

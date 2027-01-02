@@ -238,6 +238,61 @@ fn udp_echo() -> SocketAddr {
     addr
 }
 
+fn greet(proxy: SocketAddr) -> TcpStream {
+    let mut control = TcpStream::connect_timeout(&proxy, LIMIT).unwrap();
+    control.set_nodelay(true).unwrap();
+    control.set_read_timeout(Some(LIMIT)).unwrap();
+    control.write_all(&[5, 1, 0]).unwrap();
+    let mut method = [0; 2];
+    control.read_exact(&mut method).unwrap();
+    assert_eq!(method, [5, 0]);
+    control
+}
+
+fn partial_load(program: &str, dir: &Path, label: &str, round: usize, dest: SocketAddr) {
+    let (child, proxy) = start_proxy(program, dir, label, &rules(), "");
+    let pid = child.0.id();
+    let before = rss(pid);
+    let mut waiting = Vec::new();
+    let mut samples = Vec::new();
+    for _ in 0..120 {
+        let start = Instant::now();
+        waiting.push(greet(proxy));
+        samples.push(start.elapsed().as_micros());
+    }
+    let loaded = rss(pid);
+    let count = threads(pid);
+    samples.sort_unstable();
+    let mut setup = Vec::new();
+    for _ in 0..64 {
+        let start = Instant::now();
+        let connection = tunnel(proxy, dest);
+        setup.push(start.elapsed().as_micros());
+        drop(connection);
+    }
+    setup.sort_unstable();
+
+    // Complete the oldest handshake to prove the sample was taken before expiry.
+    let first = &mut waiting[0];
+    let mut frame = vec![5, 1, 0, 4];
+    frame.extend(Ipv6Addr::LOCALHOST.octets());
+    frame.extend(dest.port().to_be_bytes());
+    first.write_all(&frame).unwrap();
+    let mut reply = [0; 22];
+    first.read_exact(&mut reply[..4]).unwrap();
+    assert_eq!(&reply[..3], &[5, 0, 0]);
+    let end = match reply[3] {
+        1 => 10,
+        4 => 22,
+        _ => panic!("unexpected bound address"),
+    };
+    first.read_exact(&mut reply[4..end]).unwrap();
+    first.write_all(b"live").unwrap();
+    first.read_exact(&mut reply[..4]).unwrap();
+    assert_eq!(&reply[..4], b"live");
+    println!("CAPACITY_PARTIAL round={round} engine={label} pending=120 idle_kib={before} rss_kib={loaded} threads={count} greet_p50_us={} greet_p95_us={} setup_p50_us={} setup_p95_us={} verified=65", samples[59], samples[113], setup[31], setup[60]);
+}
+
 struct Datagram {
     _control: TcpStream,
     socket: UdpSocket,
@@ -246,13 +301,7 @@ struct Datagram {
 
 impl Datagram {
     fn open(proxy: SocketAddr, dest: SocketAddr, slot: u16) -> Self {
-        let mut control = TcpStream::connect_timeout(&proxy, LIMIT).unwrap();
-        control.set_nodelay(true).unwrap();
-        control.set_read_timeout(Some(LIMIT)).unwrap();
-        control.write_all(&[5, 1, 0]).unwrap();
-        let mut method = [0; 2];
-        control.read_exact(&mut method).unwrap();
-        assert_eq!(method, [5, 0]);
+        let mut control = greet(proxy);
         control.write_all(&[5, 3, 0, 1, 0, 0, 0, 0, 0, 0]).unwrap();
         let mut reply = [0; 10];
         control.read_exact(&mut reply).unwrap();
@@ -588,6 +637,9 @@ fn main() {
         for offset in [0, 1, 3, 2] {
             let (label, binary) = engines[(offset + round - 1) % 4];
             measure(&args[binary], dir, label, round, dest, udp);
+            if matches!(label, "weave" | "mihomo") {
+                partial_load(&args[binary], dir, label, round, dest);
+            }
         }
     }
 }

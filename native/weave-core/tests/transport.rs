@@ -191,6 +191,7 @@ fn reject_invalid_requests_and_unsupported_commands() {
         (&[5, 1, 0, 5, 1, 0, 9], &[5, 0, 5, 8]),
         (&[5, 1, 0, 5, 1, 0, 1, 127, 0, 0, 1, 0, 80], &[5, 0, 5, 2]),
         (b"GET / HTTP/1.1\r\n\r\n", b"HTTP/1.1 400 "),
+        (b"CONNECT x:80 HTTP/1.1\n\n", b"HTTP/1.1 400 "),
         (b"CONNECT x:0 HTTP/1.1\r\n\r\n", b"HTTP/1.1 400 "),
         (b"CONNECT user@host:443 HTTP/1.1\r\n\r\n", b"HTTP/1.1 400 "),
         (&[b'A'; 8192], b"HTTP/1.1 400 "),
@@ -559,4 +560,78 @@ fn long_connect_headers_preserve_both_sides_pipelined_payloads() {
     worker.join().unwrap();
     until(|| c.stats().completed == 1);
     assert_eq!((c.stats().uploaded, c.stats().downloaded), (16387, 16385));
+}
+
+#[test]
+fn partial_handshakes_leave_a_slot_for_traffic_and_keep_their_own_bytes() {
+    let server = listener();
+    let c = Core::bind(0, Policy::compile("MATCH,DIRECT").unwrap(), 128).unwrap();
+    let mut waiting = Vec::new();
+    let mut greeting = vec![5, 255];
+    greeting.extend([2; 254]);
+    greeting.push(0);
+    for split in 0..120 {
+        let mut s = open(&c);
+        s.write_all(&greeting[..split + 1]).unwrap();
+        s.write_all(&greeting[split + 1..]).unwrap();
+        expect(&s, &[5, 0]);
+        s.write_all(&[5, 1, 0, 1, 127]).unwrap();
+        waiting.push(s);
+    }
+    let (mut client, upstream) = tunnel(&c, &server);
+    client.write_all(b"available").unwrap();
+    expect(&upstream, b"available");
+    let port = server.local_addr().unwrap().port().to_be_bytes();
+    for i in [119, 0, 61] {
+        let s = &mut waiting[i];
+        s.write_all(&[0, 0, 1, port[0], port[1], i as u8]).unwrap();
+        let mut reply = [0; 10];
+        s.read_exact(&mut reply).unwrap();
+        assert_eq!(&reply[..4], &[5, 0, 0, 1]);
+        let mut peer = stream(server.accept().unwrap().0);
+        expect(&peer, &[i as u8]);
+        peer.write_all(&[i as u8]).unwrap();
+        expect(s, &[i as u8]);
+    }
+    c.stop().unwrap();
+    expect_closed(&waiting[1]);
+}
+
+#[test]
+fn handshake_deadline_is_shared_across_socks_stages() {
+    let c = Core::bind(0, Policy::compile("MATCH,REJECT").unwrap(), 1).unwrap();
+    let mut s = open(&c);
+    s.write_all(&[5, 1, 0]).unwrap();
+    expect(&s, &[5, 0]);
+    thread::sleep(Duration::from_secs(3));
+    s.write_all(&[5, 1, 0, 1]).unwrap();
+    until(|| c.stats().active == 0);
+    assert_eq!(c.stats().failed, 1);
+    let mut next = open(&c);
+    next.write_all(&[5, 1, 0]).unwrap();
+    expect(&next, &[5, 0]);
+    c.stop().unwrap();
+}
+
+#[test]
+fn connect_header_limit_ignores_early_payload_and_rejects_one_extra_byte() {
+    let c = core("MATCH,REJECT");
+    for size in [8192usize, 8193] {
+        let mut client = open(&c);
+        let mut header = b"CONNECT item.test:80 HTTP/1.1\r\nX: ".to_vec();
+        header.resize(size - 4, b'x');
+        client.write_all(&header).unwrap();
+        for byte in b"\r\n\r" {
+            client.write_all(&[*byte]).unwrap();
+        }
+        client.write_all(b"\n\0data").unwrap();
+        expect(
+            &client,
+            if size == 8192 {
+                b"HTTP/1.1 403"
+            } else {
+                b"HTTP/1.1 400"
+            },
+        );
+    }
 }
