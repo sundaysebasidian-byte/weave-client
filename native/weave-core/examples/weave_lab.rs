@@ -19,6 +19,28 @@ pub unsafe extern "C" fn weave_lab_apply(bytes: *const u8, length: usize) -> i32
 }
 
 /// # Safety
+/// A non-null input must be readable and immutable for the given length.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weave_lab_check_v1(bytes: *const u8, length: usize) -> i32 {
+    unsafe { weave_lab_check_tls_v2(bytes, length, std::ptr::null()) }
+}
+
+/// # Safety
+/// Non-null input and callback table must be valid during this call only.
+/// No callback is invoked or retained, and no instance is started or changed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weave_lab_check_tls_v2(
+    bytes: *const u8,
+    length: usize,
+    callbacks: *const tls::Callbacks,
+) -> i32 {
+    match unsafe { compile_checked(bytes, length, callbacks) } {
+        Ok(_) => 0,
+        Err(code) => code,
+    }
+}
+
+/// # Safety
 /// The input buffer and optional callback table must be valid during the call.
 /// Functions must remain loaded until stop and support simultaneous native workers.
 /// Stream handles must support serialized calls from different threads.
@@ -118,8 +140,21 @@ unsafe fn compile(
     length: usize,
     callbacks: *const tls::Callbacks,
 ) -> Option<Policy> {
-    let text = unsafe { configuration(bytes, length) }?;
+    unsafe { compile_checked(bytes, length, callbacks) }.ok()
+}
+
+unsafe fn compile_checked(
+    bytes: *const u8,
+    length: usize,
+    callbacks: *const tls::Callbacks,
+) -> Result<Policy, i32> {
+    let text = unsafe { configuration(bytes, length) }.ok_or(-1)?;
     let tls =
         unsafe { callbacks.as_ref() }.map(|value| Arc::new(*value) as Arc<dyn weave_core::DnsTls>);
-    Policy::compile_with_tls(text, tls).ok()
+    Policy::compile_with_tls(text, tls).map_err(|e| {
+        i32::try_from(e.0)
+            .ok()
+            .filter(|line| *line > 0)
+            .unwrap_or(-1)
+    })
 }

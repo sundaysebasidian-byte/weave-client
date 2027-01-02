@@ -125,6 +125,8 @@ SOCKS5 声明可额外接两个非空的合成认证字段，各不超过 255 �
 
 ### 嵌入测试
 
+嵌入宿主只验配置时可调用 weave_lab_check_v1 或 weave_lab_check_tls_v2，返回 0 表示有效，正数表示首个无效行号，-1 表示输入缓冲区不可用。只借用有效的 UTF-8 字节和可选合法回调表，不调用回调、不启动监听、不变更现有实例，也不回显配置。加密 DNS 配置需要有效 v2 回调表，与实际 apply 编译语义一致。检查不是任意指针安全边界，宿主须提供可读有效缓冲区和有效函数指针。
+
 Rust 入口是 Policy 和 Core。跨语言实验独立在 [weave_lab.rs](examples/weave_lab.rs)，通过 [C 接口](bridge/weave_lab.h) 传入一段只在调用期间借用的 UTF-8 字节。每个加载库有一个实例。首次 apply 返回回环端口，再次调用在原端口热更新。主程序应在后台线程调用，并在退出时 stop，保持库加载至进程退出。
 
 [研究工作流](../../.github/workflows/weave-core-lab.yml) 只监听 research/weave-core-rust 的研究代码推送，只有读权限。Windows x64 用 C#，macOS ARM64 用 Swift，Android API 35 x86_64 模拟器通过 Java 和 JNI 加载，Linux x64 使用 C。Android 同时用 NDK 29 为 ARM64 编译。每个平台单独执行策略测试、TCP 与 UDP 传输测试和语言接口检查。普通接口测试只允许内核自己的回环端口直连。宿主建立一层隧道后切换到拒绝策略，提交无效配置并确认被拒。再通过原隧道发出第二个请求，半关闭发送方向，核对新策略返回的 403 和流结束。Android 运行环境是模拟器的应用运行时，未安装 Weave APK。

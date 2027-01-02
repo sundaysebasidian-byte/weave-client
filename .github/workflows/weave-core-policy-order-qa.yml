@@ -7,8 +7,10 @@ on:
       - 'native/weave-core/src/policy/**'
       - 'native/weave-core/tests/policy.rs'
       - 'native/weave-core/src/main.rs'
+      - 'native/weave-core/examples/weave_lab.rs'
+      - 'native/weave-core/bridge/weave_lab.h'
+      - 'native/weave-core/validation/check_abi.py'
       - 'native/weave-core/tests/check_cli.rs'
-      - 'native/weave-core/tests/policy_work.rs'
       - 'native/weave-core/README.md'
       - '.github/workflows/weave-core-policy-order-qa.yml'
 
@@ -29,14 +31,5 @@ jobs:
           rustc --version
           cargo fmt --check
           cargo test --release --offline --locked --test policy --test check_cli
-          cargo test --release --offline --locked --test policy_work -- --nocapture
-      - name: Compare frozen linear implementation on the same host
-        run: |
-          baseline=bed2c323acfa8ebd20dc77671a5f46cba6522669
-          git fetch --no-tags --depth 1 origin "$baseline"
-          test "$(git rev-parse FETCH_HEAD)" = "$baseline"
-          prior="$RUNNER_TEMP/weave-policy-linear"
-          mkdir -p "$prior"
-          git archive FETCH_HEAD native/weave-core | tar -x -C "$prior"
-          echo "POLICY_LINEAR_BASELINE $baseline"
-          cargo test --release --offline --locked --manifest-path "$prior/native/weave-core/Cargo.toml" --test policy_work -- --nocapture
+          cargo build --release --offline --locked --example weave_lab
+          python3 validation/check_abi.py

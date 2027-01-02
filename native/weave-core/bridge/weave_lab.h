@@ -8,6 +8,10 @@ extern "C" {
 // Valid UTF-8 buffer, borrowed for the call. Returns loopback port, -1 for
 // invalid input (old policy preserved), -2 for a failed start.
 int32_t weave_lab_apply(const uint8_t *bytes, size_t length);
+// Compile only: 0 valid, positive one-based invalid line, -1 invalid buffer.
+// Non-null buffers must be valid readable spans for this call, at most 8 MiB.
+// No listener, callback, instance change or ownership transfer.
+int32_t weave_lab_check_v1(const uint8_t *bytes, size_t length);
 // Optional open_tls failure value only for a refused or unreachable TCP
 // endpoint, including a cancelled TCP dial before TLS starts. Never read,
 // write or close this marker. Use NULL on TLS timeouts, untrusted peers,
@@ -27,6 +31,10 @@ typedef struct {
     int32_t (*write_tls)(void *, const uint8_t *, uint32_t, uint32_t);
 } weave_tls_callbacks;
 int32_t weave_lab_apply_tls_v2(const uint8_t *bytes, size_t length, const weave_tls_callbacks *tls);
+// Same check status, with the optional valid v2 callback table for encrypted
+// DNS configuration. Table and functions must be valid for the call; none
+// are invoked or retained. A null table means the standalone grammar.
+int32_t weave_lab_check_tls_v2(const uint8_t *bytes, size_t length, const weave_tls_callbacks *tls);
 // Reload rules on a running listener. Retain only matching idle TLS streams.
 // Use full apply instead if network or TLS trust changes. Same callback lifetime.
 // Returns 0, -1 for invalid input or -2 when not running.
