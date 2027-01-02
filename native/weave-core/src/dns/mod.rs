@@ -263,9 +263,12 @@ impl Resolver {
             sockets: &self.sockets,
             state: &self.state,
         }
-        .query(name, route.kind, deadline)
-        .map_err(|e| e.kind());
+        .query(name, route.kind, deadline);
+        self.publish(name, result)
+    }
 
+    fn publish(&self, name: &str, value: io::Result<Answer>) -> io::Result<Answer> {
+        let result = value.map_err(|e| e.kind());
         let mut state = self.state.lock().unwrap();
         let (name, flight) = state.flights.remove_entry(name).unwrap();
         match &result {
@@ -279,6 +282,96 @@ impl Resolver {
         }
         Ok(result?)
     }
+
+    pub(crate) fn group(&self, name: &str) -> Option<(usize, usize)> {
+        let route = self.routes.get(name).unwrap_or(self.default);
+        match &self.upstreams[route.endpoint].protocol {
+            Protocol::Encrypted(secure) => Some((route.endpoint, secure.group_size())),
+            _ => None,
+        }
+    }
+
+    /// Distinct TUN misses for one endpoint and policy generation. Do not
+    /// wait to fill a group. If a direct dial raced us, use normal lookup.
+    pub(crate) fn lookup_group(
+        &self,
+        names: &[&str],
+        deadline: Instant,
+    ) -> Option<Vec<Option<Answer>>> {
+        let start = Instant::now();
+        let mut families = Vec::with_capacity(names.len());
+        let mut dual = 0;
+        let endpoint = self.routes.get(names[0]).unwrap_or(self.default).endpoint;
+        let upstream = &self.upstreams[endpoint];
+        let Protocol::Encrypted(secure) = &upstream.protocol else {
+            unreachable!()
+        };
+        for &name in names {
+            let family = self.routes.get(name).unwrap_or(self.default).kind;
+            dual += u64::from(family.is_none());
+            families.push((name, family));
+        }
+        let mut state = self.state.lock().unwrap();
+        if start >= deadline || !state.reserve(names, start) {
+            return None;
+        }
+        let count = names.len() as u64 + dual;
+        if secure.path.is_some() {
+            state.stats.doh_queries += count;
+        } else {
+            state.stats.dot_queries += count;
+            state.stats.dot_pipelined += dual;
+        }
+        drop(state);
+        let query = Query {
+            sockets: &self.sockets,
+            upstream,
+            state: &self.state,
+        };
+        let mut replies = secure
+            .queued(upstream.server, &families, deadline)
+            .map(Vec::into_iter);
+        let mut answers = Vec::with_capacity(names.len());
+        for (name, kind) in families {
+            let result = match &mut replies {
+                Err(e) => Err(e.kind().into()),
+                Ok(items) => {
+                    let first = items.next().unwrap();
+                    let parts = match kind {
+                        Some(family) => query.follow(first, family, deadline),
+                        None => combine(
+                            query.follow(first, A, deadline),
+                            query.follow(items.next().unwrap(), AAAA, deadline),
+                        ),
+                    };
+                    parts.map(|parts| answer(start, parts))
+                }
+            };
+            answers.push(self.publish(name, result).ok());
+        }
+        Some(answers)
+    }
+}
+
+type Family = (Vec<IpAddr>, u32, bool);
+
+fn combine(v4: io::Result<Family>, v6: io::Result<Family>) -> io::Result<Family> {
+    Ok(match (v4, v6) {
+        (Ok((mut a, t, n4)), Ok((b, u, n6))) => {
+            a.extend(b);
+            (a, t.min(u), n4 && n6)
+        }
+        (Ok((ips, ..)), Err(_)) | (Err(_), Ok((ips, ..))) if !ips.is_empty() => (ips, 0, false),
+        (Err(e), _) | (_, Err(e)) => return Err(e),
+    })
+}
+
+fn answer(start: Instant, (ips, ttl, nxdomain): Family) -> Answer {
+    Answer {
+        ips: ips.into(),
+        expires: start + Duration::from_secs(ttl.into()),
+        nxdomain,
+    }
 }
 
 struct Query<'a> {
@@ -290,7 +383,7 @@ struct Query<'a> {
 impl Query<'_> {
     fn query(&self, name: &str, kind: Option<u16>, deadline: Instant) -> io::Result<Answer> {
         let start = Instant::now();
-        let (ips, ttl, nxdomain) = if let Some(kind) = kind {
+        let parts = if let Some(kind) = kind {
             self.family(name, kind, deadline)?
         } else {
             let (v4, v6) = match &self.upstream.protocol {
@@ -320,39 +413,16 @@ impl Query<'_> {
                     Ok::<_, io::Error>((v4, v6.join().unwrap()))
                 })?,
             };
-            match (v4, v6) {
-                (Ok((mut a, t, n4)), Ok((b, u, n6))) => {
-                    a.extend(b);
-                    (a, t.min(u), n4 && n6)
-                }
-                (Ok((ips, ..)), Err(_)) | (Err(_), Ok((ips, ..))) if !ips.is_empty() => {
-                    (ips, 0, false)
-                }
-                (Err(e), _) | (_, Err(e)) => return Err(e),
-            }
+            combine(v4, v6)?
         };
-        Ok(Answer {
-            ips: ips.into(),
-            expires: start + Duration::from_secs(ttl.into()),
-            nxdomain,
-        })
+        Ok(answer(start, parts))
     }
 
-    fn family(
-        &self,
-        name: &str,
-        kind: u16,
-        deadline: Instant,
-    ) -> io::Result<(Vec<IpAddr>, u32, bool)> {
+    fn family(&self, name: &str, kind: u16, deadline: Instant) -> io::Result<Family> {
         self.follow(self.exchange(name, kind, deadline)?, kind, deadline)
     }
 
-    fn follow(
-        &self,
-        mut reply: Reply,
-        kind: u16,
-        deadline: Instant,
-    ) -> io::Result<(Vec<IpAddr>, u32, bool)> {
+    fn follow(&self, mut reply: Reply, kind: u16, deadline: Instant) -> io::Result<Family> {
         let mut ttl = 3600;
         for depth in 0..=8 {
             match reply {

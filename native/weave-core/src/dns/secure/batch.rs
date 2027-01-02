@@ -28,6 +28,15 @@ struct Follower {
 }
 
 impl Secure {
+    pub(in crate::dns) fn group_size(&self) -> usize {
+        // HTTP/1.1 replies are ordered. A smaller write limits head-of-line blocking.
+        if self.path.is_some() {
+            4
+        } else {
+            MAX_NAMES
+        }
+    }
+
     pub(super) fn acquire(
         &self,
         server: SocketAddr,
@@ -41,9 +50,7 @@ impl Secure {
             let budget = remaining(deadline)?;
             p.waits += 1;
             let id = p.waits;
-            // HTTP/1.1 delivers replies in order. Keep a smaller group so
-            // one slow response blocks fewer unrelated names.
-            let limit = if self.path.is_some() { 4 } else { MAX_NAMES };
+            let limit = self.group_size();
             if let Some(batch) = p
                 .pending
                 .last_mut()
@@ -85,7 +92,9 @@ impl Secure {
             return Ok(Admission::Single(permit));
         }
 
-        let result = self.exchange_batch(server, name, kind, deadline, &followers);
+        let names =
+            std::iter::once((name, kind)).chain(followers.iter().map(|f| (&*f.name, f.kind)));
+        let result = self.exchange_batch(server, names, deadline);
         let mut replies = match result {
             Ok(replies) => replies.into_iter(),
             Err(e) => {
@@ -109,17 +118,43 @@ impl Secure {
         Ok(Admission::Batched(own))
     }
 
-    fn exchange_batch(
+    // A TUN worker can already have a compatible group in hand. Use the
+    // same connection cap and deadline as individually submitted questions.
+    pub(in crate::dns) fn queued(
         &self,
         server: SocketAddr,
-        name: &str,
-        kind: Option<u16>,
+        names: &[(&str, Option<u16>)],
         deadline: Instant,
-        followers: &[Follower],
     ) -> io::Result<Vec<Reply>> {
-        let names =
-            std::iter::once((name, kind)).chain(followers.iter().map(|f| (&*f.name, f.kind)));
-        let mut questions = Vec::with_capacity((followers.len() + 1) * 2);
+        let mut p = self.pool.lock().unwrap();
+        if p.active == MAX_ACTIVE {
+            p.waits += 1;
+            (p, _) = self
+                .available
+                .wait_timeout_while(p, remaining(deadline)?, |pool| pool.active == MAX_ACTIVE)
+                .unwrap();
+            if p.active == MAX_ACTIVE {
+                return Err(ErrorKind::TimedOut.into());
+            }
+        }
+        p.active += 1;
+        p.peak = p.peak.max(p.active);
+        drop(p);
+        let _permit = Permit(self);
+        let replies = self.exchange_batch(server, names.iter().copied(), deadline)?;
+        if self.path.is_none() {
+            self.pool.lock().unwrap().dot_batched += names.len() as u64 - 1;
+        }
+        Ok(replies)
+    }
+
+    fn exchange_batch<'a>(
+        &self,
+        server: SocketAddr,
+        names: impl Iterator<Item = (&'a str, Option<u16>)>,
+        deadline: Instant,
+    ) -> io::Result<Vec<Reply>> {
+        let mut questions = Vec::with_capacity(names.size_hint().0 * 2);
         let mut size = 0;
         for (host, family) in names {
             let kinds = match family {

@@ -239,10 +239,26 @@ impl Secure {
         // RFC 9112 §9.3.2. Only known read-only DNS questions on a peer that
         // already accepted persistence. Match each ordered reply before use.
         let mut answered = 0;
-        if let Some(mut session) = self.reuse(&request, deadline)? {
+        let mut warm = self.reuse(&request, deadline)?;
+        if warm.is_none() && questions.len() > 2 {
+            // One complete reply establishes persistence. The rest of this
+            // already queued group can then share a write, even on a cold start.
+            let mut session = self.open(server, &request[..offsets[1]], deadline)?;
+            let (name, kind) = questions[0];
+            let (reply, keep) = http_answer(&mut session, name, kind)?;
+            remaining(deadline)?;
+            self.finish(session, keep)?;
+            replies[0] = reply;
+            answered = 1;
+            if keep {
+                warm = self.reuse(&request[offsets[1]..], deadline)?;
+            }
+        }
+        if let Some(mut session) = warm {
             let mut keep = true;
-            for (i, &(name, kind)) in questions.iter().enumerate() {
-                if i != 0
+            let first = answered;
+            for (i, &(name, kind)) in questions.iter().enumerate().skip(first) {
+                if i != first
                     && (!keep
                         || !stream::reply_started(
                             session.reader.fill_buf().map(|b| !b.is_empty()),
@@ -257,7 +273,7 @@ impl Secure {
             }
             self.finish(session, keep)?;
             let mut p = self.pool.lock().unwrap();
-            p.doh_pipelined += (answered - 1) as u64;
+            p.doh_pipelined += (answered - first - 1) as u64;
             if answered == questions.len() {
                 return Ok(());
             }

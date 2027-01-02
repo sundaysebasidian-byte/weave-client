@@ -974,3 +974,112 @@ fn queued_work_uses_dot_ids_or_ordered_doh_and_never_mixes_answers() {
         }
     }
 }
+
+#[test]
+fn tun_workers_pack_distinct_misses_without_crossing_a_split_route() {
+    use std::sync::{mpsc, Condvar, Mutex};
+    use std::time::Duration;
+    struct Held {
+        mode: &'static str,
+        opened: mpsc::Sender<()>,
+        released: Mutex<bool>,
+        ready: Condvar,
+    }
+    impl DnsTls for Held {
+        fn request(
+            &self,
+            endpoint: SocketAddr,
+            host: &str,
+            request: &[u8],
+            deadline: Instant,
+        ) -> io::Result<Box<dyn TlsStream>> {
+            self.opened.send(()).unwrap();
+            let (released, _) = self
+                .ready
+                .wait_timeout_while(self.released.lock().unwrap(), Duration::from_secs(2), |v| {
+                    !*v
+                })
+                .unwrap();
+            assert!(*released);
+            Fixture(self.mode).request(endpoint, host, request, deadline)
+        }
+    }
+
+    fn packet(id: u8) -> Vec<u8> {
+        let mut bytes = vec![
+            0x45, 0, 0, 52, 0, 0, 64, 0, 64, 17, 0, 0, 10, 0, 0, 1, 198, 18, 0, 2,
+        ];
+        let sum = bytes
+            .chunks_exact(2)
+            .map(|p| u32::from(u16::from_be_bytes([p[0], p[1]])))
+            .sum::<u32>();
+        bytes[10..12].copy_from_slice(&(!(((sum & 65535) + (sum >> 16)) as u16)).to_be_bytes());
+        bytes.extend([0x44, id, 0, 53, 0, 32, 0, 0]);
+        let kind = if id == b'y' { 28 } else { 1 };
+        bytes.extend([
+            0, id, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, id, 4, b't', b'e', b's', b't', 0, 0, kind, 0, 1,
+        ]);
+        bytes
+    }
+
+    for (protocol, other) in [(DOT, DOH), (DOH, DOT)] {
+        for mode in ["combined", "combined-duplicate"] {
+            let (opened, started) = mpsc::channel();
+            let provider = Arc::new(Held {
+                mode,
+                opened,
+                released: Mutex::new(false),
+                ready: Condvar::new(),
+            });
+            let cfg=format!("DNS,127.0.0.1:9443,A,{protocol}\nDNS-MODE,redir-host\nDNS-POLICY,y.test,127.0.0.1:9443,AAAA,{protocol}\nDNS-POLICY,z.test,127.0.0.1:9443,DUAL,{protocol}\nDNS-POLICY,w.test,127.0.0.1:9443,A,{other}\nMATCH,REJECT");
+            let policy = Policy::compile_with_tls(&cfg, Some(provider.clone())).unwrap();
+            let mut tun = weave_core::Tun::new(policy, 1500, 16).unwrap();
+            for &id in b"abcd" {
+                tun.input(&packet(id), |_| panic!()).unwrap();
+                started.recv_timeout(Duration::from_secs(1)).unwrap();
+            }
+            for &id in b"xyzw" {
+                tun.input(&packet(id), |_| panic!()).unwrap();
+            }
+            *provider.released.lock().unwrap() = true;
+            provider.ready.notify_all();
+            let limit = Instant::now() + Duration::from_secs(2);
+            let mut seen = std::collections::HashSet::new();
+            while seen.len() < 8 {
+                assert!(Instant::now() < limit, "{:?}", tun.dns_stats().unwrap());
+                tun.poll(Duration::from_millis(25), |frame| {
+                    let id = frame[29];
+                    assert!(seen.insert(id));
+                    assert_eq!(frame[41], id);
+                    let grouped = b"xyz".contains(&id);
+                    if grouped && mode != "combined" {
+                        assert_eq!(frame[31] & 15, 2);
+                        assert_eq!(frame[35], 0);
+                    } else {
+                        assert_eq!(frame[31] & 15, 0);
+                        assert_eq!(frame[35], 1);
+                        assert_eq!(*frame.last().unwrap(), if grouped { id } else { 1 });
+                    }
+                })
+                .unwrap();
+            }
+            let s = tun.dns_stats().unwrap();
+            assert_eq!(
+                (s.tls_opened, s.tls_reused, s.tls_active, s.in_flight),
+                (5, 1, 0, 0)
+            );
+            assert_eq!(
+                (s.udp_queries, s.tcp_queries, s.dot_queries + s.doh_queries),
+                (0, 0, 9)
+            );
+            if mode == "combined" {
+                assert_eq!(
+                    (s.entries, s.errors, s.dot_pipelined + s.doh_pipelined),
+                    (8, 0, 3)
+                );
+            } else {
+                assert_eq!((s.entries, s.errors, s.tls_idle), (5, 3, 4));
+            }
+        }
+    }
+}

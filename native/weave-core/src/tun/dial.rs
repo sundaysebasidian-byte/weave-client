@@ -35,7 +35,96 @@ pub(super) enum Connected {
     Datagram(udp::Path, Target, Vec<u8>),
 }
 
+struct Requests {
+    rx: mpsc::Receiver<Job>,
+    deferred: Option<Job>,
+}
+
+impl Requests {
+    fn next(&mut self) -> Option<(Job, Vec<Job>)> {
+        let first = self.deferred.take().or_else(|| self.rx.recv().ok())?;
+        let mut more = Vec::new();
+        if let Work::Resolve(q) = &first.work {
+            let resolver = first.policy.resolver().unwrap();
+            if let Some(group) = resolver.group(&q.name) {
+                while more.len() + 1 < group.1 {
+                    let Ok(job) = self.rx.try_recv() else { break };
+                    if Arc::ptr_eq(&first.policy, &job.policy)
+                        && resolver.group(job.name()) == Some(group)
+                    {
+                        more.push(job);
+                    } else {
+                        self.deferred = Some(job);
+                        break;
+                    }
+                }
+            }
+        }
+        Some((first, more))
+    }
+}
+
 impl Job {
+    fn name(&self) -> &str {
+        let Work::Resolve(query) = &self.work else {
+            unreachable!()
+        };
+        &query.name
+    }
+
+    fn process(
+        self,
+        more: Vec<Job>,
+        shared: &Shared,
+        done: &mpsc::Sender<Completion>,
+        notify: &UdpSocket,
+    ) -> bool {
+        let mut batch =
+            if !more.is_empty() && Arc::ptr_eq(&self.policy, &shared.policy.read().unwrap()) {
+                let names: Vec<_> = std::iter::once(&self).chain(&more).map(Job::name).collect();
+                // Successive arrivals have nondecreasing absolute deadlines.
+                self.policy
+                    .resolver()
+                    .unwrap()
+                    .lookup_group(&names, self.until)
+                    .map(Vec::into_iter)
+            } else {
+                None
+            };
+        let mut jobs = std::iter::once(self).chain(more).peekable();
+        while let Some(job) = jobs.next() {
+            let (key, ticket) = (job.key, job.ticket);
+            let result = if let Some(results) = &mut batch {
+                let Work::Resolve(query) = job.work else {
+                    unreachable!()
+                };
+                Ok(Connected::Dns(Resolved {
+                    query,
+                    answer: results.next().unwrap(),
+                    generation: Arc::downgrade(&job.policy),
+                }))
+            } else {
+                job.connect(shared)
+            };
+            if done
+                .send(Completion {
+                    key,
+                    ticket,
+                    result,
+                })
+                .is_err()
+            {
+                return false;
+            }
+            // An unbatched lookup can block on another request. Publish
+            // completed work immediately. A full socket already signals it.
+            if batch.is_none() || jobs.peek().is_none() {
+                let _ = notify.send(&[1]);
+            }
+        }
+        true
+    }
+
     fn connect(self, shared: &Shared) -> io::Result<Connected> {
         let valid = Instant::now() < self.until
             && Arc::ptr_eq(&self.policy, &shared.policy.read().unwrap());
@@ -112,14 +201,15 @@ pub(super) struct Completion {
 // A job counts toward its queue limit until the owner consumes its result.
 struct Workers {
     submit: Option<mpsc::Sender<Job>>,
-    requests: Arc<Mutex<mpsc::Receiver<Job>>>,
+    requests: Arc<Mutex<Requests>>,
     threads: Vec<JoinHandle<()>>,
     in_flight: usize,
 }
 
 impl Workers {
     fn new() -> Self {
-        let (submit, requests) = mpsc::channel();
+        let (submit, rx) = mpsc::channel();
+        let requests = Requests { rx, deferred: None };
         Self {
             submit: Some(submit),
             requests: Arc::new(Mutex::new(requests)),
@@ -141,25 +231,13 @@ impl Workers {
                 .name(name.into())
                 .stack_size(256 * 1024)
                 .spawn(move || loop {
-                    let next = requests.lock().unwrap().recv();
-                    let Ok(job) = next else { break };
-                    if shared.state.lock().unwrap().stopping {
-                        break;
-                    }
-                    let (key, ticket) = (job.key, job.ticket);
-                    let result = job.connect(&shared);
-                    if done
-                        .send(Completion {
-                            key,
-                            ticket,
-                            result,
-                        })
-                        .is_err()
+                    let next = requests.lock().unwrap().next();
+                    let Some((job, more)) = next else { break };
+                    if shared.state.lock().unwrap().stopping
+                        || !job.process(more, &shared, &done, &notify)
                     {
                         break;
                     }
-                    // A full socket already signals pending completions.
-                    let _ = notify.send(&[1]);
                 })?,
         );
         Ok(())

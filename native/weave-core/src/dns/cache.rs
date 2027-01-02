@@ -92,6 +92,24 @@ impl State {
         Some(hit)
     }
 
+    // The TUN owner has already combined duplicate names. Reserve all
+    // misses under one lock, or leave them to normal cache and flight handling.
+    pub(super) fn reserve(&mut self, names: &[&str], now: Instant) -> bool {
+        self.expire(now);
+        if self.flights.len() + names.len() > CAPACITY
+            || names
+                .iter()
+                .any(|&name| self.records.contains(name) || self.flights.contains_key(name))
+        {
+            return false;
+        }
+        for &name in names {
+            self.flights.insert(name.into(), None);
+        }
+        self.stats.misses += names.len() as u64;
+        true
+    }
+
     // Called by the flight owner only for a name that missed the cache.
     pub(super) fn insert(&mut self, name: Box<str>, answer: &Answer, now: Instant) {
         if answer.expires <= now {
