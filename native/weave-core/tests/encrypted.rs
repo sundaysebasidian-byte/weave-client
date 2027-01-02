@@ -260,3 +260,67 @@ fn sequential_unrelated_queries_reuse_authenticated_streams() {
         }
     }
 }
+
+struct Burst {
+    live: std::sync::atomic::AtomicUsize,
+    peak: std::sync::atomic::AtomicUsize,
+}
+
+impl DnsTls for Burst {
+    fn request(
+        &self,
+        endpoint: SocketAddr,
+        host: &str,
+        request: &[u8],
+        deadline: Instant,
+    ) -> io::Result<Box<dyn TlsStream>> {
+        use std::sync::atomic::Ordering::SeqCst;
+        let live = self.live.fetch_add(1, SeqCst) + 1;
+        self.peak.fetch_max(live, SeqCst);
+        // Model a non-local handshake; the response still checks all framing.
+        std::thread::sleep(std::time::Duration::from_millis(40));
+        self.live.fetch_sub(1, SeqCst);
+        Fixture("").request(endpoint, host, request, deadline)
+    }
+}
+
+#[test]
+fn unrelated_misses_share_a_bounded_handshake_budget() {
+    const N: usize = 32;
+    for mode in [DOT, DOH] {
+        let provider = Arc::new(Burst {
+            live: 0.into(),
+            peak: 0.into(),
+        });
+        let p = Policy::compile_with_tls(
+            &format!("DNS,127.0.0.1:9443,A,{mode}\nMATCH,DIRECT"),
+            Some(provider.clone()),
+        )
+        .unwrap();
+        let r = p.resolver().unwrap();
+        let start = std::sync::Barrier::new(N);
+        std::thread::scope(|s| {
+            for i in 0..N {
+                let start = &start;
+                s.spawn(move || {
+                    start.wait();
+                    assert_eq!(
+                        r.resolve(&format!("burst{i}.test")).unwrap().as_ref(),
+                        &[Ipv4Addr::LOCALHOST]
+                    );
+                });
+            }
+        });
+        let peak = provider.peak.load(std::sync::atomic::Ordering::SeqCst);
+        let stats = r.stats();
+        println!(
+            "TLS_BURST mode={mode} queries={N} peak={peak} opened={} reused={} idle={}",
+            stats.tls_opened, stats.tls_reused, stats.tls_idle
+        );
+        assert_eq!(stats.tls_opened + stats.tls_reused, N as u64);
+        assert_eq!((stats.errors, stats.in_flight), (0, 0));
+        assert!(peak <= 8 && stats.tls_peak <= 8);
+        assert_eq!(stats.tls_active, 0);
+        assert!(stats.tls_idle <= 4);
+    }
+}

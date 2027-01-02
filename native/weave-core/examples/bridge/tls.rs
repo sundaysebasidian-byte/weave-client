@@ -166,6 +166,9 @@ fn datagram(port: u16, cycle: u32) {
 /// Reserved for validation/encrypted.py, in a separate test process.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn weave_lab_probe_tls_v2(port: u16, tls: *const Callbacks) -> i32 {
+    if tls.is_null() {
+        return -1;
+    }
     let listener = TcpListener::bind((LOCAL, 0)).unwrap();
     let dest = listener.local_addr().unwrap().port();
     let cycles: u32 = std::env::var("WEAVE_TLS_CYCLES")
@@ -262,6 +265,8 @@ pub unsafe extern "C" fn weave_lab_probe_tls_v2(port: u16, tls: *const Callbacks
             }
             continue;
         }
+        encrypted_tunnel(unsafe { *tls }, port, proto, path);
+        burst(unsafe { *tls }, port, proto, path);
         for name in ["wrong.test", "untrusted.test", "stall.test"] {
             assert_eq!(apply(name, "A"), bound);
             let start = Instant::now();
@@ -279,4 +284,125 @@ pub unsafe extern "C" fn weave_lab_probe_tls_v2(port: u16, tls: *const Callbacks
         println!("TLS_OK {proto} queries=18 hits=8 tcp=16 udp=1 wrong_name=rejected untrusted=rejected stall=bounded cleartext=0");
     }
     weave_lab_stop()
+}
+
+// Build IPv4 datagrams independently of the packet parser under test.
+fn frame(ip: [u8; 4], port: u16, data: &[u8]) -> Vec<u8> {
+    let mut packet = vec![0x45, 0];
+    packet.extend(((28 + data.len()) as u16).to_be_bytes());
+    packet.extend([0, 0, 0x40, 0, 64, 17, 0, 0, 10, 0, 0, 1]);
+    packet.extend(ip);
+    let mut sum = packet
+        .chunks_exact(2)
+        .map(|x| u32::from(u16::from_be_bytes([x[0], x[1]])))
+        .sum::<u32>();
+    while sum > 65535 {
+        sum = (sum & 65535) + (sum >> 16);
+    }
+    packet[10..12].copy_from_slice(&(!(sum as u16)).to_be_bytes());
+    packet.extend(24565u16.to_be_bytes());
+    packet.extend(port.to_be_bytes());
+    packet.extend(((8 + data.len()) as u16).to_be_bytes());
+    packet.extend([0, 0]);
+    packet.extend_from_slice(data);
+    packet
+}
+
+fn encrypted_tunnel(tls: Callbacks, port: u16, proto: &str, path: &str) {
+    let cfg = format!("DNS,127.0.0.1:{port},DUAL,{proto},resolver.test{path}\nDOMAIN-SUFFIX,test,DIRECT\nMATCH,REJECT");
+    let policy =
+        weave_core::Policy::compile_with_tls(&cfg, Some(std::sync::Arc::new(tls))).unwrap();
+    let mut tun = weave_core::Tun::new(policy, 1500, 16).unwrap();
+    let echo = UdpSocket::bind((LOCAL, 0)).unwrap();
+    echo.set_read_timeout(Some(WAIT)).unwrap();
+    let dest = echo.local_addr().unwrap().port();
+    let server = std::thread::spawn(move || {
+        let mut data = [0; 32];
+        for i in 0..12u8 {
+            let (n, from) = echo.recv_from(&mut data).unwrap();
+            assert_eq!(&data[..n], &[i, 1, 2]);
+            echo.send_to(&[i, 3, 4], from).unwrap();
+        }
+    });
+    let start = Instant::now();
+    for i in 0..12u8 {
+        let mut q = b"\0\x42\x01\0\0\x01\0\0\0\0\0\0\x04tunA\x04test\0\0\x01\0\x01".to_vec();
+        q[16] += i;
+        let mut address = None;
+        tun.input(&frame([198, 18, 0, 2], 53, &q), |reply| {
+            assert_eq!(&reply[28..32], &[0, 66, 129, 128]);
+            address = Some(reply[reply.len() - 4..].try_into().unwrap());
+        })
+        .unwrap();
+        let address = address.unwrap();
+        assert_eq!(address, [198, 18, 0, 4 + i]);
+        tun.input(&frame(address, dest, &[i, 1, 2]), |_| panic!())
+            .unwrap();
+        let mut ok = false;
+        let sent = Instant::now();
+        while !ok {
+            assert!(sent.elapsed() < WAIT, "{:?}", tun.stats());
+            tun.poll(Duration::from_millis(50), |reply| {
+                assert_eq!(&reply[12..16], &address);
+                assert_eq!(&reply[28..], &[i, 3, 4]);
+                ok = true;
+            })
+            .unwrap();
+        }
+    }
+    server.join().unwrap();
+    let s = tun.dns_stats().unwrap();
+    assert_eq!(
+        (s.errors, s.udp_queries, s.tcp_queries, s.misses),
+        (0, 0, 0, 12)
+    );
+    assert_eq!(s.dot_queries + s.doh_queries, 24);
+    assert!(s.tls_opened <= 2 && s.tls_reused >= 22 && s.tls_reconnected == 0);
+    let t = tun.stats();
+    assert_eq!(
+        (
+            t.udp_sent,
+            t.udp_received,
+            t.dns_questions,
+            t.failed,
+            t.udp_dropped
+        ),
+        (12, 12, 12, 0, 0)
+    );
+    println!("TLS_TUN {proto} domains=12 queries=24 opened={} reused={} udp=12 cleartext=0 elapsed_us={}",s.tls_opened,s.tls_reused,start.elapsed().as_micros());
+}
+
+// New names prevent the cache or identical-question coalescing from hiding load.
+fn burst(tls: Callbacks, port: u16, proto: &str, path: &str) {
+    let cfg = format!("DNS,127.0.0.1:{port},A,{proto},resolver.test{path}\nMATCH,REJECT");
+    let policy =
+        weave_core::Policy::compile_with_tls(&cfg, Some(std::sync::Arc::new(tls))).unwrap();
+    let resolver = policy.resolver().unwrap();
+    let start = std::sync::Barrier::new(16);
+    let begin = Instant::now();
+    std::thread::scope(|tasks| {
+        for i in 0..16 {
+            let gate = &start;
+            tasks.spawn(move || {
+                gate.wait();
+                let result = resolver.resolve(&format!("burst{i}.test")).unwrap();
+                assert_eq!(result.as_ref(), &[LOCAL]);
+            });
+        }
+    });
+    let s = resolver.stats();
+    assert_eq!(
+        (
+            s.errors,
+            s.entries,
+            s.tls_active,
+            s.tls_opened + s.tls_reused
+        ),
+        (0, 16, 0, 16)
+    );
+    assert!(
+        s.tls_peak <= 8 && s.tls_idle <= 4 && s.tls_reused > 0 && s.tls_reconnected == 0,
+        "{s:?}"
+    );
+    println!("TLS_NATIVE_BURST {proto} queries=16 active_peak={} waited={} opened={} reused={} idle={} elapsed_us={}",s.tls_peak,s.tls_waits,s.tls_opened,s.tls_reused,s.tls_idle,begin.elapsed().as_micros());
 }

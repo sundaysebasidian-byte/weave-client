@@ -131,6 +131,7 @@ class Handler(socketserver.BaseRequestHandler):
 
 class Server(socketserver.ThreadingTCPServer):
     daemon_threads = True
+    request_queue_size = 16
 
     def __init__(self, directory):
         super().__init__(("127.0.0.1", 0), Handler)
@@ -230,9 +231,9 @@ if __name__ == "__main__":
         finally:
             server.shutdown()
             print("TLS_FIXTURE", dict(server.counts), flush=True)
-        expected = 9 + CYCLES
+        expected = 9 + 12 + CYCLES
         handshakes = server.counts.pop("authenticated")
         span = 30 if CYCLES % 60 == 0 else 1
-        assert 2 + CYCLES // span <= handshakes <= 4 + 2*CYCLES // span
-        assert server.counts == {"DoH1": expected, "DoH28": expected, "DoT1": expected, "DoT28": expected,
+        assert 6 + CYCLES // span <= handshakes <= 38 + 2*CYCLES // span
+        assert server.counts == {"DoH1": expected+16, "DoH28": expected, "DoT1": expected+16, "DoT28": expected,
                                  "wrong.test": 2, "untrusted.test": 2, "stall.test": 2}

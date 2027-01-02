@@ -378,10 +378,25 @@ fn stalled_write_expires_and_releases_capacity() {
         }
     });
     until(|| c.stats().tcp_backpressure > 0);
+    let mut last = 0;
+    let mut changed = start.elapsed();
     while c.stats().active != 0 {
-        assert!(start.elapsed() < Duration::from_secs(14));
+        let stats = c.stats();
+        if stats.tcp_backpressure != last {
+            last = stats.tcp_backpressure;
+            changed = start.elapsed();
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(14),
+            "last blocked at {changed:?}, {stats:?}"
+        );
         thread::sleep(Duration::from_millis(25));
     }
+    println!(
+        "BLOCKED count={last} last_ms={} closed_ms={}",
+        changed.as_millis(),
+        start.elapsed().as_millis()
+    );
     assert!(start.elapsed() >= Duration::from_secs(6));
     assert_eq!(c.stats().failed, 1);
     drop(peer);

@@ -3,7 +3,7 @@ use super::packet::{self, Reply};
 use super::remaining;
 use std::io::{self, BufRead, BufReader, ErrorKind, Read};
 use std::net::SocketAddr;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 /// Connect to the numeric endpoint, verify the chain and the supplied DNS name,
@@ -24,6 +24,7 @@ pub trait TlsStream: Read + Send {
     fn send_next(&mut self, request: &[u8], deadline: Instant) -> io::Result<()>;
 }
 
+const MAX_ACTIVE: usize = 8;
 const MAX_IDLE: usize = 4;
 const IDLE: Duration = Duration::from_secs(15);
 struct Session {
@@ -36,6 +37,9 @@ struct Pool {
     opened: u64,
     reused: u64,
     reconnected: u64,
+    active: usize,
+    peak: usize,
+    waits: u64,
 }
 
 pub(super) struct Secure {
@@ -43,6 +47,18 @@ pub(super) struct Secure {
     pub path: Option<String>,
     tls: Arc<dyn DnsTls>,
     pool: Mutex<Pool>,
+    available: Condvar,
+}
+
+// Includes opening, sending and validating. No network or host callbacks run
+// with the pool locked. A failed query also wakes the next waiter.
+struct Permit<'a>(&'a Secure);
+
+impl Drop for Permit<'_> {
+    fn drop(&mut self) {
+        self.0.pool.lock().unwrap().active -= 1;
+        self.0.available.notify_one();
+    }
 }
 
 impl Secure {
@@ -71,6 +87,7 @@ impl Secure {
             path,
             tls,
             pool: Mutex::default(),
+            available: Condvar::new(),
         })
     }
 
@@ -80,14 +97,39 @@ impl Secure {
         stats.tls_reused = p.reused;
         stats.tls_reconnected = p.reconnected;
         stats.tls_idle = p.idle.len();
+        stats.tls_active = p.active;
+        stats.tls_peak = p.peak;
+        stats.tls_waits = p.waits;
+    }
+
+    fn acquire(&self, deadline: Instant) -> io::Result<Permit<'_>> {
+        let mut p = self.pool.lock().unwrap();
+        if p.active == MAX_ACTIVE {
+            p.waits += 1;
+            let budget = remaining(deadline)?;
+            (p, _) = self
+                .available
+                .wait_timeout_while(p, budget, |pool| pool.active == MAX_ACTIVE)
+                .unwrap();
+            if p.active == MAX_ACTIVE {
+                return Err(ErrorKind::TimedOut.into());
+            }
+        }
+        p.active += 1;
+        p.peak = p.peak.max(p.active);
+        Ok(Permit(self))
     }
 
     fn take(&self) -> Option<Session> {
         loop {
-            let session = self.pool.lock().unwrap().idle.pop()?;
-            if session.since.elapsed() < IDLE {
-                return Some(session);
-            }
+            let stale = {
+                let mut pool = self.pool.lock().unwrap();
+                if pool.idle.first()?.since.elapsed() < IDLE {
+                    return pool.idle.pop();
+                }
+                pool.idle.remove(0)
+            };
+            drop(stale);
         }
     }
 
@@ -135,6 +177,7 @@ impl Secure {
         kind: u16,
         deadline: Instant,
     ) -> io::Result<Reply> {
+        let _permit = self.acquire(deadline)?;
         let q = packet::question(id, name, kind);
         let mut request = if let Some(path) = &self.path {
             let host = if server.port() == 443 {
@@ -173,8 +216,8 @@ impl Secure {
             return Err(invalid());
         }
         if keep {
-            session.since = Instant::now();
             let mut pool = self.pool.lock().unwrap();
+            session.since = Instant::now();
             if pool.idle.len() < MAX_IDLE {
                 pool.idle.push(session);
             }

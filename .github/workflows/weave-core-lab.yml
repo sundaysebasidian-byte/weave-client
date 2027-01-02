@@ -41,6 +41,22 @@ jobs:
             cargo build --offline --locked --release --example compare --bin weave-core
             target/release/examples/compare --soak target/release/weave-core target/soak 1800
           fi
+  mac-pressure:
+    if: contains(github.event.head_commit.message, '[pressure]')
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: native/weave-core
+      - name: Repeat slow readers, deadline and capacity recovery
+        run: |
+          result=0
+          for pass in {1..8}; do
+            cargo test --offline --locked --release --test transport stalled_ -- --show-output || result=1
+          done
+          exit "$result"
   mac-profiles:
     if: contains(github.event.head_commit.message, '[mac]')
     runs-on: macos-15
