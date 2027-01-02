@@ -1,0 +1,100 @@
+//! Exclusive owner ABI for packet providers. No packet or writer outlives a call.
+use super::{compile, tls::Callbacks};
+use std::ffi::c_void;
+use std::time::Duration;
+use weave_core::{Tun, TunStats};
+
+type Writer = unsafe extern "C" fn(*mut c_void, *const u8, usize) -> i32;
+
+/// # Safety
+/// Supply readable config bytes and an optional v2 table. Keep callbacks and
+/// their host objects alive until weave_lab_tun_close has returned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weave_lab_tun_open_v2(
+    bytes: *const u8,
+    len: usize,
+    tls: *const Callbacks,
+    mtu: usize,
+    limit: usize,
+) -> *mut Tun {
+    let Some(policy) = (unsafe { compile(bytes, len, tls) }) else {
+        return std::ptr::null_mut();
+    };
+    match Tun::new(policy, mtu, limit) {
+        Ok(tun) => Box::into_raw(Box::new(tun)),
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
+/// # Safety
+/// As for open. Handle must be live and exclusively held throughout the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weave_lab_tun_apply_v2(
+    handle: *mut Tun,
+    bytes: *const u8,
+    len: usize,
+    tls: *const Callbacks,
+) -> i32 {
+    let Some(tun) = (unsafe { handle.as_mut() }) else {
+        return -1;
+    };
+    let Some(policy) = (unsafe { compile(bytes, len, tls) }) else {
+        return -1;
+    };
+    tun.apply_policy(policy);
+    0
+}
+
+/// # Safety
+/// A live exclusive handle, readable input or NULL for polling, and a non-reentrant
+/// writer and context valid for this call. The writer must not retain the slice.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weave_lab_tun_step(
+    handle: *mut Tun,
+    bytes: *const u8,
+    len: usize,
+    ms: u32,
+    write: Option<Writer>,
+    context: *mut c_void,
+) -> i32 {
+    let (Some(tun), Some(write)) = (unsafe { handle.as_mut() }, write) else {
+        return -1;
+    };
+    let mut rc = 0;
+    let mut emit = |frame: &[u8]| {
+        if rc == 0 && unsafe { write(context, frame.as_ptr(), frame.len()) } != 0 {
+            rc = -3;
+        }
+    };
+    let result = if bytes.is_null() && len == 0 {
+        tun.poll(Duration::from_millis(ms.into()), &mut emit)
+    } else if !bytes.is_null() && (1..=65535).contains(&len) && ms == 0 {
+        tun.input(unsafe { std::slice::from_raw_parts(bytes, len) }, &mut emit)
+    } else {
+        return -1;
+    };
+    if result.is_err() {
+        return -2;
+    }
+    rc
+}
+
+/// # Safety
+/// Live exclusive handle and aligned writable destination, with no overlap.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weave_lab_tun_stats(handle: *mut Tun, stats: *mut TunStats) -> i32 {
+    let (Some(tun), Some(out)) = (unsafe { handle.as_ref() }, unsafe { stats.as_mut() }) else {
+        return -1;
+    };
+    *out = tun.stats();
+    0
+}
+
+/// # Safety
+/// Exactly once for each non-null result of open, with no concurrent calls.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weave_lab_tun_close(handle: *mut Tun) {
+    if !handle.is_null() {
+        drop(unsafe { Box::from_raw(handle) });
+    }
+}

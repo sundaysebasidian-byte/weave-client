@@ -21,6 +21,25 @@ typedef struct {
     int32_t (*write_tls)(void *, const uint8_t *, uint32_t, uint32_t);
 } weave_tls_callbacks;
 int32_t weave_lab_apply_tls_v2(const uint8_t *bytes, size_t length, const weave_tls_callbacks *tls);
+// Tunnel and mixed listener are independent. Serialize access to the handle.
+// The host owns routes, device and socket exclusions. Input and output contain
+// raw IPv4/IPv6 without the link header, utun prefix or checksum offloading.
+typedef struct weave_tun weave_tun;
+typedef int32_t (*weave_tun_writer)(void *, const uint8_t *, size_t);
+typedef struct {
+    size_t active_tcp, active_udp, connecting;
+    uint64_t received, emitted, invalid, rejected, overloaded, failed;
+    uint64_t tcp_retransmits, tcp_uploaded, tcp_downloaded;
+    uint64_t udp_sent, udp_received, udp_dropped, dns_questions, link_control, echo_replies;
+} weave_tun_stats;
+weave_tun *weave_lab_tun_open_v2(const uint8_t *, size_t, const weave_tls_callbacks *, size_t mtu, size_t limit);
+int32_t weave_lab_tun_apply_v2(weave_tun *, const uint8_t *, size_t, const weave_tls_callbacks *);
+// One packet and zero timeout, or NULL, 0 and a poll timeout in milliseconds.
+// The writer receives borrowed frames and returns 0 on success. Do not re-enter.
+// Returns 0, -1 for invalid arguments, -2 on I/O error or -3 on writer error.
+int32_t weave_lab_tun_step(weave_tun *, const uint8_t *, size_t, uint32_t, weave_tun_writer, void *);
+int32_t weave_lab_tun_stats(weave_tun *, weave_tun_stats *);
+void weave_lab_tun_close(weave_tun *);
 // Synthetic TLS fixture only. Uses a fresh lab instance, then stops it.
 int32_t weave_lab_probe_tls_v2(uint16_t port, const weave_tls_callbacks *tls);
 // Stops all sessions. Returns 0 or -3 (could not drain).

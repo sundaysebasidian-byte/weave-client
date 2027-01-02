@@ -216,3 +216,51 @@ pub(super) fn decode(msg: &[u8], id: [u8; 2], name: &str, kind: u16) -> io::Resu
     }
     Err(invalid())
 }
+
+/// A single IN question from the virtual adapter. Keep its original case on reply.
+pub(crate) struct Question<'a> {
+    pub name: String,
+    pub kind: u16,
+    pub wire: &'a [u8],
+    pub opt: Option<u16>,
+}
+
+pub(crate) fn local_question(msg: &[u8]) -> Option<Question<'_>> {
+    let mut r = Cursor { msg, pos: 2 };
+    if r.word().ok()? & !0x0130 != 0 || r.word().ok()? != 1 || r.long().ok()? != 0 {
+        return None;
+    }
+    let additional = r.word().ok()?;
+    let crate::policy::Host::Name(name) = crate::policy::Host::parse(&r.name().ok()?)? else {
+        return None;
+    };
+    let kind = r.word().ok()?;
+    if r.word().ok()? != IN {
+        return None;
+    }
+    let wire = &msg[..r.pos];
+    let opt = match additional {
+        0 => None,
+        1 if r.take(1).ok()? == [0] && r.word().ok()? == 41 => {
+            r.word().ok()?;
+            let flags = r.long().ok()?;
+            if flags >> 16 != 0 {
+                return None;
+            }
+            let n = r.word().ok()?;
+            let mut options = r.take(usize::from(n)).ok()?;
+            while !options.is_empty() {
+                let len = u16::from_be_bytes(options.get(2..4)?.try_into().unwrap());
+                options = options.get(4 + usize::from(len)..)?;
+            }
+            Some((flags & 0x8000) as u16)
+        }
+        _ => return None,
+    };
+    (r.pos == msg.len()).then_some(Question {
+        name,
+        kind,
+        wire,
+        opt,
+    })
+}

@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: weave-core-lab-${{ contains(github.event.head_commit.message, '[endurance]') }}-${{ github.ref }}-${{ contains(github.event.head_commit.message, '[soak]') }}-${{ contains(github.event.head_commit.message, '[wide]') }}
+  group: weave-core-lab-${{ contains(github.event.head_commit.message, '[tun-only]') }}-${{ contains(github.event.head_commit.message, '[endurance]') }}-${{ github.ref }}-${{ contains(github.event.head_commit.message, '[soak]') }}-${{ contains(github.event.head_commit.message, '[wide]') }}
   cancel-in-progress: true
 defaults:
   run:
@@ -73,7 +73,7 @@ jobs:
         if: contains(github.event.head_commit.message, '[wide]')
         run: target/release/examples/compare --soak target/release/weave-core target/soak-default 900
   scale:
-    if: "!contains(github.event.head_commit.message, '[endurance]')"
+    if: "!contains(github.event.head_commit.message, '[endurance]') && !contains(github.event.head_commit.message, '[tun-only]')"
     runs-on: windows-2025
     timeout-minutes: 27
     steps:
@@ -89,7 +89,7 @@ jobs:
         if: contains(github.event.head_commit.message, '[wide]')
         run: target/release/examples/compare --soak-512 target/release/weave-core target/soak-512 900
   host:
-    if: "!contains(github.event.head_commit.message, '[endurance]')"
+    if: "!contains(github.event.head_commit.message, '[endurance]') && !contains(github.event.head_commit.message, '[tun-only]')"
     strategy:
       fail-fast: false
       matrix:
@@ -162,7 +162,7 @@ jobs:
             python3 validation/compare.py
           fi
   android:
-    if: "!contains(github.event.head_commit.message, '[endurance]')"
+    if: "!contains(github.event.head_commit.message, '[endurance]') && !contains(github.event.head_commit.message, '[tun-only]')"
     runs-on: ubuntu-24.04
     timeout-minutes: 36
     steps:
@@ -183,3 +183,25 @@ jobs:
           cmdline-tools-version: '15859902'
       - name: Build ARM64 and exercise Android x86_64 on the emulator
         run: bash validation/android.sh
+  tun:
+    if: contains(github.event.head_commit.message, '[tun]') || contains(github.event.head_commit.message, '[tun-only]')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: native/weave-core
+      - name: Verify dual stack TUN on an isolated test interface
+        run: |
+          cargo test --offline --locked --release --lib tun
+          cargo build --offline --locked --release --example weave_lab
+          case "$RUNNER_OS" in
+            macOS) sudo -n env GITHUB_ACTIONS=true "$(command -v python3)" validation/tunnel.py ;;
+            Windows) python validation/tunnel.py ;;
+            Linux) sudo -n unshare --net "$(command -v python3)" validation/tunnel.py ;;
+          esac

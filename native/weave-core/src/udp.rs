@@ -25,7 +25,7 @@ enum Via {
     },
 }
 
-struct Path {
+pub(crate) struct Path {
     via: Via,
     socket: UdpSocket,
     used: Instant,
@@ -92,9 +92,9 @@ impl Path {
         Ok(false)
     }
 
-    fn open(
+    pub(crate) fn open(
         shared: &Shared,
-        id: u64,
+        id: Option<u64>,
         target: Target,
         label: &str,
         exit: &Exit,
@@ -138,7 +138,9 @@ impl Path {
                     if state.stopping {
                         return Err(ErrorKind::Interrupted.into());
                     }
-                    state.sessions.get_mut(&id).unwrap().remote = Some(control.clone());
+                    if let Some(id) = id {
+                        state.sessions.get_mut(&id).unwrap().remote = Some(control.clone());
+                    }
                 }
                 let bound = (|| {
                     let mut input = wire::reader(&control, shared)?;
@@ -148,14 +150,16 @@ impl Path {
                     };
                     wire::socks_request(&mut input, &control, auth.as_ref(), 3, &source)
                 })();
-                shared
-                    .state
-                    .lock()
-                    .unwrap()
-                    .sessions
-                    .get_mut(&id)
-                    .unwrap()
-                    .remote = None;
+                if let Some(id) = id {
+                    shared
+                        .state
+                        .lock()
+                        .unwrap()
+                        .sessions
+                        .get_mut(&id)
+                        .unwrap()
+                        .remote = None;
+                }
                 let bound = bound?;
                 let Host::Ip(ip) = bound.host else {
                     return Err(ErrorKind::InvalidData.into());
@@ -183,11 +187,52 @@ impl Path {
         })
     }
 
-    fn watch(&mut self, ready: &mut Ready) {
+    pub(crate) fn watch(&mut self, ready: &mut Ready) {
         self.data_index = ready.watch(&self.socket);
         if let Via::Socks { control, .. } = &self.via {
             self.control_index = Some(ready.watch(control.as_ref()));
         }
+    }
+
+    pub(crate) fn signaled(&self, ready: &Ready) -> io::Result<bool> {
+        if self.control_index.is_some_and(|i| ready.signaled(i)) {
+            return Err(ErrorKind::ConnectionAborted.into());
+        }
+        Ok(ready.signaled(self.data_index))
+    }
+
+    pub(crate) fn tunnel_send(&mut self, header: &mut Vec<u8>, data: &[u8]) -> io::Result<()> {
+        if matches!(self.via, Via::Direct { .. }) {
+            self.socket.send(data)?;
+        } else {
+            let n = header.len();
+            header.extend_from_slice(data);
+            let result = self.socket.send(header);
+            header.truncate(n);
+            result?;
+        }
+        self.used = Instant::now();
+        Ok(())
+    }
+
+    pub(crate) fn tunnel_recv<'a>(
+        &mut self,
+        target: &Target,
+        buf: &'a mut [u8],
+    ) -> io::Result<&'a [u8]> {
+        let n = self.socket.recv(buf)?;
+        self.used = Instant::now();
+        if matches!(self.via, Via::Direct { .. }) {
+            return Ok(&buf[..n]);
+        }
+        let (from, data) = decode(&buf[..n]).ok_or(ErrorKind::InvalidData)?;
+        if from.port != target.port
+            || from.host != target.host
+                && !matches!((&target.host, from.host), (Host::Name(_), Host::Ip(_)))
+        {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        Ok(data)
     }
 
     fn receive(&mut self, buf: &mut [u8]) -> io::Result<Option<(usize, usize)>> {
@@ -246,7 +291,7 @@ impl Association<'_> {
             if self.paths.len() >= MAX_PATHS {
                 return Ok(None);
             }
-            let path = Path::open(self.shared, self.id, target, label, exit, policy)?;
+            let path = Path::open(self.shared, Some(self.id), target, label, exit, policy)?;
             self.paths.push(path);
             (self.paths.len() - 1, true)
         };

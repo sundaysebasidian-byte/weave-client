@@ -1,0 +1,342 @@
+"""Isolated test adapter. The only upstream sockets are local fixtures."""
+import ctypes as c
+import ipaddress
+import os
+from pathlib import Path
+import platform
+import socket
+import socketserver
+import struct
+import subprocess
+import threading
+import time
+from contextlib import contextmanager, ExitStack
+
+WRITE = c.CFUNCTYPE(c.c_int32, c.c_void_p, c.c_void_p, c.c_size_t)
+PTR = c.c_void_p
+SIZE = c.c_size_t
+U32 = c.c_uint32
+V4 = "198.18.0.2"
+V6 = "fdfe:dcba:9876:1::2"
+LOCAL = ("127.0.0.1", 0)
+LIMIT = 8
+
+
+class Stats(c.Structure):
+    _fields_ = [(k, SIZE) for k in ("active_tcp", "active_udp", "connecting")] + [
+        (k, c.c_uint64) for k in "received emitted invalid rejected overloaded failed tcp_retransmits tcp_uploaded tcp_downloaded udp_sent udp_received udp_dropped dns_questions link_control echo_replies".split()]
+
+    def values(self):
+        return {k: getattr(self, k) for k, _ in self._fields_}
+
+
+class Engine:
+    def __init__(self, rules, callbacks=None):
+        name = {"Linux": "libweave_lab.so", "Darwin": "libweave_lab.dylib", "Windows": "weave_lab.dll"}
+        lib = self.lib = c.CDLL(str(Path("target/release/examples", name[platform.system()]).resolve()))
+        lib.weave_lab_tun_open_v2.argtypes = [PTR, SIZE, PTR, SIZE, SIZE]
+        lib.weave_lab_tun_open_v2.restype = PTR
+        lib.weave_lab_tun_apply_v2.argtypes = [PTR, PTR, SIZE, PTR]
+        lib.weave_lab_tun_step.argtypes = [PTR, PTR, SIZE, U32, WRITE, PTR]
+        lib.weave_lab_tun_stats.argtypes = [PTR, c.POINTER(Stats)]
+        lib.weave_lab_tun_close.argtypes = [PTR]
+        lib.weave_lab_tun_close.restype = None
+        self.handle = lib.weave_lab_tun_open_v2(rules, len(rules), callbacks, 1500, 128)
+        assert self.handle
+
+    def apply(self, rules, callbacks=None):
+        return self.lib.weave_lab_tun_apply_v2(self.handle, rules, len(rules), callbacks)
+
+    def step(self, packet, wait, writer):
+        rc = self.lib.weave_lab_tun_step(self.handle, packet, len(packet) if packet else 0, wait, writer, None)
+        assert rc == 0, f"TUN step failed {rc}"
+
+    def stats(self):
+        result = Stats()
+        assert self.lib.weave_lab_tun_stats(self.handle, c.byref(result)) == 0
+        return result
+
+    def close(self):
+        self.lib.weave_lab_tun_close(self.handle)
+
+
+class Dns(socketserver.BaseRequestHandler):
+    def handle(self):
+        q, server = self.request
+        assert q[12:] == b"\x04item\x04test\0\0\1\0\1"
+        self.server.names += 1
+        server.sendto(q[:2] + b"\x81\x80\0\1\0\1" + q[8:] +
+                      bytes([192, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 127, 0, 0, 1]), self.client_address)
+
+
+class Tcp(socketserver.BaseRequestHandler):
+    def handle(self):
+        self.request.settimeout(LIMIT)
+        while data := self.request.recv(32768):
+            self.request.sendall(data)
+        self.request.sendall(b"closed")
+
+
+class Udp(socketserver.BaseRequestHandler):
+    def handle(self):
+        packet, server = self.request
+        server.sendto(packet, self.client_address)
+
+
+@contextmanager
+def fixture(kind, handler):
+    with kind(LOCAL, handler) as server:
+        server.names = 0
+        thread = threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True)
+        thread.start()
+        try:
+            yield server
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+@contextmanager
+def linux():
+    import fcntl
+
+    def ip(*args):
+        subprocess.run(["ip", *args], check=True)
+
+    if [dev for _, dev in socket.if_nameindex()] != ["lo"]:
+        raise RuntimeError("run in a fresh isolated network namespace")
+    ip("link", "set", "lo", "up")
+    device = "weave-lab"
+    fd = os.open("/dev/net/tun", os.O_RDWR | os.O_NONBLOCK)
+    try:
+        fcntl.ioctl(fd, 0x400454CA, struct.pack("16sH", device.encode(), 0x1001))
+        ip("link", "set", device, "mtu", "1500", "up")
+        ip("addr", "add", "198.18.0.1/16", "dev", device)
+        ip("-6", "addr", "add", "fdfe:dcba:9876:1::1/112", "dev", device, "nodad")
+        yield lambda: os.read(fd, 65535), lambda data: os.write(fd, data) == len(data)
+    finally:
+        os.close(fd)
+
+
+@contextmanager
+def macos():
+    # PF_SYSTEM kernel control. Closing the socket also removes the utun.
+    with socket.socket(socket.PF_SYSTEM, socket.SOCK_DGRAM, socket.SYSPROTO_CONTROL) as dev:
+        dev.connect("com.apple.net.utun_control")
+        name = dev.getsockopt(socket.SYSPROTO_CONTROL, 2, 64).split(b"\0")[0].decode()
+        assert name.startswith("utun") and name[4:].isdigit()
+        subprocess.run(["ifconfig", name, "inet", "198.18.0.1", V4, "mtu", "1500", "up"], check=True)
+        subprocess.run(["ifconfig", name, "inet6", "fdfe:dcba:9876:1::1", "prefixlen", "112", "alias"], check=True)
+        # No default route, resolver changes or access to other interfaces.
+        for family, dest in [("-inet", "198.18.0.4"), ("-inet6", V6), ("-inet6", "fdfe:dcba:9876:1::4")]:
+            query = ["route", "-n", "get", family, dest]
+            current = subprocess.run(query, text=True, capture_output=True)
+            if "interface: " + name not in current.stdout:
+                subprocess.run(["route", "-n", "add", family, "-host", dest, "-interface", name], check=True)
+            assert "interface: " + name in subprocess.check_output(query, text=True)
+        dev.setblocking(False)
+
+        def read():
+            data = dev.recv(65535)
+            assert struct.unpack("!I", data[:4])[0] in (socket.AF_INET, socket.AF_INET6)
+            return data[4:]
+
+        def write(data):
+            family = socket.AF_INET if data[0] >> 4 == 4 else socket.AF_INET6
+            return dev.send(struct.pack("!I", family) + data) == len(data) + 4
+
+        yield read, write
+
+
+@contextmanager
+def windows():
+    # Disposable Windows runner fixture only. The Rust library does not link or
+    # distribute a driver. The pinned archive is the official signed build.
+    import hashlib
+    import io
+    import urllib.request
+    import zipfile
+
+    with urllib.request.urlopen("https://www.wintun.net/builds/wintun-0.14.1.zip", timeout=60) as src:
+        archive = src.read()
+    if hashlib.sha256(archive).hexdigest() != "07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51":
+        raise ValueError("unexpected Wintun fixture digest")
+    path = Path(os.environ["RUNNER_TEMP"], "wintun.dll")
+    with zipfile.ZipFile(io.BytesIO(archive)) as src:
+        path.write_bytes(src.read("wintun/bin/amd64/wintun.dll"))
+    lib = c.WinDLL(str(path), use_last_error=True)
+
+    def api(name, result, *args):
+        func = getattr(lib, "Wintun" + name)
+        func.argtypes = args
+        func.restype = result
+        return func
+
+    create = api("CreateAdapter", PTR, c.c_wchar_p, c.c_wchar_p, PTR)
+    start = api("StartSession", PTR, PTR, U32)
+    receive = api("ReceivePacket", PTR, PTR, c.POINTER(U32))
+    release = api("ReleaseReceivePacket", None, PTR, PTR)
+    allocate = api("AllocateSendPacket", PTR, PTR, U32)
+    send = api("SendPacket", None, PTR, PTR)
+    with ExitStack() as stack:
+        adapter = create("WeaveLab", "WeaveResearch", None)
+        if not adapter:
+            raise c.WinError(c.get_last_error())
+        stack.callback(api("CloseAdapter", None, PTR), adapter)
+        session = start(adapter, 4 * 1024 * 1024)
+        if not session:
+            raise c.WinError(c.get_last_error())
+        stack.callback(api("EndSession", None, PTR), session)
+        subprocess.run(["powershell.exe", "-NoProfile", "-Command", """
+            $ErrorActionPreference='Stop'
+            $index=(Get-NetAdapter -Name WeaveLab).ifIndex
+            foreach ($family in 'IPv4','IPv6') {
+                Set-NetIPInterface -InterfaceIndex $index -AddressFamily $family -NlMtuBytes 1500 -DadTransmits 0 -PolicyStore ActiveStore
+            }
+            New-NetIPAddress -InterfaceIndex $index -IPAddress '198.18.0.1' -PrefixLength 16 -PolicyStore ActiveStore | Out-Null
+            New-NetIPAddress -InterfaceIndex $index -IPAddress 'fdfe:dcba:9876:1::1' -PrefixLength 112 -PolicyStore ActiveStore | Out-Null
+        """], check=True, timeout=45)
+
+        def read():
+            size = U32()
+            packet = receive(session, c.byref(size))
+            if not packet:
+                error = c.get_last_error()
+                if error == 259:  # ERROR_NO_MORE_ITEMS
+                    return None
+                raise c.WinError(error)
+            try:
+                return c.string_at(packet, size.value)
+            finally:
+                release(session, packet)
+
+        def write(data):
+            packet = allocate(session, len(data))
+            if not packet:
+                raise c.WinError(c.get_last_error())
+            c.memmove(packet, data, len(data))
+            send(session, packet)
+            return True
+
+        yield read, write
+
+
+@contextmanager
+def pump(engine, adapter):
+    stop = threading.Event()
+    errors = []
+    read, write = adapter
+
+    @WRITE
+    def send(_, data, n):
+        try:
+            return 0 if write(c.string_at(data, n)) else -1
+        except OSError as error:
+            errors.append(error)
+            return -1
+
+    def run():
+        try:
+            while not stop.is_set():
+                count = 0
+                for _ in range(32):
+                    try:
+                        frame = read()
+                    except BlockingIOError:
+                        break
+                    if not frame:
+                        break
+                    engine.step(frame, 0, send)
+                    count += 1
+                engine.step(None, 0 if count else 1, send)
+        except Exception as error:
+            errors.append(error)
+
+    worker = threading.Thread(target=run)
+    worker.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        worker.join()
+        if errors:
+            raise errors[0]
+
+
+def exact(sock, size):
+    data = bytearray()
+    while len(data) < size:
+        part = sock.recv(size - len(data))
+        assert part
+        data.extend(part)
+    return data
+
+
+def traffic(version, tcp_port, udp_port):
+    family, dns, qtype, width = ((socket.AF_INET, V4, 1, 4) if version == 4 else
+                                (socket.AF_INET6, V6, 28, 16))
+    q = b"\xa5\x5a\1\0\0\1" + bytes(6) + b"\4item\4test\0" + struct.pack("!HH", qtype, 1)
+    with socket.socket(family, socket.SOCK_DGRAM) as client:
+        client.settimeout(LIMIT)
+        client.connect((dns, 53))
+        client.send(q)
+        reply = client.recv(512)
+    assert reply[:2] == q[:2] and reply[2:8] == b"\x81\x80\0\1\0\1" and reply[12:len(q)] == q[12:]
+    addr = str(ipaddress.ip_address(reply[-width:]))
+    print(f"TUN_DNS v{version} {addr}", flush=True)
+    with socket.create_connection((dns, 53), timeout=LIMIT) as client:
+        frame = struct.pack("!H", len(q)) + q
+        client.sendall(frame[:1])
+        client.sendall(frame[1:] + frame)
+        assert exact(client, 2*(len(reply)+2)) == 2*(struct.pack("!H", len(reply)) + reply)
+        client.shutdown(socket.SHUT_WR)
+        assert client.recv(1) == b""
+    with socket.socket(family, socket.SOCK_DGRAM) as client:
+        client.settimeout(LIMIT)
+        client.connect((addr, udp_port))
+        for n in (1, 128, 1451, 1024, 17):
+            data = bytes(i % 251 for i in range(n))
+            client.send(data)
+            assert client.recv(2048) == data
+    with socket.create_connection((addr, tcp_port), timeout=LIMIT) as client:
+        payload = bytes(range(251))*1045
+        client.sendall(payload)
+        client.shutdown(socket.SHUT_WR)
+        assert exact(client, len(payload)) == payload
+        assert exact(client, 6) == b"closed"
+        assert client.recv(1) == b""
+    print(f"TUN_TRAFFIC v{version} tcp_bytes={len(payload)} udp=5 half_close=ok", flush=True)
+    return len(payload)
+
+
+def main():
+    with ExitStack() as stack:
+        system = platform.system()
+        if system != "Linux" and os.environ.get("GITHUB_ACTIONS") != "true":
+            raise RuntimeError("desktop device test requires a disposable runner")
+        adapter = stack.enter_context({"Linux": linux, "Darwin": macos, "Windows": windows}[system]())
+        dns = stack.enter_context(fixture(socketserver.UDPServer, Dns))
+        tcp = stack.enter_context(fixture(socketserver.ThreadingTCPServer, Tcp))
+        udp = stack.enter_context(fixture(socketserver.UDPServer, Udp))
+        rules = f"DNS,127.0.0.1:{dns.server_address[1]},A\nDOMAIN,item.test,DIRECT\nMATCH,REJECT".encode()
+        engine = Engine(rules)
+        stack.callback(engine.close)
+        assert engine.apply(b"MATCH,bad") == -1
+        try:
+            with pump(engine, adapter):
+                count = sum(traffic(v, tcp.server_address[1], udp.server_address[1]) for v in (4, 6))
+                time.sleep(0.1)
+        finally:
+            stats = engine.stats()
+            print("TUN_STATS", stats.values(), flush=True)
+        assert stats.active_tcp == stats.connecting == stats.failed == stats.overloaded == 0
+        assert stats.tcp_uploaded == count + 4 * 29 and stats.tcp_downloaded == count + 12
+        assert stats.udp_sent == stats.udp_received == 10 and stats.udp_dropped == 0
+        assert stats.dns_questions == 6 and dns.names == 1
+        assert engine.apply(b"MATCH,REJECT") == 0
+        assert engine.stats().active_udp == 0
+        print("TUN_DEVICE_OK", platform.system(), "ipv4 ipv6 dns tcp udp reload")
+
+
+if __name__ == "__main__":
+    main()

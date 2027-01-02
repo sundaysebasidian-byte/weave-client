@@ -1,0 +1,488 @@
+//! A single owner pumps raw IP frames. Route selection, TLS and upstream
+//! protocols are the same as on the mixed listener. No system routes are changed.
+mod dial;
+mod names;
+mod packet;
+mod tcp;
+
+use crate::{
+    ready::Ready,
+    udp,
+    wire::{self, Target},
+    Network, Policy, Shared,
+};
+use dial::{Connected, Dialers, Job};
+use names::Names;
+use packet::{Flow, Segment, Transport, ACK, RST, SYN};
+use std::collections::HashMap;
+use std::io::{self, ErrorKind};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+const UDP_IDLE: Duration = Duration::from_secs(60);
+const PENDING_PACKETS: usize = 8;
+
+#[derive(Debug, Default, Clone, Copy)]
+#[repr(C)]
+pub struct TunStats {
+    pub active_tcp: usize,
+    pub active_udp: usize,
+    pub connecting: usize,
+    pub received: u64,
+    pub emitted: u64,
+    pub invalid: u64,
+    pub rejected: u64,
+    pub overloaded: u64,
+    pub failed: u64,
+    pub tcp_retransmits: u64,
+    pub tcp_uploaded: u64,
+    pub tcp_downloaded: u64,
+    pub udp_sent: u64,
+    pub udp_received: u64,
+    pub udp_dropped: u64,
+    pub dns_questions: u64,
+    pub link_control: u64,
+    pub echo_replies: u64,
+}
+
+struct Output<'a> {
+    frame: &'a mut Vec<u8>,
+    stats: &'a mut TunStats,
+    emit: &'a mut dyn FnMut(&[u8]),
+}
+impl Output<'_> {
+    fn send(&mut self) {
+        (self.emit)(self.frame);
+        self.stats.emitted += 1;
+    }
+    fn udp(&mut self, key: Flow, data: &[u8]) {
+        key.udp(self.frame, data);
+        self.send();
+    }
+    fn tcp(&mut self, key: Flow, seg: Segment<'_>) {
+        key.tcp(self.frame, seg);
+        self.send();
+    }
+    fn reset(&mut self, key: Flow, peer: Segment<'_>) {
+        key.reset(self.frame, peer);
+        self.send();
+    }
+}
+
+enum First {
+    Tcp(Segment<'static>),
+    Udp(Vec<Vec<u8>>),
+}
+
+struct Pending {
+    ticket: u64,
+    first: First,
+    until: Instant,
+}
+
+struct Datagram {
+    path: udp::Path,
+    target: Target,
+    header: Vec<u8>,
+    until: Instant,
+}
+
+impl Datagram {
+    fn send(&mut self, data: &[u8], now: Instant, out: &mut Output<'_>) -> bool {
+        match self.path.tunnel_send(&mut self.header, data) {
+            Ok(()) => {
+                self.until = now + UDP_IDLE;
+                out.stats.udp_sent += 1;
+                true
+            }
+            Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                out.stats.udp_dropped += 1;
+                true
+            }
+            Err(_) => {
+                out.stats.failed += 1;
+                false
+            }
+        }
+    }
+}
+
+struct Engine {
+    shared: Arc<Shared>,
+    dialers: Dialers,
+    names: Names,
+    pending: HashMap<(Flow, Network), Pending>,
+    udp: HashMap<Flow, Datagram>,
+    tcp: HashMap<Flow, tcp::Session>,
+    ready: Ready,
+    buffer: Vec<u8>,
+    next: u64,
+    limit: usize,
+    mtu: usize,
+}
+
+pub struct Tun {
+    engine: Engine,
+    frame: Vec<u8>,
+    stats: TunStats,
+}
+
+impl Tun {
+    /// The host must route outbound sockets outside the adapter and supply raw
+    /// layer-3 packets, with no link prefix or deferred checksum offload.
+    pub fn new(policy: Policy, mtu: usize, limit: usize) -> io::Result<Self> {
+        if !(1280..=9000).contains(&mtu) || !(1..=512).contains(&limit) {
+            return Err(ErrorKind::InvalidInput.into());
+        }
+        let shared = Shared::new(policy);
+        let dialers = Dialers::start(&shared, limit)?;
+        Ok(Self {
+            engine: Engine {
+                shared,
+                dialers,
+                names: Names::new(),
+                pending: HashMap::new(),
+                udp: HashMap::new(),
+                tcp: HashMap::new(),
+                ready: Ready::default(),
+                buffer: vec![0; 65535],
+                next: 0,
+                limit,
+                mtu,
+            },
+            frame: Vec::with_capacity(mtu),
+            stats: TunStats::default(),
+        })
+    }
+
+    pub fn stats(&self) -> TunStats {
+        TunStats {
+            active_tcp: self.engine.tcp.len(),
+            active_udp: self.engine.udp.len(),
+            connecting: self.engine.pending.len(),
+            ..self.stats
+        }
+    }
+
+    pub fn dns_stats(&self) -> Option<crate::DnsStats> {
+        self.engine
+            .shared
+            .policy
+            .read()
+            .unwrap()
+            .resolver()
+            .map(crate::Resolver::stats)
+    }
+
+    /// Invalidate unfinished dials and datagram paths immediately. Live TCP
+    /// sessions retain their established sockets, including during a policy swap.
+    pub fn apply_policy(&mut self, policy: Policy) {
+        let e = &mut self.engine;
+        *e.shared.policy.write().unwrap() = Arc::new(policy);
+        e.pending.clear();
+        e.udp.clear();
+    }
+
+    /// Submit one packet. The callback may receive multiple frames, all borrowed.
+    pub fn input(&mut self, packet: &[u8], mut emit: impl FnMut(&[u8])) -> io::Result<()> {
+        self.stats.received += 1;
+        if packet.len() > self.engine.mtu {
+            self.stats.invalid += 1;
+            return Ok(());
+        }
+        let Some((key, transport)) = packet::parse(packet) else {
+            self.stats.invalid += 1;
+            return Ok(());
+        };
+        let mut out = Output {
+            frame: &mut self.frame,
+            stats: &mut self.stats,
+            emit: &mut emit,
+        };
+        let now = Instant::now();
+        match transport {
+            Transport::LinkControl => out.stats.link_control += 1,
+            Transport::Echo(data) if names::gateway(key.remote.ip()) => {
+                key.echo(out.frame, data);
+                out.stats.echo_replies += 1;
+                out.send();
+            }
+            Transport::Echo(_) => out.stats.rejected += 1,
+            Transport::Udp(data) => self.engine.datagram(key, data, now, &mut out),
+            Transport::Tcp(seg) => self.engine.segment(key, seg, now, &mut out)?,
+        }
+        Ok(())
+    }
+
+    /// Process network readiness, completed connections and TCP timers.
+    /// Pass zero after a batch of input, or a bounded wait when the host is idle.
+    pub fn poll(&mut self, wait: Duration, mut emit: impl FnMut(&[u8])) -> io::Result<()> {
+        self.engine.poll(
+            wait,
+            &mut Output {
+                frame: &mut self.frame,
+                stats: &mut self.stats,
+                emit: &mut emit,
+            },
+        )
+    }
+}
+
+impl Drop for Tun {
+    fn drop(&mut self) {
+        self.engine.shared.state.lock().unwrap().stopping = true;
+    }
+}
+
+impl Engine {
+    fn full(&self) -> bool {
+        self.pending.len() + self.udp.len() + self.tcp.len() >= self.limit
+    }
+
+    fn open(
+        &mut self,
+        key: (Flow, Network),
+        first: First,
+        now: Instant,
+        out: &mut Output<'_>,
+    ) -> bool {
+        let (flow, network) = key;
+        if self.full() {
+            out.stats.overloaded += 1;
+            return false;
+        }
+        let Some(host) = self.names.host(flow.remote.ip(), now) else {
+            out.stats.rejected += 1;
+            return false;
+        };
+        let target = Target {
+            host,
+            port: flow.remote.port(),
+        };
+        let policy = self.shared.policy.read().unwrap().clone();
+        if !dial::allowed(&policy, &target, network) {
+            out.stats.rejected += 1;
+            return false;
+        }
+        let until = now + wire::HANDSHAKE;
+        self.next = self.next.wrapping_add(1);
+        let ticket = self.next;
+        if !self.dialers.submit(Job {
+            key,
+            ticket,
+            policy,
+            target,
+            until,
+        }) {
+            out.stats.overloaded += 1;
+            return false;
+        }
+        self.pending.insert(
+            key,
+            Pending {
+                ticket,
+                first,
+                until,
+            },
+        );
+        true
+    }
+
+    fn datagram(&mut self, key: Flow, data: &[u8], now: Instant, out: &mut Output<'_>) {
+        if key.remote.port() == 53 {
+            if let Some(reply) = self.names.reply(data, now) {
+                out.stats.dns_questions += 1;
+                out.udp(key, &reply);
+            } else {
+                out.stats.invalid += 1;
+            }
+            return;
+        }
+        if let Some(datagram) = self.udp.get_mut(&key) {
+            if now < datagram.until {
+                if !datagram.send(data, now, out) {
+                    self.udp.remove(&key);
+                }
+                return;
+            }
+            self.udp.remove(&key);
+        }
+        let id = (key, Network::Udp);
+        if let Some(pending) = self.pending.get_mut(&id) {
+            let First::Udp(messages) = &mut pending.first else {
+                unreachable!()
+            };
+            if messages.len() >= PENDING_PACKETS {
+                out.stats.udp_dropped += 1;
+            } else {
+                messages.push(data.to_vec());
+            }
+            return;
+        }
+        self.open(id, First::Udp(vec![data.to_vec()]), now, out);
+    }
+
+    fn segment(
+        &mut self,
+        key: Flow,
+        seg: Segment<'_>,
+        now: Instant,
+        out: &mut Output<'_>,
+    ) -> io::Result<()> {
+        if let Some(tcp) = self.tcp.get_mut(&key) {
+            match tcp.input(seg, &mut self.names, now, out) {
+                Ok(true) => return Ok(()),
+                Ok(false) => (),
+                Err(_) => {
+                    out.stats.failed += 1;
+                    tcp.reset(out);
+                }
+            }
+            self.tcp.remove(&key);
+            return Ok(());
+        }
+        let id = (key, Network::Tcp);
+        if seg.flags & RST != 0 {
+            self.pending.remove(&id);
+            return Ok(());
+        }
+        if seg.flags & (SYN | ACK) != SYN {
+            out.reset(key, seg);
+            return Ok(());
+        }
+        if self.pending.contains_key(&id) {
+            return Ok(());
+        }
+        if key.remote.port() == 53 && !self.full() {
+            let dns = tcp::Session::new(key, seg, tcp::Backend::Dns, self.mtu, now, out)?;
+            self.tcp.insert(key, dns);
+        } else if key.remote.port() == 53 {
+            out.stats.overloaded += 1;
+            out.reset(key, seg);
+        } else {
+            let syn = Segment { data: &[], ..seg };
+            if !self.open(id, First::Tcp(syn), now, out) {
+                out.reset(key, seg);
+            }
+        }
+        Ok(())
+    }
+
+    fn complete(&mut self, now: Instant, out: &mut Output<'_>) -> io::Result<()> {
+        while let Some(done) = self.dialers.next() {
+            let id = done.key;
+            if !self
+                .pending
+                .get(&id)
+                .is_some_and(|p| p.ticket == done.ticket)
+            {
+                continue;
+            }
+            let first = self.pending.remove(&id).unwrap().first;
+            let key = id.0;
+            match (first, done.result) {
+                (First::Tcp(syn), Ok(Connected::Stream(stream, prefix))) => {
+                    let tcp = tcp::Session::new(
+                        key,
+                        syn,
+                        tcp::Backend::Remote(stream, prefix),
+                        self.mtu,
+                        now,
+                        out,
+                    )?;
+                    self.tcp.insert(key, tcp);
+                }
+                (First::Udp(messages), Ok(Connected::Datagram(path, target, header))) => {
+                    let mut udp = Datagram {
+                        path,
+                        target,
+                        header,
+                        until: now + UDP_IDLE,
+                    };
+                    if messages.iter().all(|data| udp.send(data, now, out)) {
+                        self.udp.insert(key, udp);
+                    }
+                }
+                (first, Err(_)) => {
+                    out.stats.failed += 1;
+                    if let First::Tcp(syn) = first {
+                        out.reset(key, syn);
+                    }
+                }
+                _ => unreachable!(),
+            }
+        }
+        Ok(())
+    }
+
+    fn poll(&mut self, wait: Duration, out: &mut Output<'_>) -> io::Result<()> {
+        let ready = &mut self.ready;
+        ready.clear();
+        let signal = ready.watch(&self.dialers.signal);
+        let start = Instant::now();
+        let mut end = start + wait.min(Duration::from_secs(60));
+        for pending in self.pending.values() {
+            end = end.min(pending.until);
+        }
+        for udp in self.udp.values_mut() {
+            udp.path.watch(ready);
+            end = end.min(udp.until);
+        }
+        for tcp in self.tcp.values_mut() {
+            end = end.min(tcp.watch(ready));
+        }
+        let left = end.saturating_duration_since(Instant::now());
+        let millis = left.as_nanos().div_ceil(1_000_000);
+        ready.wait(millis as i32)?;
+        let now = Instant::now();
+        if ready.signaled(signal) {
+            self.dialers.drain_signal()?;
+        }
+        self.pending.retain(|(key, _), p| {
+            if now < p.until {
+                return true;
+            }
+            if let First::Tcp(syn) = p.first {
+                out.reset(*key, syn);
+            }
+            out.stats.failed += 1;
+            false
+        });
+        self.udp.retain(|key, udp| {
+            if now >= udp.until {
+                return false;
+            }
+            match udp.path.signaled(ready) {
+                Ok(false) => return true,
+                Err(_) => return false,
+                Ok(true) => (),
+            }
+            match udp.path.tunnel_recv(&udp.target, &mut self.buffer) {
+                Ok(data) if data.len() + 8 + key.ip_len() <= self.mtu => {
+                    out.udp(*key, data);
+                    out.stats.udp_received += 1;
+                    udp.until = now + UDP_IDLE;
+                }
+                Ok(_) => out.stats.udp_dropped += 1,
+                Err(e) if e.kind() == ErrorKind::WouldBlock => (),
+                Err(e) if e.kind() == ErrorKind::InvalidData => out.stats.udp_dropped += 1,
+                Err(_) => {
+                    out.stats.failed += 1;
+                    return false;
+                }
+            }
+            true
+        });
+        self.tcp.retain(|_, tcp| {
+            match tcp.poll(ready, &mut self.buffer, &mut self.names, now, out) {
+                Ok(keep) => keep,
+                Err(_) => {
+                    out.stats.failed += 1;
+                    tcp.reset(out);
+                    false
+                }
+            }
+        });
+        self.complete(now, out)
+    }
+}

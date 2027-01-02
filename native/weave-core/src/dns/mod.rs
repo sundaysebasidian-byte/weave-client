@@ -1,5 +1,6 @@
 //! Opt-in stub resolver. One upstream, one bounded cache per policy generation.
 mod packet;
+pub(crate) use packet::local_question;
 mod secure;
 use packet::{Reply, A, AAAA};
 pub use secure::{DnsTls, TlsStream};
@@ -210,11 +211,11 @@ impl Resolver {
                 [0, 0]
             } else {
                 self.state.lock().unwrap().stats.dot_queries += 1;
-                query_id()?
+                crate::random::bytes()?
             };
             return secure.exchange(self.server, id, name, kind, deadline);
         }
-        let id = query_id()?;
+        let id = crate::random::bytes()?;
         let q = packet::question(id, name, kind);
         let udp = if self.server.is_ipv4() {
             UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?
@@ -285,27 +286,4 @@ fn read_until(stream: &mut TcpStream, mut data: &mut [u8], deadline: Instant) ->
         data = &mut data[n..];
     }
     Ok(())
-}
-
-#[cfg(unix)]
-fn query_id() -> io::Result<[u8; 2]> {
-    let mut bytes = [0; 2];
-    std::fs::File::open("/dev/urandom")?.read_exact(&mut bytes)?;
-    Ok(bytes)
-}
-
-#[cfg(windows)]
-#[allow(unsafe_code)]
-fn query_id() -> io::Result<[u8; 2]> {
-    #[link(name = "bcrypt")]
-    unsafe extern "system" {
-        fn BCryptGenRandom(handle: *mut (), buf: *mut u8, len: u32, flags: u32) -> i32;
-    }
-    let mut bytes = [0; 2];
-    // SAFETY: two writable bytes, synchronous call, system-preferred provider.
-    let status = unsafe { BCryptGenRandom(std::ptr::null_mut(), bytes.as_mut_ptr(), 2, 2) };
-    if status != 0 {
-        return Err(io::Error::other("DNS query ID generation failed"));
-    }
-    Ok(bytes)
 }

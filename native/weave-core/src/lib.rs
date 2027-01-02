@@ -6,6 +6,8 @@ mod darwin;
 mod dns;
 pub use dns::{DnsStats, DnsTls, Resolver, TlsStream};
 mod policy;
+#[allow(unsafe_code)]
+mod random;
 pub use policy::{InvalidLine, Network, Policy};
 #[allow(unsafe_code)]
 mod ready;
@@ -14,6 +16,8 @@ mod relay;
 #[cfg(windows)]
 #[path = "iocp.rs"]
 mod relay;
+mod tun;
+pub use tun::{Tun, TunStats};
 mod udp;
 mod wire;
 
@@ -48,6 +52,14 @@ enum Outcome {
 }
 
 impl Shared {
+    fn new(policy: Policy) -> Arc<Self> {
+        Arc::new(Self {
+            policy: RwLock::new(Arc::new(policy)),
+            state: Mutex::default(),
+            drained: Condvar::new(),
+        })
+    }
+
     fn finish(&self, id: u64, outcome: Outcome) {
         if matches!(outcome, Outcome::Relaying) {
             return;
@@ -132,11 +144,7 @@ impl Core {
         }
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
         let addr = listener.local_addr()?;
-        let shared = Arc::new(Shared {
-            policy: RwLock::new(Arc::new(policy)),
-            state: Mutex::default(),
-            drained: Condvar::new(),
-        });
+        let shared = Shared::new(policy);
         let mut senders = Vec::new();
         let mut relays = Vec::new();
         for _ in 0..relay_threads {

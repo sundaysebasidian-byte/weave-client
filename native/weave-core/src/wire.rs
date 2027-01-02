@@ -10,7 +10,7 @@ pub(crate) enum Request {
     Associate(Target),
 }
 
-#[derive(PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Target {
     pub host: Host,
     pub port: u16,

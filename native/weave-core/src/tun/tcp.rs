@@ -1,0 +1,377 @@
+//! The client TCP leg terminates at the adapter. The independent outbound
+//! socket supplies its own congestion control, retransmissions and routing.
+use super::{
+    names::Names,
+    packet::{Flow, Segment, ACK, FIN, PSH, RST, SYN},
+    Output,
+};
+use crate::ready::Ready;
+use std::collections::VecDeque;
+use std::io::{self, ErrorKind, Read, Write};
+use std::net::{Shutdown, TcpStream};
+use std::time::{Duration, Instant};
+
+const WINDOW: usize = u16::MAX as usize;
+const IDLE: Duration = Duration::from_secs(2 * 3600);
+const CLOSING: Duration = Duration::from_secs(120);
+
+pub(super) enum Backend {
+    Remote(TcpStream, Vec<u8>),
+    Dns,
+}
+
+pub(super) struct Session {
+    flow: Flow,
+    remote: Option<TcpStream>,
+    interest: Option<usize>,
+    established: bool,
+    next_in: u32,
+    oldest: u32,
+    peer_window: usize,
+    local_mss: u16,
+    mss: usize,
+    upload: VecDeque<u8>,
+    download: VecDeque<u8>,
+    sent: usize,
+    input_fin: bool,
+    upload_closed: bool,
+    eof: bool,
+    fin_sent: bool,
+    fin_acked: bool,
+    retry: Option<Instant>,
+    retries: u8,
+    idle: Instant,
+}
+
+impl Session {
+    pub fn new(
+        flow: Flow,
+        syn: Segment<'_>,
+        backend: Backend,
+        mtu: usize,
+        now: Instant,
+        output: &mut Output<'_>,
+    ) -> io::Result<Self> {
+        let local_mss = (mtu - flow.ip_len() - 20) as u16;
+        let mss = syn
+            .mss
+            .unwrap_or(if flow.client.is_ipv4() { 536 } else { 1220 })
+            .min(local_mss);
+        let (remote, download) = match backend {
+            Backend::Remote(socket, prefix) => (Some(socket), VecDeque::from(prefix)),
+            Backend::Dns => (None, VecDeque::new()),
+        };
+        let mut session = Self {
+            flow,
+            remote,
+            interest: None,
+            established: false,
+            next_in: syn.seq.wrapping_add(1),
+            oldest: u32::from_be_bytes(crate::random::bytes()?),
+            peer_window: usize::from(syn.window),
+            local_mss,
+            mss: usize::from(mss),
+            upload: VecDeque::new(),
+            download,
+            sent: 0,
+            input_fin: false,
+            upload_closed: false,
+            eof: false,
+            fin_sent: false,
+            fin_acked: false,
+            retry: None,
+            retries: 0,
+            idle: now + IDLE,
+        };
+        session.syn_ack(output);
+        session.arm(now);
+        Ok(session)
+    }
+
+    fn in_flight(&self) -> usize {
+        self.sent + usize::from(self.fin_sent)
+    }
+    fn next_out(&self) -> u32 {
+        self.oldest.wrapping_add(self.in_flight() as u32)
+    }
+    fn window(&self) -> u16 {
+        (WINDOW - self.upload.len()) as u16
+    }
+    fn send(&self, seq: u32, flags: u8, data: &[u8], out: &mut Output<'_>) {
+        out.tcp(
+            self.flow,
+            Segment {
+                seq,
+                ack: self.next_in,
+                flags: ACK | flags,
+                window: self.window(),
+                mss: (flags & SYN != 0).then_some(self.local_mss),
+                data,
+            },
+        );
+    }
+    fn syn_ack(&self, out: &mut Output<'_>) {
+        self.send(self.oldest.wrapping_sub(1), SYN, &[], out);
+    }
+    fn ack(&self, out: &mut Output<'_>) {
+        self.send(self.next_out(), 0, &[], out);
+    }
+
+    pub fn reset(&self, out: &mut Output<'_>) {
+        self.send(self.next_out(), RST, &[], out);
+    }
+
+    fn arm(&mut self, now: Instant) {
+        if self.retry.is_none() {
+            self.retry = Some(now + Duration::from_secs(1 << self.retries.min(4)));
+        }
+    }
+
+    fn segment(&self, offset: usize, limit: usize, out: &mut Output<'_>) -> usize {
+        let (a, b) = self.download.as_slices();
+        let data = if offset < a.len() {
+            &a[offset..]
+        } else {
+            &b[offset - a.len()..]
+        };
+        let n = data.len().min(self.mss).min(limit);
+        self.send(
+            self.oldest.wrapping_add(offset as u32),
+            PSH,
+            &data[..n],
+            out,
+        );
+        n
+    }
+
+    fn transmit(&mut self, now: Instant, out: &mut Output<'_>) {
+        let end = self.download.len().min(self.peer_window);
+        while self.sent < end {
+            self.sent += self.segment(self.sent, end - self.sent, out);
+        }
+        if self.eof
+            && !self.fin_sent
+            && !self.fin_acked
+            && self.sent == self.download.len()
+            && self.peer_window > self.sent
+        {
+            self.send(self.next_out(), FIN, &[], out);
+            self.fin_sent = true;
+        }
+        if self.in_flight() > 0 || self.peer_window == 0 && !self.fin_acked {
+            self.arm(now);
+        } else {
+            self.retry = None;
+        }
+    }
+
+    fn flush(&mut self, names: &mut Names, now: Instant, out: &mut Output<'_>) -> io::Result<()> {
+        if self.upload_closed {
+            return Ok(());
+        }
+        if let Some(socket) = &mut self.remote {
+            while !self.upload.is_empty() {
+                match socket.write(self.upload.as_slices().0) {
+                    Ok(0) => return Err(ErrorKind::WriteZero.into()),
+                    Ok(n) => {
+                        self.upload.drain(..n);
+                    }
+                    Err(e) if e.kind() == ErrorKind::WouldBlock => break,
+                    Err(e) => return Err(e),
+                }
+            }
+            if self.input_fin && self.upload.is_empty() {
+                socket.shutdown(Shutdown::Write)?;
+                self.upload_closed = true;
+            }
+        } else {
+            // Reserve enough space for the largest virtual answer before
+            // consuming a pipelined DNS question.
+            while self.upload.len() >= 2 && self.download.len() <= WINDOW - 512 {
+                let n = usize::from(u16::from_be_bytes([self.upload[0], self.upload[1]]));
+                if !(12..=WINDOW - 2).contains(&n) {
+                    return Err(ErrorKind::InvalidData.into());
+                }
+                if self.upload.len() < n + 2 {
+                    break;
+                }
+                let reply = names
+                    .reply(&self.upload.make_contiguous()[2..n + 2], now)
+                    .ok_or(ErrorKind::InvalidData)?;
+                self.upload.drain(..n + 2);
+                self.download.extend((reply.len() as u16).to_be_bytes());
+                self.download.extend(reply);
+                out.stats.dns_questions += 1;
+            }
+            if self.input_fin && self.download.len() <= WINDOW - 512 {
+                if !self.upload.is_empty() {
+                    return Err(ErrorKind::UnexpectedEof.into());
+                }
+                self.upload_closed = true;
+                self.eof = true;
+            }
+        }
+        Ok(())
+    }
+
+    fn accept_ack(&mut self, seg: Segment<'_>) {
+        let n = seg.ack.wrapping_sub(self.oldest) as usize;
+        self.peer_window = usize::from(seg.window);
+        if n == 0 {
+            return;
+        }
+        let bytes = n.min(self.sent);
+        self.download.drain(..bytes);
+        self.sent -= bytes;
+        self.oldest = seg.ack;
+        if n > bytes {
+            self.fin_sent = false;
+            self.fin_acked = true;
+        }
+        self.retry = None;
+        self.retries = 0;
+    }
+
+    pub fn input(
+        &mut self,
+        seg: Segment<'_>,
+        names: &mut Names,
+        now: Instant,
+        out: &mut Output<'_>,
+    ) -> io::Result<bool> {
+        if seg.flags & RST != 0 {
+            if seg.seq != self.next_in {
+                self.ack(out);
+                return Ok(true);
+            }
+            return Ok(false);
+        }
+        if seg.flags & SYN != 0 && !self.established && seg.seq.wrapping_add(1) == self.next_in {
+            self.syn_ack(out);
+            return Ok(true);
+        }
+        let skipped = self.next_in.wrapping_sub(seg.seq) as usize;
+        if seg.flags & ACK == 0
+            || seg.flags & SYN != 0
+            || skipped > seg.data.len()
+            || seg.ack.wrapping_sub(self.oldest) as usize > self.in_flight()
+        {
+            if self.established {
+                self.ack(out);
+            }
+            return Ok(true);
+        }
+        if !self.established {
+            self.established = true;
+            self.retry = None;
+            self.retries = 0;
+        }
+        self.accept_ack(seg);
+        let data = &seg.data[skipped..];
+        let n = data.len().min(usize::from(self.window()));
+        if !self.input_fin {
+            if n > 0 {
+                self.upload.extend(&data[..n]);
+                self.next_in = self.next_in.wrapping_add(n as u32);
+                out.stats.tcp_uploaded += n as u64;
+            }
+            if seg.flags & FIN != 0 && n == data.len() {
+                self.input_fin = true;
+                self.next_in = self.next_in.wrapping_add(1);
+            }
+        }
+        self.flush(names, now, out)?;
+        self.idle = now
+            + if self.input_fin || self.eof {
+                CLOSING
+            } else {
+                IDLE
+            };
+        let seq = self.next_out();
+        self.transmit(now, out);
+        if self.next_out() == seq && (!seg.data.is_empty() || seg.flags & FIN != 0) {
+            self.ack(out);
+        }
+        Ok(!(self.fin_acked && self.upload_closed))
+    }
+
+    fn read_budget(&self) -> usize {
+        if self.eof {
+            return 0;
+        }
+        self.peer_window
+            .saturating_sub(self.download.len())
+            .min(self.mss * 32)
+    }
+
+    pub fn watch(&mut self, ready: &mut Ready) -> Instant {
+        if self.established {
+            if let Some(socket) = &self.remote {
+                self.interest =
+                    ready.interest(socket, self.read_budget() > 0, !self.upload.is_empty());
+            }
+        }
+        self.idle.min(self.retry.unwrap_or(self.idle))
+    }
+
+    pub fn poll(
+        &mut self,
+        ready: &Ready,
+        buf: &mut [u8],
+        names: &mut Names,
+        now: Instant,
+        out: &mut Output<'_>,
+    ) -> io::Result<bool> {
+        if now >= self.idle {
+            return Err(ErrorKind::TimedOut.into());
+        }
+        if self.interest.is_some_and(|i| ready.signaled(i)) {
+            let before = self.window();
+            self.flush(names, now, out)?;
+            let mut read = 0;
+            let budget = self.read_budget();
+            if budget > 0 {
+                match self.remote.as_mut().unwrap().read(&mut buf[..budget]) {
+                    Ok(0) => {
+                        self.eof = true;
+                        self.idle = now + CLOSING;
+                    }
+                    Ok(n) => {
+                        self.download.extend(&buf[..n]);
+                        read = n;
+                        out.stats.tcp_downloaded += n as u64;
+                        self.idle = now + if self.input_fin { CLOSING } else { IDLE };
+                    }
+                    Err(e) if e.kind() == ErrorKind::WouldBlock => (),
+                    Err(e) => return Err(e),
+                }
+            }
+            if read == 0 && self.window() > before {
+                self.ack(out);
+            }
+            self.transmit(now, out);
+        }
+        if self.retry.is_some_and(|t| now >= t) {
+            self.retry = None;
+            if self.in_flight() == 0 && self.established {
+                // Probe a zero receive window without consuming a sequence number.
+                self.send(self.oldest.wrapping_sub(1), 0, &[], out);
+            } else {
+                if self.retries == 5 {
+                    return Err(ErrorKind::TimedOut.into());
+                }
+                if !self.established {
+                    self.syn_ack(out);
+                } else if self.sent != 0 {
+                    self.segment(0, self.sent, out);
+                } else {
+                    self.send(self.oldest, FIN, &[], out);
+                }
+                out.stats.tcp_retransmits += 1;
+                self.retries += 1;
+            }
+            self.arm(now);
+        }
+        Ok(!(self.fin_acked && self.upload_closed))
+    }
+}

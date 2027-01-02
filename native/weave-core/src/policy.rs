@@ -62,7 +62,7 @@ impl Hit {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Network {
     Tcp,
     Udp,
@@ -115,7 +115,7 @@ pub(crate) fn domain(input: &str) -> Option<String> {
     Some(value.to_ascii_lowercase())
 }
 
-#[derive(PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) enum Host {
     Name(String),
     Ip(IpAddr),

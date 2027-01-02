@@ -1,4 +1,6 @@
 //! A single lab instance per library. Hosts own the input only for this call.
+#[path = "bridge/adapter.rs"]
+mod adapter;
 #[path = "bridge/tls.rs"]
 mod tls;
 use std::sync::{Arc, Mutex};
@@ -23,17 +25,7 @@ pub unsafe extern "C" fn weave_lab_apply_tls_v2(
     length: usize,
     callbacks: *const tls::Callbacks,
 ) -> i32 {
-    if bytes.is_null() || length == 0 || length > 8 * 1024 * 1024 {
-        return -1;
-    }
-    // The slice is never stored. Compiling owns the strings needed by the workers.
-    let data = unsafe { std::slice::from_raw_parts(bytes, length) };
-    let Ok(text) = std::str::from_utf8(data) else {
-        return -1;
-    };
-    let tls =
-        unsafe { callbacks.as_ref() }.map(|value| Arc::new(*value) as Arc<dyn weave_core::DnsTls>);
-    let Ok(policy) = Policy::compile_with_tls(text, tls) else {
+    let Some(policy) = (unsafe { compile(bytes, length, callbacks) }) else {
         return -1;
     };
     let mut slot = INSTANCE.lock().unwrap();
@@ -62,4 +54,22 @@ pub extern "C" fn weave_lab_stop() -> i32 {
         }
         None => 0,
     }
+}
+
+unsafe fn compile(
+    bytes: *const u8,
+    length: usize,
+    callbacks: *const tls::Callbacks,
+) -> Option<Policy> {
+    if bytes.is_null() || length == 0 || length > 8 * 1024 * 1024 {
+        return None;
+    }
+    // The slice is never stored. Compiling owns the strings needed by the workers.
+    let data = unsafe { std::slice::from_raw_parts(bytes, length) };
+    let Ok(text) = std::str::from_utf8(data) else {
+        return None;
+    };
+    let tls =
+        unsafe { callbacks.as_ref() }.map(|value| Arc::new(*value) as Arc<dyn weave_core::DnsTls>);
+    Policy::compile_with_tls(text, tls).ok()
 }

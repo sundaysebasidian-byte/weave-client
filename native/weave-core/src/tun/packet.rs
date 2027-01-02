@@ -1,0 +1,418 @@
+//! Layer 3 frames. No link header, packet information prefix or checksum offload.
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+
+pub(super) const FIN: u8 = 1;
+pub(super) const SYN: u8 = 2;
+pub(super) const RST: u8 = 4;
+pub(super) const PSH: u8 = 8;
+pub(super) const ACK: u8 = 16;
+
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub(super) struct Flow {
+    pub client: SocketAddr,
+    pub remote: SocketAddr,
+}
+
+pub(super) enum Transport<'a> {
+    LinkControl,
+    Echo(&'a [u8]),
+    Udp(&'a [u8]),
+    Tcp(Segment<'a>),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Segment<'a> {
+    pub seq: u32,
+    pub ack: u32,
+    pub flags: u8,
+    pub window: u16,
+    pub mss: Option<u16>,
+    pub data: &'a [u8],
+}
+
+fn word(data: &[u8], pos: usize) -> u16 {
+    u16::from_be_bytes([data[pos], data[pos + 1]])
+}
+
+fn sum(bytes: &[u8]) -> u32 {
+    let mut chunks = bytes.chunks_exact(2);
+    let values: u32 = chunks.by_ref().map(|b| u32::from(word(b, 0))).sum();
+    values + u32::from(*chunks.remainder().first().unwrap_or(&0)) * 256
+}
+
+fn check(bytes: &[u8], seed: u32) -> u16 {
+    let mut s = seed + sum(bytes);
+    s = (s & 65535) + (s >> 16);
+    !((s + (s >> 16)) as u16)
+}
+
+fn pseudo(ip: &[u8], proto: u8, size: usize) -> u32 {
+    let addresses = if ip[0] >> 4 == 4 {
+        &ip[12..20]
+    } else {
+        &ip[8..40]
+    };
+    sum(addresses) + u32::from(proto) + size as u32
+}
+
+fn options(mut data: &[u8]) -> Option<Option<u16>> {
+    let mut mss = None;
+    while let Some(&kind) = data.first() {
+        match kind {
+            0 => break,
+            1 => data = &data[1..],
+            _ => {
+                let n = *data.get(1)? as usize;
+                if !(2..=data.len()).contains(&n) {
+                    return None;
+                }
+                if kind == 2 {
+                    if n != 4 || mss.is_some() || word(data, 2) == 0 {
+                        return None;
+                    }
+                    mss = Some(word(data, 2));
+                }
+                data = &data[n..];
+            }
+        }
+    }
+    Some(mss)
+}
+
+fn unicast(ip: IpAddr) -> bool {
+    !ip.is_unspecified()
+        && !ip.is_multicast()
+        && match ip {
+            IpAddr::V4(v) => !v.is_broadcast(),
+            IpAddr::V6(v) => v.to_ipv4_mapped().is_none(),
+        }
+}
+
+pub(super) fn parse(ip: &[u8]) -> Option<(Flow, Transport<'_>)> {
+    let (src, dst, proto, data) = match ip.first()? >> 4 {
+        4 if ip.len() >= 20 => {
+            let h = usize::from(ip[0] & 15) * 4;
+            if h < 20
+                || ip.len() != usize::from(word(ip, 2))
+                || ip[8] == 0
+                || word(ip, 6) & !0x4000 != 0
+                || check(ip.get(..h)?, 0) != 0
+                || ip[20..h].iter().any(|&b| b > 1)
+            {
+                return None;
+            }
+            let addr = |n| IpAddr::V4(Ipv4Addr::new(ip[n], ip[n + 1], ip[n + 2], ip[n + 3]));
+            (addr(12), addr(16), ip[9], &ip[h..])
+        }
+        6 if ip.len() >= 40 => {
+            if ip.len() != usize::from(word(ip, 4)) + 40 || ip[7] == 0 {
+                return None;
+            }
+            let addr = |n: usize| {
+                IpAddr::V6(Ipv6Addr::from(
+                    <[u8; 16]>::try_from(&ip[n..n + 16]).unwrap(),
+                ))
+            };
+            let (mut next, mut data) = (ip[6], &ip[40..]);
+            // Only padding in hop-by-hop or destination headers is safe to skip.
+            for expected in [0, 60] {
+                if next != expected {
+                    continue;
+                }
+                let size = (usize::from(*data.get(1)?) + 1) * 8;
+                let mut pad = data.get(2..size)?;
+                while let Some(&kind) = pad.first() {
+                    pad = match kind {
+                        0 => &pad[1..],
+                        1 => pad.get(2 + usize::from(*pad.get(1)?)..)?,
+                        _ => return None,
+                    };
+                }
+                next = data[0];
+                data = &data[size..];
+            }
+            (addr(8), addr(24), next, data)
+        }
+        _ => return None,
+    };
+    if matches!(proto, 1 | 58) && data.len() >= 8 && data[1] == 0 {
+        let flow = Flow {
+            client: SocketAddr::new(src, 0),
+            remote: SocketAddr::new(dst, 0),
+        };
+        if proto == 58 && src.is_ipv6() && check(data, pseudo(ip, 58, data.len())) == 0 {
+            if dst.is_multicast() && ip[7] == 255 && matches!(data[0], 133..=136) {
+                return Some((flow, Transport::LinkControl));
+            }
+            if data[0] == 128 && unicast(src) && unicast(dst) {
+                return Some((flow, Transport::Echo(data)));
+            }
+        } else if proto == 1
+            && src.is_ipv4()
+            && unicast(src)
+            && unicast(dst)
+            && data[0] == 8
+            && check(data, 0) == 0
+        {
+            return Some((flow, Transport::Echo(data)));
+        }
+        return None;
+    }
+    if data.len() < 8 || !unicast(src) || !unicast(dst) || word(data, 0) == 0 || word(data, 2) == 0
+    {
+        return None;
+    }
+    let flow = Flow {
+        client: SocketAddr::new(src, word(data, 0)),
+        remote: SocketAddr::new(dst, word(data, 2)),
+    };
+    let verified = || check(data, pseudo(ip, proto, data.len())) == 0;
+    match proto {
+        17 if usize::from(word(data, 4)) == data.len() => {
+            if !(if word(data, 6) == 0 {
+                src.is_ipv4()
+            } else {
+                verified()
+            }) {
+                return None;
+            }
+            Some((flow, Transport::Udp(&data[8..])))
+        }
+        6 if data.len() >= 20 => {
+            let h = usize::from(data[12] >> 4) * 4;
+            let flags = data[13];
+            if flags & SYN != 0 && flags & (RST | FIN) != 0 || !verified() {
+                return None;
+            }
+            let mss = options(data.get(20..h)?)?;
+            Some((
+                flow,
+                Transport::Tcp(Segment {
+                    seq: u32::from_be_bytes(data[4..8].try_into().unwrap()),
+                    ack: u32::from_be_bytes(data[8..12].try_into().unwrap()),
+                    flags,
+                    window: word(data, 14),
+                    mss,
+                    data: &data[h..],
+                }),
+            ))
+        }
+        _ => None,
+    }
+}
+
+impl Flow {
+    pub fn ip_len(self) -> usize {
+        if self.client.is_ipv4() {
+            20
+        } else {
+            40
+        }
+    }
+
+    fn header(self, out: &mut Vec<u8>, proto: u8, size: usize) {
+        let total = self.ip_len() + size;
+        out.clear();
+        out.reserve(total);
+        match (self.remote.ip(), self.client.ip()) {
+            (IpAddr::V4(source), IpAddr::V4(dest)) => {
+                out.extend([0x45, 0]);
+                out.extend((total as u16).to_be_bytes());
+                out.extend([0, 0, 0x40, 0, 64, proto, 0, 0]);
+                out.extend(source.octets());
+                out.extend(dest.octets());
+                let c = check(out, 0);
+                out[10..12].copy_from_slice(&c.to_be_bytes());
+            }
+            (IpAddr::V6(source), IpAddr::V6(dest)) => {
+                out.extend([0x60, 0, 0, 0]);
+                out.extend((size as u16).to_be_bytes());
+                out.extend([proto, 64]);
+                out.extend(source.octets());
+                out.extend(dest.octets());
+            }
+            _ => unreachable!(),
+        }
+        if matches!(proto, 1 | 58) {
+            return;
+        }
+        out.extend(self.remote.port().to_be_bytes());
+        out.extend(self.client.port().to_be_bytes());
+    }
+
+    pub fn echo(self, out: &mut Vec<u8>, data: &[u8]) {
+        let (proto, kind) = if self.client.is_ipv4() {
+            (1, 0)
+        } else {
+            (58, 129)
+        };
+        self.header(out, proto, data.len());
+        out.extend([kind, 0, 0, 0]);
+        out.extend_from_slice(&data[4..]);
+        let h = self.ip_len();
+        let seed = if proto == 1 {
+            0
+        } else {
+            pseudo(out, 58, data.len())
+        };
+        let c = check(&out[h..], seed);
+        out[h + 2..h + 4].copy_from_slice(&c.to_be_bytes());
+    }
+
+    pub fn udp(self, out: &mut Vec<u8>, data: &[u8]) {
+        let n = data.len() + 8;
+        self.header(out, 17, n);
+        out.extend((n as u16).to_be_bytes());
+        out.extend([0, 0]);
+        out.extend_from_slice(data);
+        let h = self.ip_len();
+        let c = check(&out[h..], pseudo(out, 17, n));
+        out[h + 6..h + 8].copy_from_slice(&if c == 0 { 65535u16 } else { c }.to_be_bytes());
+    }
+
+    pub fn tcp(self, out: &mut Vec<u8>, seg: Segment<'_>) {
+        let header = if seg.mss.is_some() { 24 } else { 20 };
+        let n = header + seg.data.len();
+        self.header(out, 6, n);
+        out.extend(seg.seq.to_be_bytes());
+        out.extend(seg.ack.to_be_bytes());
+        out.extend([(header as u8) << 2, seg.flags]);
+        out.extend(seg.window.to_be_bytes());
+        out.extend([0; 4]);
+        if let Some(mss) = seg.mss {
+            out.extend([2, 4]);
+            out.extend(mss.to_be_bytes());
+        }
+        out.extend_from_slice(seg.data);
+        let h = self.ip_len();
+        let c = check(&out[h..], pseudo(out, 6, n));
+        out[h + 16..h + 18].copy_from_slice(&c.to_be_bytes());
+    }
+
+    pub fn reset(self, out: &mut Vec<u8>, peer: Segment<'_>) {
+        let advance = peer.data.len() as u32
+            + u32::from(peer.flags & SYN != 0)
+            + u32::from(peer.flags & FIN != 0);
+        let (seq, ack, flags) = if peer.flags & ACK == 0 {
+            (0, peer.seq.wrapping_add(advance), RST | ACK)
+        } else {
+            (peer.ack, 0, RST)
+        };
+        self.tcp(
+            out,
+            Segment {
+                seq,
+                ack,
+                flags,
+                window: 0,
+                mss: None,
+                data: &[],
+            },
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn frame(s: &str) -> Vec<u8> {
+        (0..s.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+            .collect()
+    }
+
+    const INPUTS: [&str;4] = [
+        "4500002c0000400040066eca0a000001c00002019c4001bbfffffffd00000000600235e8f8420000020405b4",
+        "450000210000400040116eca0a000001c00002019c4001bb000d57fa7765617665",
+        "600000000018064020010db800000000000000000000000220010db80000000000000000000000019c4001bbfffffffd00000000600235e868d00000020405b4",
+        "60000000000d114020010db800000000000000000000000220010db80000000000000000000000019c4001bb000dc8877765617665",
+    ];
+
+    #[test]
+    fn independent_checksums_and_reset_wrap() {
+        for input in INPUTS {
+            let raw = frame(input);
+            let (flow, packet) = parse(&raw).unwrap();
+            assert_eq!((flow.client.port(), flow.remote.port()), (40000, 443));
+            let reverse = Flow {
+                client: flow.remote,
+                remote: flow.client,
+            };
+            let mut buf = Vec::new();
+            match packet {
+                Transport::LinkControl | Transport::Echo(_) => panic!(),
+                Transport::Tcp(seg) => {
+                    assert_eq!(seg.mss, Some(1460));
+                    reverse.tcp(&mut buf, seg);
+                    assert_eq!(raw, buf);
+                    flow.reset(
+                        &mut buf,
+                        Segment {
+                            data: b"test",
+                            ..seg
+                        },
+                    );
+                    let (key, Transport::Tcp(reset)) = parse(&buf).unwrap() else {
+                        panic!()
+                    };
+                    assert_eq!(key, reverse);
+                    assert_eq!((reset.flags, reset.ack), (RST | ACK, 2));
+                }
+                Transport::Udp(data) => {
+                    assert_eq!(data, b"weave");
+                    reverse.udp(&mut buf, data);
+                    assert_eq!(raw, buf);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn reject_short_corrupt_fragmented_or_unframed() {
+        for input in INPUTS {
+            let mut data = frame(input);
+            for n in 0..data.len() {
+                assert!(parse(&data[..n]).is_none());
+            }
+            *data.last_mut().unwrap() ^= 1;
+            assert!(parse(&data).is_none());
+            *data.last_mut().unwrap() ^= 1;
+            if data[0] >> 4 == 4 {
+                data[6] = 0x20;
+                data[10..12].fill(0);
+                let c = check(&data[..20], 0);
+                data[10..12].copy_from_slice(&c.to_be_bytes());
+            } else {
+                data[6] = 44;
+            }
+            assert!(parse(&data).is_none());
+        }
+    }
+
+    #[test]
+    fn router_solicitations_are_link_local() {
+        let mut solicitation=frame("6000000000083afffe800000000000001374ce4e2c0726caff020000000000000000000000000002850048a300000000");
+        assert!(matches!(
+            parse(&solicitation),
+            Some((_, Transport::LinkControl))
+        ));
+        solicitation[7] = 1;
+        assert!(parse(&solicitation).is_none());
+    }
+
+    #[test]
+    fn udp_zero_checksum_and_extension_headers() {
+        let mut v4 = frame(INPUTS[1]);
+        v4[26..28].fill(0);
+        assert!(parse(&v4).is_some());
+        let mut v6 = frame(INPUTS[3]);
+        v6[6] = 60;
+        v6[5] += 8;
+        v6.splice(40..40, [17, 0, 1, 4, 0, 0, 0, 0]);
+        assert!(parse(&v6).is_some());
+        v6[54..56].fill(0);
+        assert!(parse(&v6).is_none());
+    }
+}
