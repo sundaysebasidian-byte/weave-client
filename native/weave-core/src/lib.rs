@@ -4,10 +4,10 @@
 #[allow(unsafe_code)]
 mod darwin;
 mod dns;
-mod listener;
 mod host_frame;
-pub use host_frame::{check_host_frame, HostFrameError, MAX_HOST_FRAME};
+mod listener;
 pub use dns::{DnsStats, DnsTls, Resolver, TlsStream};
+pub use host_frame::{check_host_frame, HostFrameError, MAX_HOST_FRAME};
 mod policy;
 #[allow(unsafe_code)]
 mod random;

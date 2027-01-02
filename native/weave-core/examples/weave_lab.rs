@@ -63,9 +63,10 @@ pub unsafe extern "C" fn weave_lab_check_frame_v1(
         Ok(()) => 0,
         Err(HostFrameError::Malformed) => -1,
         Err(HostFrameError::Budget) => -2,
-        Err(HostFrameError::Materialized(MaterializedError::Policy(line))) => {
-            i32::try_from(line.0).ok().filter(|line| *line > 0).unwrap_or(-3)
-        }
+        Err(HostFrameError::Materialized(MaterializedError::Policy(line))) => i32::try_from(line.0)
+            .ok()
+            .filter(|line| *line > 0)
+            .unwrap_or(-3),
         Err(HostFrameError::Materialized(_)) => -3,
     }
 }

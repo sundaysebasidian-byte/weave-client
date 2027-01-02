@@ -10,9 +10,8 @@ const MAX_ENTRIES: usize = 200_000;
 const MAX_NAME: usize = 128;
 const MAX_ENTRY: usize = 300;
 /// Exact upper bound including all fixed and length-prefix fields.
-pub const MAX_HOST_FRAME: usize = 4 + 4 + MAX_TEXT + 2
-    + MAX_SETS * (1 + 2 + 4 + MAX_NAME)
-    + MAX_ENTRIES * 2 + MAX_ENTRY_BYTES;
+pub const MAX_HOST_FRAME: usize =
+    4 + 4 + MAX_TEXT + 2 + MAX_SETS * (1 + 2 + 4 + MAX_NAME) + MAX_ENTRIES * 2 + MAX_ENTRY_BYTES;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HostFrameError {
@@ -95,13 +94,19 @@ fn scan(frame: &[u8], collect: bool) -> Result<(&str, Vec<Set<'_>>), HostFrameEr
         }
         count += entries;
         let name = c.text(size)?;
-        if !name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+        if !name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
             || names[..index].contains(&name)
         {
             return Err(Malformed);
         }
         names[index] = name;
-        let mut values = if collect { Vec::with_capacity(entries) } else { Vec::new() };
+        let mut values = if collect {
+            Vec::with_capacity(entries)
+        } else {
+            Vec::new()
+        };
         for _ in 0..entries {
             let size = c.u16()?;
             if size == 0 || size > MAX_ENTRY {
@@ -117,7 +122,11 @@ fn scan(frame: &[u8], collect: bool) -> Result<(&str, Vec<Set<'_>>), HostFrameEr
             }
         }
         if collect {
-            result.push(Set { kind, name, entries: values });
+            result.push(Set {
+                kind,
+                name,
+                entries: values,
+            });
         }
     }
     if !c.0.is_empty() {
@@ -132,14 +141,17 @@ fn scan(frame: &[u8], collect: bool) -> Result<(&str, Vec<Set<'_>>), HostFrameEr
 pub fn check_host_frame(frame: &[u8], tls: Option<Arc<dyn DnsTls>>) -> Result<(), HostFrameError> {
     scan(frame, false)?;
     let (text, sets) = scan(frame, true)?;
-    let borrowed: Vec<_> = sets.iter().map(|s| MaterializedRuleSet {
-        name: s.name,
-        entries: if s.kind == 0 {
-            MaterializedEntries::Domain(&s.entries)
-        } else {
-            MaterializedEntries::IpCidr(&s.entries)
-        },
-    }).collect();
+    let borrowed: Vec<_> = sets
+        .iter()
+        .map(|s| MaterializedRuleSet {
+            name: s.name,
+            entries: if s.kind == 0 {
+                MaterializedEntries::Domain(&s.entries)
+            } else {
+                MaterializedEntries::IpCidr(&s.entries)
+            },
+        })
+        .collect();
     Policy::compile_materialized_with_tls(text, &borrowed, tls)
         .map(|_| ())
         .map_err(HostFrameError::Materialized)
