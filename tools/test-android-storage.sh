@@ -30,11 +30,59 @@ mkdir -p "$results"
 # This process belongs exclusively to this test invocation.
 "${target[@]}" logcat -v threadtime -T 1 > "$results/logcat.txt" 2>&1 &
 logcat_pid=$!
+# The outer host owns the two disposable fixture grants. Instrumentation
+# must not revoke its own installer AppOp before its final result is delivered.
+vpn_fixture_restore_install=0
+vpn_fixture_restore_activate=0
+read_external_appop_mode() {
+  local op=$1 output package_pattern implicit_pattern
+  [[ $op == REQUEST_INSTALL_PACKAGES || $op == ACTIVATE_VPN ]] || return 1
+  output=$("${target[@]}" shell cmd appops get "$product_id" "$op") || return 1
+  output=${output//$'\r'/}
+  [[ ${#output} -le 4096 ]] || return 1
+  package_pattern="^${op}: (allow|ignore|deny|default|foreground)(;[^[:cntrl:]]*)?$"
+  implicit_pattern=$'^No operations\\.\nDefault mode: (allow|ignore|deny|default|foreground)$'
+  if [[ $output == 'No operations.' ]]; then
+    printf '%s\n' default
+  elif [[ $output =~ $implicit_pattern || $output =~ $package_pattern ]]; then
+    printf '%s\n' "${BASH_REMATCH[1]}"
+  else
+    echo "Unexpected scoped AppOps output for $op; refusing fixture mutation." >&2
+    return 1
+  fi
+}
+restore_external_appop() {
+  local op=$1 original=$2 observed
+  "${target[@]}" shell cmd appops set "$product_id" "$op" "$original" || return 1
+  observed=$(read_external_appop_mode "$op") || return 1
+  [[ $observed == "$original" ]] || {
+    echo "Fixture restoration did not recover the original $op mode." >&2
+    return 1
+  }
+}
+restore_external_vpn_fixture() {
+  local failed=0
+  # Restore after the child exits, even if it crashed. Do not repeat a failed
+  # restoration implicitly on exit: return the failure to the caller instead.
+  if [[ $vpn_fixture_restore_install == 1 ]]; then
+    vpn_fixture_restore_install=0
+    restore_external_appop REQUEST_INSTALL_PACKAGES "$original_install_mode" || failed=1
+  fi
+  if [[ $vpn_fixture_restore_activate == 1 ]]; then
+    vpn_fixture_restore_activate=0
+    restore_external_appop ACTIVATE_VPN "$original_activate_mode" || failed=1
+  fi
+  return "$failed"
+}
 cleanup() {
   result=$?
   if [[ $result != 0 ]]; then
     python3 "$root/tools/collect-android-failure.py" "$adb" "$port" "$serial" "$results" ||
       echo 'Failure diagnostics were incomplete; original test failure is retained.' >&2
+  fi
+  if ! restore_external_vpn_fixture; then
+    echo 'Host-owned VPN fixture permission restoration was incomplete.' >&2
+    result=1
   fi
   kill "$logcat_pid" 2>/dev/null || true
   wait "$logcat_pid" 2>/dev/null || true
@@ -551,19 +599,76 @@ vpn_classes=io.weave.client.core.engine.NetworkRecordsVpnTest,io.weave.client.co
 vpn_args=(-e isolatedVpnTest true -e class "$vpn_classes")
 # An earlier run's backup picker leaves airplane mode on. The hotspot takes over Wi-Fi, so a reload needs mobile data.
 "${target[@]}" shell cmd connectivity airplane-mode disable
-"${target[@]}" shell cmd appops set "$product_id" ACTIVATE_VPN allow
+# External host-owned guest only, not managed Test Lab.
+[[ $product_id == io.weave.client.next && $test_id == io.weave.client.next.test ]]
+sdk=$("${target[@]}" shell getprop ro.build.version.sdk | tr -d '\r')
+[[ $sdk =~ ^[0-9]+$ && $sdk -ge 31 ]]
+ftl=$("${target[@]}" shell settings get system firebase.test.lab | tr -d '\r')
+[[ $ftl == null || $ftl == false || $ftl == 0 ]] || {
+  echo 'External VPN fixture must not manage Test Lab permissions.' >&2; exit 1;
+}
+original_activate_mode=$(read_external_appop_mode ACTIVATE_VPN)
+original_install_mode=$(read_external_appop_mode REQUEST_INSTALL_PACKAGES)
+if [[ $original_activate_mode != allow ]]; then
+  vpn_fixture_restore_activate=1
+  "${target[@]}" shell cmd appops set "$product_id" ACTIVATE_VPN allow
+fi
+[[ $(read_external_appop_mode ACTIVATE_VPN) == allow ]]
+if [[ $original_install_mode != allow ]]; then
+  vpn_fixture_restore_install=1
+  "${target[@]}" shell cmd appops set "$product_id" REQUEST_INSTALL_PACKAGES allow
+fi
+[[ $(read_external_appop_mode REQUEST_INSTALL_PACKAGES) == allow ]]
 "${target[@]}" shell am instrument -w -r "${vpn_args[@]}" ${slow_timing[@]+"${slow_timing[@]}"} "$component" > "$results/vpn-instrumentation.txt" 2>&1
-"${target[@]}" shell cmd appops set "$product_id" ACTIVATE_VPN default
-# A failed assumption still prints OK, so require every test to have really run.
+# am instrument -w has returned and delivered its final status. Permission
+# restoration can kill the app UID, so it must happen outside that child.
+restore_external_vpn_fixture
+# Require every exact VPN method in the same pinned phase roster, not only
+# a favorable test count: an assumption can otherwise still print OK.
 awk '
-  /^INSTRUMENTATION_STATUS_CODE: 1\r?$/ { started++ }
-  /^INSTRUMENTATION_STATUS_CODE: 0\r?$/ { passed++ }
-  /^INSTRUMENTATION_STATUS_CODE: -[0-9]+\r?$/ { unsuccessful++ }
-  END {
-    printf "VPN network tools: %d started, %d passed, %d skipped or failed\n", started, passed, unsuccessful
-    exit !(started == 4 && passed == 4 && unsuccessful == 0)
+  { sub(/\r$/, "") }
+  NR == FNR {
+    if ($0 ~ /^vpn\|/) {
+      id = substr($0, 5)
+      if (id !~ /^[A-Za-z0-9_.$]+#[A-Za-z0-9_$]+$/ || id in expected) bad++
+      else { expected[id] = 1; wanted++ }
+    }
+    next
   }
-' "$results/vpn-instrumentation.txt" || {
+  /^INSTRUMENTATION_STATUS: class=/ {
+    if (cls != "") bad++
+    cls = substr($0, 31)
+    next
+  }
+  /^INSTRUMENTATION_STATUS: test=/ {
+    if (name != "") bad++
+    name = substr($0, 30)
+    next
+  }
+  /^INSTRUMENTATION_STATUS_CODE:/ {
+    id = cls "#" name
+    code = $0; sub(/^INSTRUMENTATION_STATUS_CODE:[[:space:]]*/, "", code)
+    if (!(id in expected) || cls == "" || name == "") bad++
+    else if (code == "1") {
+      if (++starts[id] != 1) bad++
+      started++
+    } else if (code == "0") {
+      if (starts[id] != 1 || ++passes[id] != 1) bad++
+      passed++
+    } else bad++
+    cls = name = ""
+    next
+  }
+  $0 == "OK (" wanted (wanted == 1 ? " test)" : " tests)") { summary++ }
+  /^INSTRUMENTATION_(FAILED|ABORTED)/ { bad++ }
+  /^INSTRUMENTATION_CODE:/ { if ($0 == "INSTRUMENTATION_CODE: -1") final++; else bad++ }
+  END {
+    for (id in expected) if (starts[id] != 1 || passes[id] != 1) bad++
+    if (cls != "" || name != "" || wanted == 0 || summary != 1 || final != 1 || started != wanted || passed != wanted) bad++
+    printf "VPN network tools: %d expected, %d started, %d passed, %d exact-roster errors\n", wanted, started, passed, bad
+    exit (bad != 0)
+  }
+' "$root/tools/android-arm-full-phase-roster.txt" "$results/vpn-instrumentation.txt" || {
   show_instrumentation_failures "$results/vpn-instrumentation.txt"
   exit 1
 }
