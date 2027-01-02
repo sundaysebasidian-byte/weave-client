@@ -21,6 +21,14 @@ import javax.net.ssl.SSLSocketFactory;
 import javax.net.ssl.TrustManagerFactory;
 
 public final class DnsTls {
+    // One owner per authenticated stream, even when the Rust worker changes.
+    private final SSLSocket socket;
+    private final byte[] buffer = new byte[2048];
+
+    private DnsTls(SSLSocket socket) {
+        this.socket = socket;
+    }
+
     private static SSLSocketFactory factory = (SSLSocketFactory) SSLSocketFactory.getDefault();
 
     private static volatile IntPredicate protectFd;
@@ -61,7 +69,7 @@ public final class DnsTls {
         return (int) Math.max(1, TimeUnit.NANOSECONDS.toMillis(left));
     }
 
-    public static SSLSocket open(String ip, int port, String host, byte[] request, int timeout) throws IOException {
+    public static DnsTls open(String ip, int port, String host, byte[] request, int timeout) throws IOException {
         long start = System.nanoTime();
         long deadline = start + TimeUnit.MILLISECONDS.toNanos(timeout);
         Socket raw = new Socket();
@@ -92,7 +100,7 @@ public final class DnsTls {
                     + " handshake_us=" + (authenticated - wrapped)/1000
                     + " write_us=" + (System.nanoTime() - authenticated)/1000);
             }
-            return tls;
+            return new DnsTls(tls);
         } catch (IOException | RuntimeException error) {
             if (protectTls != null) System.out.println("TUN_HANDSHAKE failed=" + error.getClass().getSimpleName());
             raw.close();
@@ -100,16 +108,16 @@ public final class DnsTls {
         }
     }
 
-    public static int read(SSLSocket tls, byte[] buffer, int timeout) throws IOException {
-        tls.setSoTimeout(timeout);
-        return Math.max(0, tls.getInputStream().read(buffer));
+    public int read(int length, int timeout) throws IOException {
+        socket.setSoTimeout(timeout);
+        return Math.max(0, socket.getInputStream().read(buffer, 0, Math.min(length, buffer.length)));
     }
 
-    public static void write(SSLSocket tls, byte[] data) throws IOException {
-        tls.getOutputStream().write(data);
+    public void write(byte[] data, int length) throws IOException {
+        socket.getOutputStream().write(data, 0, length);
     }
 
-    public static void close(SSLSocket tls) throws IOException {
-        tls.close();
+    public void close() throws IOException {
+        socket.close();
     }
 }

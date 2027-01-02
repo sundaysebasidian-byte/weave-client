@@ -28,6 +28,7 @@ static void detach_worker(void *value) {
     (*vm)->DetachCurrentThread(vm);
 }
 static jmethodID start_tls, read_tls, close_tls, write_tls, protect_fd;
+static jfieldID tls_buffer;
 
 JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *machine, void *reserved) {
     vm = machine;
@@ -40,13 +41,15 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *machine, void *reserved) {
     protect_fd = (*env)->GetStaticMethodID(env, provider, "protect", "(I)Z");
     if (!protect_fd) return JNI_ERR;
     start_tls = (*env)->GetStaticMethodID(env, provider, "open",
-        "(Ljava/lang/String;ILjava/lang/String;[BI)Ljavax/net/ssl/SSLSocket;");
+        "(Ljava/lang/String;ILjava/lang/String;[BI)Lio/weave/lab/DnsTls;");
     if (!start_tls) return JNI_ERR;
-    read_tls = (*env)->GetStaticMethodID(env, provider, "read", "(Ljavax/net/ssl/SSLSocket;[BI)I");
+    tls_buffer = (*env)->GetFieldID(env, provider, "buffer", "[B");
+    if (!tls_buffer) return JNI_ERR;
+    read_tls = (*env)->GetMethodID(env, provider, "read", "(II)I");
     if (!read_tls) return JNI_ERR;
-    write_tls = (*env)->GetStaticMethodID(env, provider, "write", "(Ljavax/net/ssl/SSLSocket;[B)V");
+    write_tls = (*env)->GetMethodID(env, provider, "write", "([BI)V");
     if (!write_tls) return JNI_ERR;
-    close_tls = (*env)->GetStaticMethodID(env, provider, "close", "(Ljavax/net/ssl/SSLSocket;)V");
+    close_tls = (*env)->GetMethodID(env, provider, "close", "()V");
     if (!close_tls || pthread_key_create(&worker_attachment, detach_worker)) return JNI_ERR;
     return JNI_VERSION_1_6;
 }
@@ -98,15 +101,17 @@ done:
 static int32_t read_stream(void *stream, uint8_t *data, uint32_t length, uint32_t timeout) {
     JNIEnv *env = enter();
     if (!env) return -1;
-    jint n = -1;
-    jbyteArray bytes = (*env)->NewByteArray(env, (jsize)length);
-    if (bytes) {
-        n = (*env)->CallStaticIntMethod(env, provider, read_tls, (jobject)stream, bytes, (jint)timeout);
-        if (!(*env)->ExceptionCheck(env) && n > 0 && (uint32_t)n <= length)
+    jint n = (*env)->CallIntMethod(env, (jobject)stream, read_tls, (jint)length, (jint)timeout);
+    if (!(*env)->ExceptionCheck(env) && n > 0 && (uint32_t)n <= length) {
+        jbyteArray bytes = (*env)->GetObjectField(env, (jobject)stream, tls_buffer);
+        if (bytes) {
             (*env)->GetByteArrayRegion(env, bytes, 0, n, (jbyte *)data);
-        if ((*env)->ExceptionCheck(env)) n = -1;
-        (*env)->DeleteLocalRef(env, bytes);
+            (*env)->DeleteLocalRef(env, bytes);
+        } else {
+            n = -1;
+        }
     }
+    if ((*env)->ExceptionCheck(env)) n = -1;
     leave(env);
     return n;
 }
@@ -114,11 +119,16 @@ static int32_t read_stream(void *stream, uint8_t *data, uint32_t length, uint32_
 static int32_t write_stream(void *stream, const uint8_t *data, uint32_t length, uint32_t timeout) {
     JNIEnv *env = enter();
     if (!env) return -1;
-    jbyteArray bytes = (*env)->NewByteArray(env, (jsize)length);
+    jbyteArray bytes = (*env)->GetObjectField(env, (jobject)stream, tls_buffer);
+    // A pair of HTTP requests with a long path can exceed the scratch space.
+    if (bytes && length > (uint32_t)(*env)->GetArrayLength(env, bytes)) {
+        (*env)->DeleteLocalRef(env, bytes);
+        bytes = (*env)->NewByteArray(env, (jsize)length);
+    }
     if (bytes) {
         (*env)->SetByteArrayRegion(env, bytes, 0, (jsize)length, (const jbyte *)data);
         if (!(*env)->ExceptionCheck(env))
-            (*env)->CallStaticVoidMethod(env, provider, write_tls, (jobject)stream, bytes);
+            (*env)->CallVoidMethod(env, (jobject)stream, write_tls, bytes, (jint)length);
         (*env)->DeleteLocalRef(env, bytes);
     }
     int status = bytes && !(*env)->ExceptionCheck(env) ? 0 : -1;
@@ -129,7 +139,7 @@ static int32_t write_stream(void *stream, const uint8_t *data, uint32_t length, 
 static void close_stream(void *stream) {
     JNIEnv *env = enter();
     if (!env) return;
-    (*env)->CallStaticVoidMethod(env, provider, close_tls, (jobject)stream);
+    (*env)->CallVoidMethod(env, (jobject)stream, close_tls);
     (*env)->DeleteGlobalRef(env, (jobject)stream);
     leave(env);
 }

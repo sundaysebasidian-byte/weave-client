@@ -51,16 +51,33 @@ public sealed class DnsTls
         };
     }
 
+    private sealed class Session
+    {
+        public readonly SslStream Tls;
+        public readonly byte[] Buffer = new byte[2048];
+
+        public Session(SslStream stream) { Tls = stream; }
+
+        public void Send(IntPtr source, int length, CancellationToken token)
+        {
+            // Only unusually long paired HTTP requests need a larger buffer.
+            byte[] data = length <= Buffer.Length ? Buffer : new byte[length];
+            Marshal.Copy(source, data, 0, length);
+            Tls.WriteAsync(data, 0, length, token).GetAwaiter().GetResult();
+        }
+    }
+
     private IntPtr Open(IntPtr ip, ushort port, IntPtr name, IntPtr bytes, int length, int timeout)
     {
         var address = IPAddress.Parse(Marshal.PtrToStringAnsi(ip));
         var client = new TcpClient(address.AddressFamily);
+        SslStream stream = null;
         try
         {
             using var budget = new CancellationTokenSource(timeout);
             client.NoDelay = true;
             client.ConnectAsync(address, port, budget.Token).AsTask().GetAwaiter().GetResult();
-            var stream = new SslStream(client.GetStream(), false);
+            stream = new SslStream(client.GetStream(), false);
             var options = new SslClientAuthenticationOptions {
                 TargetHost = Marshal.PtrToStringAnsi(name),
                 EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13
@@ -76,14 +93,14 @@ public sealed class DnsTls
                 options.CertificateChainPolicy = policy;
             }
             stream.AuthenticateAsClientAsync(options, budget.Token).GetAwaiter().GetResult();
-            byte[] buffer = new byte[length];
-            Marshal.Copy(bytes, buffer, 0, length);
-            stream.WriteAsync(buffer, 0, length, budget.Token).GetAwaiter().GetResult();
-            return GCHandle.ToIntPtr(GCHandle.Alloc(stream));
+            var session = new Session(stream);
+            session.Send(bytes, length, budget.Token);
+            return GCHandle.ToIntPtr(GCHandle.Alloc(session));
         }
         catch (Exception)
         {
             // Managed exceptions cannot leave a reverse P/Invoke callback.
+            stream?.Dispose();
             client.Dispose();
             return IntPtr.Zero;
         }
@@ -91,12 +108,12 @@ public sealed class DnsTls
 
     private static int Read(IntPtr handle, IntPtr bytes, int length, int timeout)
     {
-        var stream = (SslStream)GCHandle.FromIntPtr(handle).Target;
-        byte[] buffer = new byte[length];
+        var session = (Session)GCHandle.FromIntPtr(handle).Target;
+        byte[] buffer = session.Buffer;
         try
         {
             using var budget = new CancellationTokenSource(timeout);
-            int n = stream.ReadAsync(buffer, 0, length, budget.Token).GetAwaiter().GetResult();
+            int n = session.Tls.ReadAsync(buffer, 0, Math.Min(length, buffer.Length), budget.Token).GetAwaiter().GetResult();
             Marshal.Copy(buffer, 0, bytes, n);
             return n;
         }
@@ -105,13 +122,11 @@ public sealed class DnsTls
 
     private static int Write(IntPtr handle, IntPtr data, int length, int timeout)
     {
-        var stream = (SslStream)GCHandle.FromIntPtr(handle).Target;
-        byte[] bytes = new byte[length];
-        Marshal.Copy(data, bytes, 0, length);
+        var session = (Session)GCHandle.FromIntPtr(handle).Target;
         try
         {
             using var budget = new CancellationTokenSource(timeout);
-            stream.WriteAsync(bytes, 0, length, budget.Token).GetAwaiter().GetResult();
+            session.Send(data, length, budget.Token);
             return 0;
         }
         catch (Exception) { return -1; }
@@ -120,7 +135,7 @@ public sealed class DnsTls
     private static void Close(IntPtr handle)
     {
         var owner = GCHandle.FromIntPtr(handle);
-        try { ((SslStream)owner.Target).Dispose(); }
+        try { ((Session)owner.Target).Tls.Dispose(); }
         finally { owner.Free(); }
     }
 
