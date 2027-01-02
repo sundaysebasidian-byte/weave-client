@@ -1,0 +1,207 @@
+use std::io::{self, Cursor, ErrorKind, Read};
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::sync::Arc;
+use std::time::Instant;
+use weave_core::{DnsTls, Policy};
+
+struct Fixture(&'static str);
+
+impl DnsTls for Fixture {
+    fn request(
+        &self,
+        endpoint: SocketAddr,
+        host: &str,
+        request: &[u8],
+        deadline: Instant,
+    ) -> io::Result<Box<dyn Read + '_>> {
+        assert_eq!(endpoint, "127.0.0.1:9443".parse().unwrap());
+        assert_eq!(host, "resolver.test");
+        assert!(deadline > Instant::now());
+        if self.0 == "error" {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
+        let dot = !request.starts_with(b"POST ");
+        let q = if dot {
+            assert_eq!(
+                u16::from_be_bytes(request[..2].try_into().unwrap()) as usize,
+                request.len() - 2
+            );
+            &request[2..]
+        } else {
+            let n = request.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+            assert_eq!(std::str::from_utf8(&request[..n]).unwrap(),
+                format!("POST /dns-query HTTP/1.1\r\nHost: resolver.test:9443\r\nAccept: application/dns-message\r\nContent-Type: application/dns-message\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",request.len()-n));
+            assert_eq!(&request[n..n + 2], &[0, 0]);
+            &request[n..]
+        };
+        let mut answer = q.to_vec();
+        answer[2] = 0x81;
+        answer[3] = 0x80;
+        answer[7] = 1;
+        answer.extend([192, 12, 0, q[q.len() - 3], 0, 1, 0, 0, 0, 60]);
+        if q[q.len() - 3] == 1 {
+            answer.extend([0, 4, 127, 0, 0, 1]);
+        } else {
+            answer.extend([0, 16]);
+            answer.extend(Ipv6Addr::LOCALHOST.octets());
+        }
+        if self.0 == "mismatch" {
+            answer[0] ^= 1;
+        }
+        if self.0 == "truncated" {
+            answer[2] |= 2;
+        }
+        let n = answer.len();
+        let mut response = if dot {
+            (n as u16).to_be_bytes().to_vec()
+        } else {
+            let headers = match self.0 {
+                "chunked" => "Transfer-Encoding: chunked".to_string(),
+                "stale" => format!("Age: 61\r\nContent-Length: {n}"),
+                "uncacheable" => format!("Cache-Control: no-store\r\nContent-Length: {n}"),
+                "duplicate" => format!("Content-Length: {n}\r\nContent-Length: {n}"),
+                "ambiguous" => format!("Content-Length: {n}\r\nTransfer-Encoding: chunked"),
+                "large" => "Content-Length: 65536".into(),
+                "headers" => format!("X-Data: {}\r\nContent-Length: {n}", "A".repeat(17000)),
+                _ => format!("Content-Length: {n}"),
+            };
+            let code = if self.0 == "redirect" {
+                "302 Found"
+            } else {
+                "200 OK"
+            };
+            let mime = if self.0 == "html" {
+                "text/html"
+            } else {
+                "application/dns-message"
+            };
+            format!("HTTP/1.1 {code}\r\nContent-Type: {mime}\r\n{headers}\r\n\r\n").into_bytes()
+        };
+        if self.0 == "chunked" {
+            response.extend(b"1\r\n");
+            response.push(answer[0]);
+            response.extend(format!("\r\n{:x}\r\n", n - 1).as_bytes());
+            response.extend(&answer[1..]);
+            response.extend(b"\r\n0\r\n\r\n");
+        } else {
+            response.extend(answer);
+        }
+        if self.0 == "short" {
+            response.pop();
+        }
+        Ok(Box::new(Cursor::new(response)))
+    }
+}
+
+const DOT: &str = "DOT,Resolver.test";
+const DOH: &str = "DOH,Resolver.test,/dns-query";
+
+fn policy(kind: &str, response: &'static str) -> Policy {
+    Policy::compile_with_tls(
+        &format!("DNS,127.0.0.1:9443,DUAL,{kind}\nMATCH,DIRECT"),
+        Some(Arc::new(Fixture(response))),
+    )
+    .unwrap()
+}
+
+#[test]
+fn secure_configuration_requires_provider_and_explicit_identity() {
+    let s = "DNS,[::1]:853,A,DOT,resolver.test\nMATCH,DIRECT";
+    assert!(Policy::compile(s).is_err());
+    assert!(Policy::compile_with_tls(s, Some(Arc::new(Fixture("")))).is_ok());
+    for kind in [
+        "DOT",
+        "DOT,127.0.0.1",
+        "DOT,bad_host.test",
+        "DOH,resolver.test",
+        "DOH,resolver.test,//x",
+        "DOH,resolver.test,/x y",
+        "DOH,resolver.test,/x#invalid",
+        "DOH,resolver.test,/\rHost:x",
+        "DOT,resolver.test,/path",
+        "foo",
+    ] {
+        let s = format!("DNS,127.0.0.1:443,A,{kind}\nMATCH,DIRECT");
+        assert!(
+            Policy::compile_with_tls(&s, Some(Arc::new(Fixture("")))).is_err(),
+            "{s}"
+        );
+    }
+}
+
+#[test]
+fn encrypted_families_share_the_cache() {
+    for (kind, reply) in [(DOT, ""), (DOH, ""), (DOH, "chunked")] {
+        let p = policy(kind, reply);
+        let resolver = p.resolver().unwrap();
+        for _ in 0..2 {
+            let answer = resolver.resolve("item.test").unwrap();
+            assert_eq!(
+                &*answer,
+                &[
+                    std::net::IpAddr::V4(Ipv4Addr::LOCALHOST),
+                    Ipv6Addr::LOCALHOST.into()
+                ]
+            );
+        }
+        let s = resolver.stats();
+        assert_eq!(
+            (s.doh_queries, s.dot_queries, s.hits, s.entries),
+            if kind == DOT {
+                (0, 2, 1, 1)
+            } else {
+                (2, 0, 1, 1)
+            }
+        );
+    }
+}
+
+#[test]
+fn dns_failure_never_uses_cleartext_or_caches_an_error() {
+    for (kind, failures) in [
+        (DOT, &["short", "truncated", "mismatch", "error"][..]),
+        (
+            DOH,
+            &[
+                "short",
+                "truncated",
+                "mismatch",
+                "error",
+                "headers",
+                "redirect",
+                "html",
+                "ambiguous",
+                "large",
+                "duplicate",
+            ][..],
+        ),
+    ] {
+        for reason in failures {
+            let p = policy(kind, reason);
+            let r = p.resolver().unwrap();
+            assert!(r.resolve("item.test").is_err(), "{reason}");
+            let s = r.stats();
+            assert_eq!(
+                (
+                    s.errors,
+                    s.entries,
+                    s.udp_queries,
+                    s.tcp_queries,
+                    s.in_flight
+                ),
+                (1, 0, 0, 0, 0)
+            );
+        }
+    }
+}
+
+#[test]
+fn doh_age_and_no_store_prevent_stale_hits() {
+    for reply in ["stale", "uncacheable"] {
+        let p = policy(DOH, reply);
+        let r = p.resolver().unwrap();
+        r.resolve("item.test").unwrap();
+        r.resolve("item.test").unwrap();
+        assert_eq!(r.stats().doh_queries, 4);
+    }
+}

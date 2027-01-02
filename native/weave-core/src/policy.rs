@@ -141,6 +141,13 @@ impl Host {
 
 impl Policy {
     pub fn compile(text: &str) -> Result<Self, InvalidLine> {
+        Self::compile_with_tls(text, None)
+    }
+
+    pub fn compile_with_tls(
+        text: &str,
+        tls: Option<std::sync::Arc<dyn crate::DnsTls>>,
+    ) -> Result<Self, InvalidLine> {
         if text.len() > 8 * 1024 * 1024 {
             return Err(InvalidLine(0));
         }
@@ -173,12 +180,13 @@ impl Policy {
                 return Err(bad);
             }
             let parts = line.split(',').map(str::trim).collect::<Vec<_>>();
-            if let ["DNS", server, mode] = parts.as_slice() {
+            if let ["DNS", server, mode, options @ ..] = parts.as_slice() {
                 if in_rules || policy.resolver.is_some() {
                     return Err(bad);
                 }
                 let endpoint = server.parse().map_err(|_| bad)?;
-                policy.resolver = Some(crate::Resolver::new(endpoint, mode).ok_or(bad)?);
+                policy.resolver =
+                    Some(crate::Resolver::new(endpoint, mode, options, tls.clone()).ok_or(bad)?);
                 continue;
             }
             if matches!(parts[0], "SOCKS5" | "HTTP") {

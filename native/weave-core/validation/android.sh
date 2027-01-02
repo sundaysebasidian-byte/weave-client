@@ -33,6 +33,15 @@ done
 [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]
 adb shell getprop ro.build.version.sdk
 adb shell getprop ro.product.cpu.abi
+if [[ "${1:-}" == --soak ]]; then
+    cargo build --offline --locked --release --example compare --target x86_64-linux-android
+    out=target/x86_64-linux-android/release
+    guest=/data/local/tmp
+    adb push "$out/weave-core" "$out/examples/compare" "$guest/"
+    adb shell chmod 700 "$guest/weave-core" "$guest/compare"
+    adb shell "$guest/compare" --soak "$guest/weave-core" "$guest/soak" 1800
+    exit 0
+fi
 export CARGO_TARGET_X86_64_LINUX_ANDROID_RUNNER="bash $PWD/validation/run-android.sh"
 cargo test --locked --offline --release --target x86_64-linux-android --tests -- --test-threads=1 --show-output
 mkdir -p target/java

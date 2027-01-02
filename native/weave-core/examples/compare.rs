@@ -115,7 +115,7 @@ fn echo() -> SocketAddr {
     addr
 }
 
-fn tunnel(proxy: SocketAddr, dest: SocketAddr) -> TcpStream {
+fn tunnel(proxy: SocketAddr, dest: impl std::fmt::Display) -> TcpStream {
     let mut socket = TcpStream::connect_timeout(&proxy, LIMIT).unwrap();
     socket.set_nodelay(true).unwrap();
     socket.set_read_timeout(Some(LIMIT)).unwrap();
@@ -178,6 +178,9 @@ fn start_proxy(
         let path = dir.join("fixture.rules");
         fs::write(&path, lines).unwrap();
         cmd.arg(path).arg(addr.port().to_string());
+        if label == "scale" {
+            cmd.args(["4", "512"]);
+        }
         if label == "eight" {
             cmd.arg("8");
         }
@@ -364,6 +367,60 @@ fn capacity(proxy: SocketAddr, dest: SocketAddr, pid: u32, round: usize, label: 
     println!("CAPACITY round={round} engine={label} open128_kib={open} used128_kib={used} threads128={count} tcp_p50_us={} tcp_p95_us={} batch_mib_s={rate:.2}", samples[511],samples[972]);
 }
 
+fn rules() -> String {
+    let mut lines = String::new();
+    for i in 0..10_000 {
+        lines.push_str(&format!("DOMAIN-SUFFIX,n{i}.test,REJECT\n"));
+    }
+    lines.push_str("IP-CIDR,127.0.0.0/8,DIRECT,no-resolve\nMATCH,REJECT\n");
+    lines
+}
+
+fn scale(args: &[String]) {
+    let dir = Path::new(&args[4]);
+    fs::create_dir(dir).unwrap();
+    let dest = echo();
+    let engines = [("scale", &args[2]), ("mihomo", &args[3])];
+    for round in 1..=4 {
+        for i in 0..2 {
+            let (label, program) = engines[(i + usize::from(round == 2 || round == 3)) % 2];
+            let (child, addr) = start_proxy(program, dir, label, &rules(), "");
+            let mut peers: Vec<_> = (0..512).map(|_| tunnel(addr, dest)).collect();
+            sleep(SETTLE);
+            let start = Instant::now();
+            thread::scope(|scope| {
+                for (lane, group) in peers.chunks_mut(64).enumerate() {
+                    scope.spawn(move || {
+                        let mut data = [lane as u8; 32768];
+                        let mut output = [0; 32768];
+                        for batch in 0..64 {
+                            data[0] = batch;
+                            for (i, s) in group.iter_mut().enumerate() {
+                                data[1] = i as u8;
+                                s.write_all(&data).unwrap();
+                            }
+                            for (i, s) in group.iter_mut().enumerate() {
+                                data[1] = i as u8;
+                                s.read_exact(&mut output).unwrap();
+                                assert!(
+                                    data == output,
+                                    "corrupt data in batch {batch} lane {lane} tunnel {i}"
+                                );
+                            }
+                        }
+                    });
+                }
+            });
+            let rate = 1024.0 / start.elapsed().as_secs_f64();
+            let memory = rss(child.0.id());
+            let count = threads(child.0.id());
+            println!("SCALE round={round} engine={label} used512_kib={memory} threads512={count} parallel_mib_s={rate:.2}");
+            drop(peers);
+            sleep(SETTLE);
+        }
+    }
+}
+
 fn measure(
     program: &str,
     dir: &Path,
@@ -372,11 +429,7 @@ fn measure(
     dest: SocketAddr,
     udp: SocketAddr,
 ) {
-    let mut lines = String::new();
-    for i in 0..10_000 {
-        lines.push_str(&format!("DOMAIN-SUFFIX,n{i}.test,REJECT\n"));
-    }
-    lines.push_str("IP-CIDR,127.0.0.0/8,DIRECT,no-resolve\nMATCH,REJECT\n");
+    let lines = rules();
     let (child, addr) = start_proxy(program, dir, label, &lines, "");
     let pid = child.0.id();
     sleep(SETTLE);
@@ -423,8 +476,21 @@ fn measure(
     udp_measure(addr, udp, pid, round, label);
 }
 
+#[path = "compare/soak.rs"]
+mod soak;
+
 fn main() {
     let args: Vec<_> = env::args().collect();
+    if let [_, flag, program, directory, seconds] = args.as_slice() {
+        if flag == "--scale" {
+            scale(&args);
+            return;
+        }
+        if flag == "--soak" {
+            soak::run(program, Path::new(directory), seconds.parse().unwrap());
+            return;
+        }
+    }
     assert_eq!(
         args.len(),
         5,

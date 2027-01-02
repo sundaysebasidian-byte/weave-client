@@ -4,7 +4,7 @@
 #[allow(unsafe_code)]
 mod darwin;
 mod dns;
-pub use dns::{DnsStats, Resolver};
+pub use dns::{DnsStats, DnsTls, Resolver};
 mod policy;
 pub use policy::{InvalidLine, Network, Policy};
 #[allow(unsafe_code)]
@@ -115,7 +115,8 @@ impl Core {
         limit: usize,
         relay_threads: usize,
     ) -> io::Result<Self> {
-        if !(1..=256).contains(&limit) || !(1..=8.min(limit)).contains(&relay_threads) {
+        let max_sessions = if cfg!(windows) { 512 } else { 256 };
+        if !(1..=max_sessions).contains(&limit) || !(1..=8.min(limit)).contains(&relay_threads) {
             return Err(ErrorKind::InvalidInput.into());
         }
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
@@ -149,9 +150,12 @@ impl Core {
     }
 
     pub fn reload(&self, text: &str) -> Result<(), InvalidLine> {
-        let next = Arc::new(Policy::compile(text)?);
-        *self.shared.policy.write().unwrap() = next;
+        self.apply_policy(Policy::compile(text)?);
         Ok(())
+    }
+
+    pub fn apply_policy(&self, policy: Policy) {
+        *self.shared.policy.write().unwrap() = Arc::new(policy);
     }
 
     pub fn dns_stats(&self) -> Option<DnsStats> {

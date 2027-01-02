@@ -6,13 +6,51 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: weave-core-lab-${{ github.ref }}
+  group: weave-core-lab-${{ github.ref }}-${{ contains(github.event.head_commit.message, '[soak]') }}
   cancel-in-progress: true
 defaults:
   run:
     working-directory: native/weave-core
     shell: bash
 jobs:
+  soak:
+    if: contains(github.event.head_commit.message, '[soak]')
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [windows-2025, macos-15, android]
+    runs-on: ${{ matrix.platform == 'android' && 'ubuntu-24.04' || matrix.platform }}
+    timeout-minutes: 48
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: native/weave-core
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        if: matrix.platform == 'android'
+        with:
+          packages: platform-tools
+          cmdline-tools-version: '15859902'
+      - name: Run mixed traffic, DNS churn and policy reloads for 30 minutes
+        run: |
+          if [[ '${{ matrix.platform }}' == android ]]; then
+            bash validation/android.sh --soak
+          else
+            cargo build --offline --locked --release --example compare --bin weave-core
+            target/release/examples/compare --soak target/release/weave-core target/soak 1800
+          fi
+  scale:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: native/weave-core
+      - name: Compare 512 active TCP tunnels in eight parallel groups
+        run: |
+          cargo build --offline --locked --release --bin weave-core --example compare
+          python validation/compare.py --scale
   host:
     strategy:
       fail-fast: false

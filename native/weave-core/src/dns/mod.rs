@@ -1,6 +1,8 @@
 //! Opt-in stub resolver. One upstream, one bounded cache per policy generation.
 mod packet;
+mod secure;
 use packet::{Reply, A, AAAA};
+pub use secure::DnsTls;
 use std::collections::HashMap;
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream, UdpSocket};
@@ -18,6 +20,8 @@ pub struct DnsStats {
     pub errors: u64,
     pub udp_queries: u64,
     pub tcp_queries: u64,
+    pub dot_queries: u64,
+    pub doh_queries: u64,
     pub evictions: u64,
     pub entries: usize,
     pub in_flight: usize,
@@ -40,12 +44,18 @@ struct State {
 
 pub struct Resolver {
     server: SocketAddr,
+    secure: Option<secure::Secure>,
     kind: Option<u16>,
     state: Mutex<State>,
 }
 
 impl Resolver {
-    pub(crate) fn new(server: SocketAddr, mode: &str) -> Option<Self> {
+    pub(crate) fn new(
+        server: SocketAddr,
+        mode: &str,
+        options: &[&str],
+        tls: Option<Arc<dyn DnsTls>>,
+    ) -> Option<Self> {
         if server.ip().is_unspecified() || server.ip().is_multicast() || server.port() == 0 {
             return None;
         }
@@ -57,6 +67,11 @@ impl Resolver {
         };
         Some(Self {
             server,
+            secure: if options.is_empty() {
+                None
+            } else {
+                Some(secure::Secure::parse(options, tls?)?)
+            },
             kind,
             state: Mutex::default(),
         })
@@ -180,6 +195,16 @@ impl Resolver {
     }
 
     fn exchange(&self, name: &str, kind: u16, deadline: Instant) -> io::Result<Reply> {
+        if let Some(secure) = &self.secure {
+            let id = if secure.path.is_some() {
+                self.state.lock().unwrap().stats.doh_queries += 1;
+                [0, 0]
+            } else {
+                self.state.lock().unwrap().stats.dot_queries += 1;
+                query_id()?
+            };
+            return secure.exchange(self.server, id, name, kind, deadline);
+        }
         let id = query_id()?;
         let q = packet::question(id, name, kind);
         let udp = if self.server.is_ipv4() {

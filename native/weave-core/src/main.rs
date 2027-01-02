@@ -17,17 +17,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = env::args().skip(1);
     let path = args
         .next()
-        .ok_or("usage: weave-core POLICY [PORT [RELAY_THREADS]]")?;
+        .ok_or("usage: weave-core POLICY [PORT [RELAY_THREADS [LIMIT]]]")?;
     let port = args.next().map(|s| s.parse()).transpose()?.unwrap_or(0);
     let relays = args.next().map(|s| s.parse()).transpose()?;
+    let limit = args.next().map(|s| s.parse()).transpose()?.unwrap_or(128);
     if args.next().is_some() {
         return Err("too many arguments".into());
     }
     let policy =
         Policy::compile(&rules(&path)?).map_err(|e| format!("invalid policy line {}", e.0))?;
     let core = match relays {
-        Some(count) => Core::bind_with_relays(port, policy, 128, count)?,
-        None => Core::bind(port, policy, 128)?,
+        Some(count) => Core::bind_with_relays(port, policy, limit, count)?,
+        None => Core::bind(port, policy, limit)?,
     };
     println!("READY {}", core.addr());
     io::stdout().flush()?;
