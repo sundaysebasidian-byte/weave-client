@@ -13,6 +13,9 @@ use std::net::{Shutdown, TcpStream};
 use std::time::{Duration, Instant};
 
 const WINDOW: usize = u16::MAX as usize;
+// Wintun has a 2 MiB ring. The smaller packet queues need to reserve
+// capacity for simultaneous download ACKs as well as uploads.
+pub(super) const UPLOAD_SEGMENTS: usize = if cfg!(windows) { 1024 } else { 256 };
 const WRITE_BATCH: usize = 16 * 1024;
 const MAX_BURST: usize = 32 * 1024;
 const IDLE: Duration = Duration::from_secs(2 * 3600);
@@ -428,10 +431,9 @@ impl Session {
                 }
                 if self.remote.is_some() {
                     if n >= usize::from(self.local_mss / 2) {
-                        // Share a 256-packet upload budget under pressure. Leave
-                        // headroom on the input queue for ACKs and datagrams.
                         self.target = if streams > 32 {
-                            self.local_mss.saturating_mul((256 / streams).max(2) as u16)
+                            self.local_mss
+                                .saturating_mul((UPLOAD_SEGMENTS / streams).max(2) as u16)
                         } else {
                             u16::MAX
                         };

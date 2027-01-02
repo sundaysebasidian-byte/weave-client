@@ -765,7 +765,7 @@ fn remote_receive_credit_tracks_pressure_without_retracting_accepted_bytes() {
         remote.read_exact(&mut buf).unwrap();
         assert_eq!(buf, [9; 1460]);
     }
-    assert_eq!(old, 2 * 1460);
+    assert_eq!(old, (tcp::UPLOAD_SEGMENTS / 128) as u16 * 1460);
     for (dns, seq) in sessions {
         assert!(send(
             &mut tun,

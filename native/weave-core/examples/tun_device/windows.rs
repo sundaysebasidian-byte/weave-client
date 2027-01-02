@@ -153,7 +153,7 @@ pub(super) fn run(tun: &mut Tun, stop: &AtomicBool) -> io::Result<()> {
         let result = (|| -> io::Result<()> {
             while !stop.load(Ordering::Relaxed) && !waiter.is_finished() {
                 let mut drained = false;
-                for _ in 0..32 {
+                for _ in 0..128 {
                     let mut n = 0;
                     // SAFETY: borrowed packet remains live through input, then
                     // is returned exactly once, including on an I/O error.
