@@ -3,7 +3,7 @@
 use gtk::{gio,glib,prelude::*};
 use std::{cell::{Cell,RefCell},path::PathBuf,rc::Rc};
 use weave_linux_foundation::{fixture_config::FixtureConfig,
-    local_workspace::{LocalError,TemplateMutation,TemplateSnapshot,TemplateStore,TemplateExportError,RememberedTemplate}};
+    local_workspace::{LocalError,TemplateMutation,TemplateSnapshot,TemplateStore,TemplateExportError,RememberedTemplate,TemplateBackupReview}};
 
 #[derive(Clone, Copy)]
 pub enum SavedPreview { Loading, Applied(FixtureConfig), Rejected, Cleared }
@@ -63,6 +63,13 @@ pub struct Templates {
     undo_confirm:gtk::Button,
     undo_cancel:gtk::Button,
     undo_status:gtk::Label,
+    backup_import:gtk::Button,
+    backup_export:gtk::Button,
+    backup_cancel:gtk::Button,
+    backup_confirm:gtk::Button,
+    backup_status:gtk::Label,
+    backup_review:Rc<RefCell<Option<TemplateBackupReview>>>,
+    backup_generation:Rc<Cell<u64>>,
 }
 impl Templates {
     pub fn build(directory:Option<PathBuf>,on_preview:impl Fn(SavedPreview)+'static)->(gtk::Box,gtk::Box,Self) {
@@ -101,6 +108,16 @@ impl Templates {
         let export=gtk::Button::with_label("导出选中模板 (Alt+X)");
         let export_status=super::label("仅导出直连端口的规范配置，保存为新文件，不覆盖任何文件。","muted");
         panel.append(&export);panel.append(&export_status);
+        let backup_actions=gtk::Box::new(gtk::Orientation::Horizontal,8);backup_actions.set_homogeneous(true);
+        let backup_export=gtk::Button::with_label("导出全部直连模板 (Alt+B)");
+        let backup_import=gtk::Button::with_label("审阅备份导入 (Alt+I)");
+        backup_actions.append(&backup_export);backup_actions.append(&backup_import);panel.append(&backup_actions);
+        let backup_status=super::label("仅备份本地端口，不含路径、凭据或连接。导入只合并缺少项。","muted");
+        let backup_confirm=gtk::Button::with_label("确认合并备份（点击或空格）");
+        let backup_cancel=gtk::Button::with_label("取消备份审阅");
+        let backup_review_actions=gtk::Box::new(gtk::Orientation::Horizontal,8);backup_review_actions.set_homogeneous(true);
+        backup_review_actions.append(&backup_cancel);backup_review_actions.append(&backup_confirm);
+        panel.append(&backup_status);panel.append(&backup_review_actions);
         let preflight=gtk::Button::with_label("检查选中模板与本机核心");
         let preflight_status=super::label("尚未联合检查。","muted");
         panel.append(&preflight);panel.append(&preflight_status);
@@ -138,7 +155,7 @@ impl Templates {
             applied_port:Rc::new(Cell::new(None)),applied_review:Rc::new(RefCell::new(None)),home_generation:Rc::new(Cell::new(0)),home_status,home_check,remembered:Rc::new(RefCell::new(None)),remember_status,home_remember,home_forget,on_preview:Rc::new(on_preview),busy:Rc::new(Cell::new(false)),
             writing:Rc::new(Cell::new(false)),close_after:Rc::new(Cell::new(false)),window:Rc::new(glib::WeakRef::new()),
             snapshot:Rc::new(RefCell::new(None)),delete_review:Rc::new(Cell::new(None)),save,manage,panel,list,delete,apply,export,export_status,export_dialog:Rc::new(RefCell::new(None)),preflight,preflight_status,manual_panel,manual_input,manual_create,manual_replace,manual_confirm,manual_status,manual_review:Rc::new(RefCell::new(None)),preflight_generation:Rc::new(Cell::new(0)),status,
-            undo:Rc::new(RefCell::new(None)),undo_reviewed:Rc::new(Cell::new(false)),undo_focus_generation:Rc::new(Cell::new(0)),undo_panel,undo_review,undo_confirm,undo_cancel,undo_status};
+            undo:Rc::new(RefCell::new(None)),undo_reviewed:Rc::new(Cell::new(false)),undo_focus_generation:Rc::new(Cell::new(0)),undo_panel,undo_review,undo_confirm,undo_cancel,undo_status,backup_import,backup_export,backup_cancel,backup_confirm,backup_status,backup_review:Rc::new(RefCell::new(None)),backup_generation:Rc::new(Cell::new(0))};
         {
             let this=h.clone();h.home_check.connect_clicked(move |_|this.check_home());
         }
@@ -200,6 +217,24 @@ impl Templates {
         {
             let this=h.clone();h.undo_cancel.connect_clicked(move |_|this.cancel_undo_review());
         }
+        {
+            let this=h.clone();h.backup_import.connect_clicked(move |_|this.open_backup(false));
+        }
+        {
+            let this=h.clone();h.backup_export.connect_clicked(move |_|this.open_backup(true));
+        }
+        {
+            let this=h.clone();h.backup_cancel.connect_clicked(move |_|{
+                if !this.backup_cancel.is_sensitive(){return;}
+                this.clear_backup_review();this.controls();
+                this.backup_status.set_text("已取消备份审阅；未保存。");
+                this.backup_import.grab_focus();
+                if Self::smoke(){eprintln!("WEAVE_TEMPLATE_BACKUP_REVIEW_CANCELLED");}
+            });
+        }
+        {
+            let this=h.clone();h.backup_confirm.connect_clicked(move |_|this.confirm_backup());
+        }
         h.controls();
         h.restore_remembered();
         (body,home,h)
@@ -239,8 +274,16 @@ impl Templates {
         self.undo_review.set_sensitive(ready&&!self.external_preview_busy.get()&&undo_available);
         self.undo_confirm.set_sensitive(ready&&!self.external_preview_busy.get()&&undo_available&&self.undo_reviewed.get());
         self.undo_cancel.set_sensitive(ready&&undo_available&&self.undo_reviewed.get());
+        let backup_available=ready&&!self.external_preview_busy.get()&&self.panel.is_visible()&&self.snapshot.borrow().is_some();
+        self.backup_import.set_sensitive(backup_available);
+        self.backup_export.set_sensitive(backup_available&&self.snapshot.borrow().as_ref().is_some_and(|s|!s.ports().is_empty()));
+        let review=self.backup_review.borrow();
+        self.backup_cancel.set_visible(review.is_some());self.backup_confirm.set_visible(review.is_some());
+        self.backup_cancel.set_sensitive(backup_available&&review.is_some());
+        self.backup_confirm.set_sensitive(backup_available&&review.as_ref().is_some_and(|r|!r.additions().is_empty()));
     }
     pub fn set_preview(&self,value:Option<FixtureConfig>) {
+        self.clear_backup_review();
         self.clear_manual();
         self.clear_preflight();
         self.preview.set(value);
@@ -290,6 +333,8 @@ impl Templates {
     pub fn activate_manual_create(&self){self.manual_create.emit_clicked();}
     pub fn activate_manual_replace(&self){self.manual_replace.emit_clicked();}
     pub fn activate_undo_review(&self){self.undo_review.emit_clicked();}
+    pub fn activate_backup_import(&self){self.backup_import.emit_clicked();}
+    pub fn activate_backup_export(&self){self.backup_export.emit_clicked();}
     pub fn set_external_preview_busy(&self,busy:bool){self.external_preview_busy.set(busy);self.controls();}
     fn clear_applied(&self){
         self.clear_home();
@@ -299,6 +344,7 @@ impl Templates {
         }
     }
     fn update_list(&self,snapshot:TemplateSnapshot) {
+        self.clear_backup_review();
         self.clear_manual();
         self.clear_preflight();
         let ports=snapshot.ports().to_vec();
@@ -323,6 +369,7 @@ impl Templates {
         }
     }
     fn invalidate_list(&self){
+        self.clear_backup_review();
         self.clear_undo();
         self.clear_manual();
         self.clear_preflight();
@@ -775,6 +822,141 @@ impl Templates {
         });
         dialog.show();
     }
+    fn clear_backup_review(&self){
+        self.backup_generation.set(self.backup_generation.get().wrapping_add(1));
+        self.backup_review.borrow_mut().take();
+        self.backup_status.set_text("仅备份本地端口，不含路径、凭据或连接。导入只合并缺少项。");
+    }
+    pub fn leave_configuration(&self){
+        self.clear_backup_review();self.controls();
+    }
+    fn open_backup(&self,export:bool){
+        if self.busy.get()||self.export_dialog.borrow().is_some()||
+            !(if export{self.backup_export.is_sensitive()}else{self.backup_import.is_sensitive()}){return;}
+        let Some(store)=self.store.clone()else{return;};
+        let Some(expected)=self.snapshot.borrow().clone()else{return;};
+        let Some(parent)=self.backup_import.root().and_then(|root|root.downcast::<gtk::Window>().ok())else{return;};
+        self.clear_backup_review();self.clear_manual();
+        let title=if export{"保存全部直连模板备份"}else{"选择直连模板备份"};
+        let action=if export{gtk::FileChooserAction::Save}else{gtk::FileChooserAction::Open};
+        let accept=if export{"保存新文件"}else{"审阅备份"};
+        let dialog=gtk::FileChooserNative::new(Some(title),Some(&parent),action,Some(accept),Some("取消"));
+        dialog.set_modal(true);dialog.set_select_multiple(false);
+        let filter=gtk::FileFilter::new();filter.set_name(Some("直连模板备份（.txt）"));filter.add_pattern("*.txt");dialog.add_filter(&filter);
+        if let Some(folder)=std::env::var_os("HOME").map(PathBuf::from).filter(|p|p.is_absolute()){
+            let _=dialog.set_current_folder(Some(&gio::File::for_path(folder)));
+        }
+        if export{dialog.set_current_name("weave-local-templates.txt");}
+        self.backup_status.set_text(if export{"保存当前准确列表为新备份。"}else{"选择本机备份，先审阅，未保存。"});
+        self.busy.set(true);self.controls();
+        *self.export_dialog.borrow_mut()=Some(dialog.clone());
+        let generation=self.backup_generation.get();let h=self.clone();
+        dialog.connect_response(move |dialog,response|{
+            let path=if response==gtk::ResponseType::Accept{dialog.file().filter(|file|file.is_native()).and_then(|file|file.path())}else{None};
+            dialog.hide();h.export_dialog.borrow_mut().take();
+            let Some(path)=path else{
+                h.busy.set(false);h.controls();h.backup_status.set_text("已取消或未选择本机文件；未写入。");
+                if Self::smoke(){eprintln!("WEAVE_TEMPLATE_BACKUP_FILE_CANCELLED");}
+                return;
+            };
+            if h.backup_generation.get()!=generation{h.busy.set(false);h.controls();return;}
+            if export{
+                h.begin_write();h.backup_status.set_text("正在核对完整保存列表并创建新备份…");
+                let task=h.clone();let store=store.clone();let expected=expected.clone();
+                glib::MainContext::default().spawn_local(async move{
+                    let result=gio::spawn_blocking(move ||store.checked_export_backup(&expected,&path)).await
+                        .unwrap_or(Err(TemplateExportError::Snapshot(LocalError::Io)));
+                    task.busy.set(false);task.writing.set(false);
+                    let close=task.close_after.replace(false);
+                    match result{
+                        Ok(())=>{
+                            task.backup_status.set_text("已创建并核对完整端口备份；未覆盖原有文件。");
+                            if Self::smoke(){eprintln!("WEAVE_TEMPLATE_BACKUP_EXPORTED");}
+                        }
+                        Err(TemplateExportError::Snapshot(error))=>{
+                            task.invalidate_list();task.clear_applied();
+                            task.backup_status.set_text(&format!("保存列表无法确认：{}。请刷新。",error.message()));
+                        }
+                        Err(TemplateExportError::Destination(error))=>task.backup_status.set_text(&format!("备份导出未确认：{}。",error.message())),
+                    }
+                    task.controls();if close{if let Some(window)=task.window.upgrade(){window.close();}}
+                });
+            }else{
+                h.backup_status.set_text("正在读取有界端口备份…");
+                let task=h.clone();let store=store.clone();let expected=expected.clone();
+                glib::MainContext::default().spawn_local(async move{
+                    let result=gio::spawn_blocking(move ||{
+                        let backup=crate::config_preview_file::preview_backup(&path).map_err(|e|(e.message(),false))?;
+                        store.review_backup(&expected,backup).map_err(|e|(e.message(),e!=LocalError::Capacity))
+                    }).await.unwrap_or(Err(("无法读取备份",false)));
+                    task.busy.set(false);
+                    if task.backup_generation.get()!=generation{task.controls();return;}
+                    match result{
+                        Ok(review)=>{
+                            let additions=review.additions().iter().map(|port|port.to_string()).collect::<Vec<_>>().join("、");
+                            let count=review.additions().len();let existing=review.duplicates();
+                            let detail=if additions.is_empty(){"没有新增端口。".to_owned()}else{format!("新增端口：{additions}。")};
+                            task.backup_status.set_text(&format!("将新增 {count} 项，已存在 {existing} 项。{detail} 保留原有模板；未保存。"));
+                            *task.backup_review.borrow_mut()=Some(review);
+                            if Self::smoke(){eprintln!("WEAVE_TEMPLATE_BACKUP_REVIEW added={count} existing={existing}");}
+                        }
+                        Err((error,source_changed))=>{
+                            if source_changed{task.invalidate_list();task.clear_applied();}
+                            task.backup_status.set_text(&format!("备份审阅未确认：{error}。未保存。"));
+                            if Self::smoke(){eprintln!("WEAVE_TEMPLATE_BACKUP_REVIEW_REFUSED");}
+                        }
+                    }
+                    task.controls();
+                    if Self::smoke(){
+                        let reviewed=task.backup_review.borrow();
+                        assert_eq!(task.backup_confirm.is_sensitive(),reviewed.as_ref().is_some_and(|r|!r.additions().is_empty()));
+                    }
+                    if task.backup_confirm.is_sensitive(){
+                        let generation=task.backup_generation.get();let focus=task.clone();let mut attempts=0;
+                        glib::timeout_add_local(std::time::Duration::from_millis(50),move ||{
+                            if focus.backup_generation.get()!=generation||!focus.backup_confirm.is_sensitive()||!focus.panel.is_mapped(){return glib::ControlFlow::Break;}
+                            attempts+=1;
+                            if focus.backup_confirm.is_mapped(){
+                                focus.backup_confirm.grab_focus();
+                                if Self::focus_in_subtree(&focus.backup_confirm){
+                                    if Self::smoke(){eprintln!("WEAVE_TEMPLATE_BACKUP_REVIEW_READY");}
+                                    return glib::ControlFlow::Break;
+                                }
+                            }
+                            if attempts>=12{return glib::ControlFlow::Break;}
+                            glib::ControlFlow::Continue
+                        });
+                    }
+                });
+            }
+        });
+        dialog.show();
+    }
+    fn confirm_backup(&self){
+        if self.busy.get()||!self.backup_confirm.is_sensitive(){return;}
+        let Some(store)=self.store.clone()else{return;};
+        let Some(review)=self.backup_review.borrow_mut().take()else{return;};
+        self.begin_write();self.backup_status.set_text("正在确认合并已审阅的缺少端口…");
+        let h=self.clone();
+        glib::MainContext::default().spawn_local(async move{
+            let result=gio::spawn_blocking(move ||store.merge_backup(&review)).await.unwrap_or(Err(LocalError::Io));
+            h.busy.set(false);h.writing.set(false);
+            let close=h.close_after.replace(false);
+            match result{
+                Ok(snapshot)=>{
+                    let count=snapshot.ports().len();h.update_list(snapshot);
+                    h.backup_status.set_text(&format!("已合并确认，现有 {count} 项；未自动选用或连接。"));
+                    if Self::smoke(){eprintln!("WEAVE_TEMPLATE_BACKUP_MERGED count={count}");}
+                }
+                Err(error)=>{
+                    h.invalidate_list();h.clear_applied();
+                    h.backup_status.set_text(&format!("合并未确认：{}。请刷新核对实际列表。",error.message()));
+                    if Self::smoke(){eprintln!("WEAVE_TEMPLATE_BACKUP_MERGE_REJECTED {:?}",error);}
+                }
+            }
+            h.controls();if close{if let Some(window)=h.window.upgrade(){window.close();}}
+        });
+    }
     fn clear_manual(&self){
         self.manual_review.borrow_mut().take();
         self.manual_confirm.set_sensitive(false);
@@ -968,6 +1150,7 @@ impl Templates {
         });
     }
     fn begin_write(&self){
+        self.clear_backup_review();
         self.clear_undo();
         self.invalidate_home_readiness();
         self.clear_manual();

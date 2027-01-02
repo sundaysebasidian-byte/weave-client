@@ -523,6 +523,7 @@ fn build(app: &gtk::Application) {
     let home_selection=diagnostics.clone();
     stack.connect_visible_child_name_notify(move |stack| {
         let current = stack.visible_child_name();
+        if current.as_deref()!=Some("configuration"){home_selection.leave_configuration();}
         if current.as_deref()==Some("home"){home_selection.refresh_home_selection();}
         for (button, name) in &nav_items {
             if current.as_deref() == Some(*name) {
@@ -564,12 +565,12 @@ fn build(app: &gtk::Application) {
     }
     app.add_action(&action);
     app.set_accels_for_action("app.local-config-preview", &["<Alt>o"]);
-    for (name,shortcut,action) in [("template-save","<Alt>s",0),("template-list","<Alt>m",1),("template-apply","<Alt>u",3),("template-port","<Alt>n",4),("template-create","<Alt>r",5),("template-replace","<Alt>e",6),("template-export","<Alt>x",7),("template-undo","<Alt>z",8)] {
+    for (name,shortcut,action) in [("template-save","<Alt>s",0),("template-list","<Alt>m",1),("template-apply","<Alt>u",3),("template-port","<Alt>n",4),("template-create","<Alt>r",5),("template-replace","<Alt>e",6),("template-export","<Alt>x",7),("template-undo","<Alt>z",8),("template-backup-import","<Alt>i",9),("template-backup-export","<Alt>b",10)] {
         let command=gio::SimpleAction::new(name,None);
         let stack=stack.clone();let diagnostics=diagnostics.clone();
         command.connect_activate(move |_,_| {
             if stack.visible_child_name().as_deref()==Some("configuration") {
-                match action {0=>diagnostics.activate_template_save(),1=>diagnostics.activate_template_list(),3=>diagnostics.activate_template_apply(),4=>diagnostics.focus_template_manual(),5=>diagnostics.review_template_create(),6=>diagnostics.review_template_replace(),7=>diagnostics.activate_template_export(),8=>diagnostics.review_template_undo(),_=>unreachable!()}
+                match action {0=>diagnostics.activate_template_save(),1=>diagnostics.activate_template_list(),3=>diagnostics.activate_template_apply(),4=>diagnostics.focus_template_manual(),5=>diagnostics.review_template_create(),6=>diagnostics.review_template_replace(),7=>diagnostics.activate_template_export(),8=>diagnostics.review_template_undo(),9=>diagnostics.activate_template_backup_import(),10=>diagnostics.activate_template_backup_export(),_=>unreachable!()}
             }
         });
         app.add_action(&command);app.set_accels_for_action(&format!("app.{name}"),&[shortcut]);

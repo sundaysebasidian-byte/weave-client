@@ -677,6 +677,7 @@ impl LocalStore {
 // catalog is never opened, migrated or modified by this store.
 const TEMPLATE_MAGIC: &str = "WEAVE_LOCAL_TEMPLATES_V1";
 const TEMPLATE_BYTES: usize = 1024;
+pub const TEMPLATE_BACKUP_MAX_BYTES:usize=TEMPLATE_BYTES;
 const REMEMBERED_MAGIC:&str="WEAVE_LOCAL_REMEMBERED_SELECTION_V1";
 const REMEMBERED_BYTES:usize=TEMPLATE_BYTES+64;
 
@@ -705,6 +706,39 @@ impl TemplateSnapshot {
             }
         }
         Ok(Self{bytes,ports})
+    }
+}
+/// Portable canonical direct-port backup; retains only validated typed values.
+#[derive(Clone,Debug,PartialEq,Eq)]
+pub struct TemplateBackup{ports:Vec<u16>}
+impl TemplateBackup{
+    pub fn parse(bytes:&[u8])->Result<Self>{
+        if bytes.len()>TEMPLATE_BACKUP_MAX_BYTES{return Err(LocalError::TooLarge);}
+        let parsed=TemplateSnapshot::from_bytes(Some(bytes.to_vec()))?;
+        Ok(Self{ports:parsed.ports})
+    }
+    pub fn ports(&self)->&[u16]{&self.ports}
+}
+#[derive(Clone,Debug,PartialEq,Eq)]
+pub struct TemplateBackupReview{
+    expected:TemplateSnapshot,
+    imported:TemplateBackup,
+    additions:Vec<u16>,
+    merged:TemplateSnapshot,
+}
+impl TemplateBackupReview{
+    pub fn additions(&self)->&[u16]{&self.additions}
+    pub fn duplicates(&self)->usize{self.imported.ports.len()-self.additions.len()}
+    fn build(expected:TemplateSnapshot,imported:TemplateBackup)->Result<Self>{
+        let additions=imported.ports.iter().copied().filter(|p|!expected.ports.contains(p)).collect::<Vec<_>>();
+        let mut ports=expected.ports.clone();
+        ports.extend(additions.iter().copied());ports.sort_unstable();
+        if ports.len()>MAX_ENTRIES{return Err(LocalError::Capacity);}
+        let mut raw=format!("{TEMPLATE_MAGIC}\n");
+        for port in &ports{raw.push_str(&format!("{port}\n"));}
+        let merged=TemplateSnapshot::from_bytes(Some(raw.into_bytes()))?;
+        if merged.ports!=ports{return Err(LocalError::Format);}
+        Ok(Self{expected,imported,additions,merged})
     }
 }
 #[derive(Clone,Debug,PartialEq,Eq)]
@@ -883,30 +917,44 @@ impl TemplateStore {
         if crate::fixture_config::FixtureConfig::parse(config.encode().as_bytes())!=Ok(config) {return Err(LocalError::Format);}
         Ok(config)
     }
-    /// A new local file only, under the exact cooperative saved-template
-    /// snapshot lock. The source and existing destination are never replaced.
+    /// A new canonical fixture or complete non-secret backup file, under
+    /// the exact cooperative source lock. Never overwrite source/destination.
     pub fn checked_export_template(&self,expected:&TemplateSnapshot,port:u16,path:&Path)
+        ->std::result::Result<(),TemplateExportError>{
+        self.checked_export_content(expected,path,"template",|current|{
+            if !current.ports.contains(&port){return Err(LocalError::MissingEntry);}
+            let config=crate::fixture_config::FixtureConfig::from_port(port).map_err(|_|LocalError::Format)?;
+            let raw=config.encode();
+            if crate::fixture_config::FixtureConfig::parse(raw.as_bytes())!=Ok(config){return Err(LocalError::Format);}
+            Ok(raw.into_bytes())
+        })
+    }
+    pub fn checked_export_backup(&self,expected:&TemplateSnapshot,path:&Path)
+        ->std::result::Result<(),TemplateExportError>{
+        self.checked_export_content(expected,path,"template-backup",|current|{
+            if current.ports.is_empty(){return Err(LocalError::MissingEntry);}
+            let raw=current.bytes.clone().ok_or(LocalError::Format)?;
+            if TemplateBackup::parse(&raw)?.ports!=current.ports{return Err(LocalError::Format);}
+            Ok(raw)
+        })
+    }
+    fn checked_export_content(&self,expected:&TemplateSnapshot,path:&Path,kind:&str,
+        content:impl FnOnce(&TemplateSnapshot)->Result<Vec<u8>>)
         ->std::result::Result<(),TemplateExportError>{
         use TemplateExportError::{Snapshot,Destination};
         let store=self.existing().map_err(Snapshot)?.ok_or(Snapshot(LocalError::MissingEntry))?;
         let _lock=Self::acquire(&store).map_err(Snapshot)?;
         let current=Self::read_snapshot(&store).map_err(Snapshot)?;
         if &current!=expected{return Err(Snapshot(LocalError::Conflict));}
-        if !current.ports.contains(&port){return Err(Snapshot(LocalError::MissingEntry));}
-        let config=crate::fixture_config::FixtureConfig::from_port(port).map_err(|_|Snapshot(LocalError::Format))?;
-        let raw=config.encode();
-        if crate::fixture_config::FixtureConfig::parse(raw.as_bytes())!=Ok(config){return Err(Snapshot(LocalError::Format));}
+        let raw=content(&current).map_err(Snapshot)?;
         let target=store.export_destination(path).map_err(|error|match error{
             LabelExportError::Snapshot(e)=>Snapshot(e),
             LabelExportError::Destination(e)=>Destination(e),
         })?;
-        // Keep exported material outside the entire app state root, not
-        // merely outside this one template directory.
         let app_dir=self.directory.parent().ok_or(Snapshot(LocalError::UnsafePath))?;
         let app_dir=fs::canonicalize(app_dir).map_err(|_|Snapshot(LocalError::Io))?;
         if target.starts_with(&app_dir){return Err(Destination(LocalError::UnsafePath));}
-        export_bytes_file(&target,raw.as_bytes(),"template").map_err(Destination)?;
-        // Completion is confirmed only by a private exact file readback.
+        export_bytes_file(&target,&raw,kind).map_err(Destination)?;
         let uncertain=Destination(LocalError::ExportUnconfirmed);
         let before=fs::symlink_metadata(&target).map_err(|_|uncertain)?;
         if !valid_private_metadata(&before,store.uid)||before.len()!=raw.len() as u64{return Err(uncertain);}
@@ -914,13 +962,41 @@ impl TemplateStore {
         let opened=file.metadata().map_err(|_|uncertain)?;
         if !same_private_metadata(&before,&opened){return Err(uncertain);}
         let mut actual=Vec::new();
-        (&file).take((crate::fixture_config::MAX_FIXTURE_BYTES+1) as u64).read_to_end(&mut actual).map_err(|_|uncertain)?;
+        (&file).take((raw.len()+1) as u64).read_to_end(&mut actual).map_err(|_|uncertain)?;
         let after=file.metadata().map_err(|_|uncertain)?;
         let path_after=fs::symlink_metadata(&target).map_err(|_|uncertain)?;
         if !same_private_metadata(&opened,&after)||!same_private_metadata(&after,&path_after)
-            ||actual!=raw.as_bytes(){return Err(uncertain);}
-        if Self::read_snapshot(&store).map_err(|_|uncertain)?!=current{return Err(uncertain);}
+            ||actual!=raw{return Err(uncertain);}
+        if Self::read_snapshot(&store).map_err(Snapshot)?!=current{return Err(uncertain);}
         Ok(())
+    }
+    /// Review only; do not create directories, lock files or change saved values.
+    pub fn review_backup(&self,expected:&TemplateSnapshot,backup:TemplateBackup)->Result<TemplateBackupReview>{
+        let current=self.load()?;
+        if &current!=expected{return Err(LocalError::Conflict);}
+        TemplateBackupReview::build(current,backup)
+    }
+    /// One cooperative exact-snapshot transaction; imports only missing typed
+    /// ports and cannot remove existing entries or substitute another preview.
+    pub fn merge_backup(&self,review:&TemplateBackupReview)->Result<TemplateSnapshot>{
+        if review.additions.is_empty(){return if self.load()?==review.expected{Ok(review.expected.clone())}else{Err(LocalError::Conflict)};}
+        let store=match self.existing()?{
+            Some(store)=>store,
+            None=>{
+                if review.expected.bytes.is_some(){return Err(LocalError::Conflict);}
+                LocalStore::open(self.directory.clone())?
+            }
+        };
+        let _lock=Self::acquire(&store)?;
+        let current=Self::read_snapshot(&store)?;
+        if current!=review.expected{return Err(LocalError::Conflict);}
+        let recomputed=TemplateBackupReview::build(current.clone(),review.imported.clone())?;
+        if &recomputed!=review{return Err(LocalError::Conflict);}
+        if Self::read_snapshot(&store)?!=current{return Err(LocalError::Conflict);}
+        store.write_atomic("templates",review.merged.bytes.as_deref().ok_or(LocalError::Format)?)?;
+        let saved=Self::read_snapshot(&store)?;
+        if saved!=review.merged{return Err(LocalError::Conflict);}
+        Ok(saved)
     }
     pub fn mutate(&self,expected:&TemplateSnapshot,mutation:TemplateMutation)->Result<TemplateSnapshot> {
         // A missing-store delete or stale review never creates any files.
@@ -989,6 +1065,60 @@ mod tests {
     }
     impl Drop for TestDir {
         fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); }
+    }
+
+    #[test]
+    fn portable_template_backup_exact_review_merge_and_export(){
+        use crate::fixture_config::FixtureConfig;
+        use TemplateExportError::{Snapshot,Destination};
+        let root=TestDir::new();
+        let app=root.0.join("app");
+        let dir=app.join("typed");
+        let store=TemplateStore::new(dir.clone()).unwrap();
+        let empty=store.load().unwrap();
+        let data=b"WEAVE_LOCAL_TEMPLATES_V1\n42431\n42432\n";
+        let imported=TemplateBackup::parse(data).unwrap();
+        assert_eq!(imported.ports(),&[42431,42432]);
+        for bad in [b"WEAVE_LOCAL_TEMPLATES_V1\n42432\n42431\n".as_slice(),b"WEAVE_LOCAL_TEMPLATES_V1\n42431\n42431\n",b"WEAVE_LOCAL_TEMPLATES_V1\n0\n",b"WEAVE_LOCAL_TEMPLATES_V1\npassword: demo\n",b"WEAVE_LOCAL_TEMPLATES_V1\n42431"]{
+            assert_eq!(TemplateBackup::parse(bad),Err(LocalError::Format));
+        }
+        assert_eq!(TemplateBackup::parse(&vec![b'x';TEMPLATE_BACKUP_MAX_BYTES+1]),Err(LocalError::TooLarge));
+        let review=store.review_backup(&empty,imported.clone()).unwrap();
+        assert_eq!(review.additions(),&[42431,42432]);assert_eq!(review.duplicates(),0);
+        assert!(!dir.exists(),"review cannot create data or lock");
+        let saved=store.merge_backup(&review).unwrap();
+        assert_eq!(saved.ports(),&[42431,42432]);
+        assert_eq!(fs::read(dir.join("templates")).unwrap(),data);
+        assert_eq!(fs::metadata(dir.join("templates")).unwrap().mode()&0o777,0o600);
+        assert_eq!(store.merge_backup(&review),Err(LocalError::Conflict));
+        let no_op=store.review_backup(&saved,imported).unwrap();
+        let inode=fs::metadata(dir.join("templates")).unwrap().ino();
+        assert!(no_op.additions().is_empty()&&no_op.duplicates()==2);
+        assert_eq!(store.merge_backup(&no_op).unwrap(),saved);
+        assert_eq!(fs::metadata(dir.join("templates")).unwrap().ino(),inode);
+        let target=root.0.join("backup.txt");
+        assert_eq!(store.checked_export_backup(&empty,&target),Err(Snapshot(LocalError::Conflict)));
+        assert!(!target.exists());
+        assert_eq!(store.checked_export_backup(&saved,&app.join("backup.txt")),Err(Destination(LocalError::UnsafePath)));
+        store.checked_export_backup(&saved,&target).unwrap();
+        assert_eq!(fs::read(&target).unwrap(),data);
+        assert_eq!(fs::metadata(&target).unwrap().mode()&0o777,0o600);
+        assert_eq!(store.checked_export_backup(&saved,&target),Err(Destination(LocalError::AlreadyExists)));
+        let mixed=TemplateBackup::parse(b"WEAVE_LOCAL_TEMPLATES_V1\n42432\n42433\n").unwrap();
+        let review=store.review_backup(&saved,mixed.clone()).unwrap();
+        assert_eq!(review.additions(),&[42433]);assert_eq!(review.duplicates(),1);
+        let outside=store.mutate(&saved,TemplateMutation::Save(FixtureConfig::from_port(42434).unwrap())).unwrap();
+        assert_eq!(store.merge_backup(&review),Err(LocalError::Conflict));
+        assert_eq!(store.load().unwrap(),outside);
+        let review=store.review_backup(&outside,mixed).unwrap();
+        let merged=store.merge_backup(&review).unwrap();
+        assert_eq!(merged.ports(),&[42431,42432,42433,42434]);
+        assert_eq!(fs::read(&target).unwrap(),data);
+        assert!(!dir.join("remembered-selection").exists());
+        let mut full=format!("{TEMPLATE_MAGIC}\n");
+        for port in 1..=MAX_ENTRIES{full.push_str(&format!("{port}\n"));}
+        let full=TemplateBackup::parse(full.as_bytes()).unwrap();
+        assert_eq!(store.review_backup(&merged,full),Err(LocalError::Capacity));
     }
 
     #[test]

@@ -252,6 +252,9 @@ impl Diagnostics {
     pub fn review_template_create(&self){self.templates.activate_manual_create();}
     pub fn review_template_replace(&self){self.templates.activate_manual_replace();}
     pub fn review_template_undo(&self){self.templates.activate_undo_review();}
+    pub fn activate_template_backup_import(&self){self.templates.activate_backup_import();}
+    pub fn activate_template_backup_export(&self){self.templates.activate_backup_export();}
+    pub fn leave_configuration(&self){self.templates.leave_configuration();}
     pub fn attach_template_close_guard(&self,window:&gtk::ApplicationWindow){self.templates.attach_close_guard(window);}
     fn finish_file_preview(&self, result: config_preview_file::State) {
         use config_preview_file::State;

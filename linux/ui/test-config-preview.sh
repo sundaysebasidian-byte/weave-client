@@ -634,11 +634,136 @@ if grep -Fxq WEAVE_TEMPLATE_UNDO_REVIEW "$work/preview.log"; then exit 1; fi
 test "$(app_state)" = "$outside_undo"
 close_app
 echo WEAVE_TEMPLATE_UNDO_NATIVE_GREEN actual-review-cancel-delete-replace-undo stale-refused session-only no-auto-use
+# Portable complete backup: new file, real native review and merge, no auto-use.
+restart_app backup-start
+xdotool key --clearmodifiers alt+m
+wait_marker 'WEAVE_TEMPLATE_LIST_READY count=1'
+sleep .3
+manual_port 42434
+xdotool key --clearmodifiers alt+r
+wait_marker 'WEAVE_TEMPLATE_MANUAL_REVIEW create'
+xdotool key --clearmodifiers space
+wait_marker 'WEAVE_TEMPLATE_MANUAL_COMMITTED create'
+cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n42433\n42434\n') "$template_file"
+bundle="$HOME/weave-local-templates.txt"
+test ! -e "$bundle"
+before_bundle="$(app_state)"
+open_bundle_export() {
+  xdotool windowfocus "$window"
+  xdotool key --clearmodifiers alt+b
+  bundle_dialog=''
+  for _ in $(seq 1 100); do
+    bundle_dialog="$(xdotool search --onlyvisible --name '^保存全部直连模板备份$' 2>/dev/null | head -n1 || true)"
+    [[ -n "$bundle_dialog" ]] && break
+    kill -0 "$pid" || return 1
+    sleep .1
+  done
+  test -n "$bundle_dialog"
+  xdotool windowfocus "$bundle_dialog";sleep .4
+}
+open_bundle_export
+xdotool key --clearmodifiers Escape
+wait_marker WEAVE_TEMPLATE_BACKUP_FILE_CANCELLED
+test ! -e "$bundle"
+test "$(app_state)" = "$before_bundle"
+open_bundle_export
+xdotool key --clearmodifiers Return
+sleep .6
+if xdotool search --onlyvisible --name '^保存全部直连模板备份$' 2>/dev/null | grep -Fxq "$bundle_dialog"; then
+  xdotool windowfocus "$bundle_dialog";xdotool key --clearmodifiers Return
+fi
+wait_marker WEAVE_TEMPLATE_BACKUP_EXPORTED
+test "$(stat -c %a "$bundle")" = 600
+cmp "$template_file" "$bundle"
+bundle_sha="$(sha256sum "$bundle")"
+test "$(app_state)" = "$before_bundle"
+# Explicit delete then merge only the missing port from portable backup.
+xdotool windowfocus "$window";xdotool key --clearmodifiers alt+d
+wait_marker WEAVE_TEMPLATE_DELETE_REVIEW_OK
+xdotool key --clearmodifiers space
+wait_marker 'WEAVE_TEMPLATE_DELETE_OK count=1'
+cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n42434\n') "$template_file"
+after_bundle_delete="$(app_state)"
+select_backup() {
+  local path="$1" marker="$2" previous chooser
+  previous="$(grep -Fxc "$marker" "$work/preview.log" || true)"
+  xdotool windowfocus "$window";xdotool key --clearmodifiers alt+i
+  chooser=''
+  for _ in $(seq 1 100); do
+    chooser="$(xdotool search --onlyvisible --name '^选择直连模板备份$' 2>/dev/null | head -n1 || true)"
+    [[ -n "$chooser" ]] && break
+    kill -0 "$pid" || return 1
+    sleep .1
+  done
+  test -n "$chooser";xdotool windowfocus "$chooser";sleep .5
+  xdotool key --clearmodifiers slash;sleep .2
+  xdotool key --clearmodifiers ctrl+a
+  printf '%s' "$path" | xclip -selection clipboard -in -quiet >/dev/null 2>&1 &
+  clip_pid=$!;sleep .15;kill -0 "$clip_pid"
+  xdotool key --clearmodifiers ctrl+v;sleep .25
+  xdotool key --clearmodifiers Return;sleep .6
+  if [[ "$(grep -Fxc "$marker" "$work/preview.log" || true)" == "$previous" ]] &&
+     xdotool search --onlyvisible --name '^选择直连模板备份$' 2>/dev/null | grep -Fxq "$chooser"; then
+    xdotool windowfocus "$chooser";xdotool key --clearmodifiers Return
+  fi
+  wait_new_marker "$marker" "$previous"
+  kill "$clip_pid" 2>/dev/null || true;wait "$clip_pid" 2>/dev/null || true;clip_pid=''
+  sleep .3
+}
+ready_marker=WEAVE_TEMPLATE_BACKUP_REVIEW_READY
+mixed_marker='WEAVE_TEMPLATE_BACKUP_REVIEW added=1 existing=1'
+select_backup "$bundle" "$mixed_marker"
+wait_marker "$ready_marker"
+test "$(app_state)" = "$after_bundle_delete"
+xdotool key --clearmodifiers shift+Tab
+xdotool key --clearmodifiers space
+wait_marker WEAVE_TEMPLATE_BACKUP_REVIEW_CANCELLED
+test "$(app_state)" = "$after_bundle_delete"
+ready_count="$(grep -Fxc "$ready_marker" "$work/preview.log")"
+select_backup "$bundle" "$mixed_marker"
+wait_new_marker "$ready_marker" "$ready_count"
+test "$(app_state)" = "$after_bundle_delete"
+xdotool key --clearmodifiers space
+wait_marker 'WEAVE_TEMPLATE_BACKUP_MERGED count=2'
+test "$(app_state)" = "$before_bundle"
+select_backup "$bundle" 'WEAVE_TEMPLATE_BACKUP_REVIEW added=0 existing=2'
+test "$(app_state)" = "$before_bundle"
+bad_bundle="$HOME/bad-backup.txt"
+printf 'WEAVE_LOCAL_TEMPLATES_V1\ncredential: BACKUP_TEST_ONLY\n' >"$bad_bundle"
+select_backup "$bad_bundle" WEAVE_TEMPLATE_BACKUP_REVIEW_REFUSED
+test "$(app_state)" = "$before_bundle"
+if grep -Fq BACKUP_TEST_ONLY "$work/preview.log" || grep -Fq "$bad_bundle" "$work/preview.log"; then exit 1; fi
+# A stale reviewed merge may not overwrite an intervening list update.
+delete_review_before="$(grep -Fxc WEAVE_TEMPLATE_DELETE_REVIEW_OK "$work/preview.log")"
+xdotool windowfocus "$window";xdotool key --clearmodifiers alt+d
+wait_new_marker WEAVE_TEMPLATE_DELETE_REVIEW_OK "$delete_review_before"
+delete_count="$(grep -Fxc 'WEAVE_TEMPLATE_DELETE_OK count=1' "$work/preview.log")"
+xdotool key --clearmodifiers space
+wait_new_marker 'WEAVE_TEMPLATE_DELETE_OK count=1' "$delete_count"
+cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n42434\n') "$template_file"
+ready_count="$(grep -Fxc "$ready_marker" "$work/preview.log")"
+select_backup "$bundle" "$mixed_marker"
+wait_new_marker "$ready_marker" "$ready_count"
+(umask 077; printf 'WEAVE_LOCAL_TEMPLATES_V1\n42434\n42435\n' >"$template_dir/.r34-external")
+mv -T -- "$template_dir/.r34-external" "$template_file"
+outside_backup="$(app_state)"
+xdotool key --clearmodifiers space
+wait_marker 'WEAVE_TEMPLATE_BACKUP_MERGE_REJECTED Conflict'
+test "$(app_state)" = "$outside_backup"
+test "$(sha256sum "$bundle")" = "$bundle_sha"
+close_app
+restart_app backup-restart
+xdotool key --clearmodifiers alt+m
+wait_marker 'WEAVE_TEMPLATE_LIST_READY count=2'
+test "$(app_state)" = "$outside_backup"
+test "$(sha256sum "$bundle")" = "$bundle_sha"
+close_app
+echo WEAVE_TEMPLATE_BACKUP_NATIVE_GREEN actual-new-portable-file preview-cancel merge-missing-only duplicate-invalid-stale-refused restart-no-auto-use
 echo 'WEAVE_TEMPLATE_EXPORT_ROUNDTRIP_NATIVE_GREEN explicit-local-save cancel no-overwrite exact-canonical-private-file reimport-save-restart-apply-delete'
 echo 'WEAVE_TEMPLATE_MANUAL_NATIVE_GREEN actual-entry invalid-duplicate explicit-review-create-restart-apply replace-restart-apply-delete unchanged-v1'
 test "$(label_state)" = "$label_before"
 test "$(sha256sum "$valid" "$reordered" "$bad" "$large")" = "$input_before"
-for log in "$work/preview.log" "$work/saved-prior.log" "$work/deleted-prior.log" "$work/manual-created-prior.log" "$work/manual-replaced-prior.log" "$work/exported-reimported-prior.log" "$work/remembered-first-prior.log" "$work/remembered-forgotten-prior.log" "${work}/remembered-stale-prior.log" "$work/undo-start-prior.log" "$work/undo-restart-prior.log"; do
+for log in "$work/preview.log" "$work/saved-prior.log" "$work/deleted-prior.log" "$work/manual-created-prior.log" "$work/manual-replaced-prior.log" "$work/exported-reimported-prior.log" "$work/remembered-first-prior.log" "$work/remembered-forgotten-prior.log" "${work}/remembered-stale-prior.log" "$work/undo-start-prior.log" "${work}/undo-restart-prior.log" "$work/backup-start-prior.log" "$work/backup-restart-prior.log"; do
   grep -E '^WEAVE_(TEMPLATE_|HOME_REMEMBER_|HOME_TEMPLATE_)' "$log"
 done
 echo 'WEAVE_TEMPLATE_NATIVE_GREEN verified-file explicit-save ordinary-close restart-list delete-review confirm-delete restart-empty unchanged-v1-and-input'
