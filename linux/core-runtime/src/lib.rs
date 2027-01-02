@@ -156,9 +156,10 @@ impl VerifiedCore {
 struct OwnedProcess {
     child: Child,
     exited: Option<ExitStatus>,
+    ready_inode:Option<u64>,
 }
 impl OwnedProcess {
-    fn new(child: Child) -> Self { Self { child, exited: None } }
+    fn new(child: Child) -> Self { Self { child, exited: None, ready_inode:None } }
     fn poll(&mut self) -> Result<Option<ExitStatus>> {
         if self.exited.is_none() {
             self.exited = self.child.try_wait().map_err(fail)?;
@@ -396,6 +397,7 @@ fn wait_ready(child:&mut OwnedProcess,port:u16,control:&StartControl,policy:Star
             }else if TcpStream::connect_timeout(&endpoint(port).into(),Duration::from_millis(100)).is_ok(){
                 if child.owned_listener(port)?!=Some(inode){return Err("owned listener changed during readiness");}
                 if policy==StartPolicy::Normal {
+                    child.ready_inode=Some(inode);
                     eprintln!("WEAVE_RUST_CORE_READY_OWNER_OK direct-child-exact-loopback-listener-alive");
                     return Ok(StartOutcome::Ready);
                 }
@@ -410,13 +412,29 @@ fn wait_ready(child:&mut OwnedProcess,port:u16,control:&StartControl,policy:Star
     Err("owned runtime never became locally ready")
 }
 
-fn check(model: &mut DesktopState, port: u16, origin: &Origin) -> Result<()> {
-    let Effect::Check(probe) = model.request(Request::Check) else { return Err("model refused fixture check"); };
-    let success = observed_fixture_response(port, origin);
-    model.observe(Event::CheckFinished(probe, success));
-    if !success || model.presentation().phase != Phase::Verified {
-        return Err("local fixture response did not verify");
+fn check(model:&mut DesktopState,child:&mut OwnedProcess,port:u16,origin:&Origin)->Result<()> {
+    let Effect::Check(probe)=model.request(Request::Check) else{return Err("model refused fixture check");};
+    // A new check first demotes any previous success. No wire probe is allowed
+    // unless the exact listener inode proven at this attempt's readiness is
+    // still owned by the same living direct child.
+    let inode=match child.owned_listener(port) {
+        Ok(Some(inode)) if child.ready_inode==Some(inode)=>inode,
+        _=>{
+            model.observe(Event::CheckFinished(probe,false));
+            eprintln!("WEAVE_RUST_CORE_VERIFY_OWNER_REFUSED before-probe no-local-request");
+            return Err("owned verification listener unconfirmed before probe");
+        }
+    };
+    let response=observed_fixture_response(port,origin);
+    let continuous=matches!(child.owned_listener(port),Ok(Some(after)) if after==inode);
+    let success=response&&continuous;
+    model.observe(Event::CheckFinished(probe,success));
+    if !continuous{
+        eprintln!("WEAVE_RUST_CORE_VERIFY_OWNER_REFUSED after-probe response-not-accepted");
+        return Err("owned verification listener unconfirmed after probe");
     }
+    eprintln!("WEAVE_RUST_CORE_VERIFY_OWNER_CONTINUITY_OK same-ready-inode-before-after");
+    if !success || model.presentation().phase!=Phase::Verified{return Err("local fixture response did not verify");}
     Ok(())
 }
 
@@ -629,9 +647,13 @@ impl FixtureSession {
     }
     pub fn verify(&mut self) -> FixtureResult<()> {
         self.poll_exit()?;
-        if self.child.is_none() { return Err("no owned fixture session"); }
         let port=self.active_port()?;
-        check(&mut self.model, port, &self.origin)
+        let result={
+            let (_,child)=self.child.as_mut().ok_or("no owned fixture session")?;
+            check(&mut self.model,child,port,&self.origin)
+        };
+        if self.poll_exit()? {return Err("owned child ended during verification");}
+        result
     }
     /// Only this fixed synthetic origin is altered, for one actual response.
     /// A failed probe must not be mistaken for either verification or child exit.
@@ -644,7 +666,10 @@ impl FixtureSession {
         let port=self.active_port()?;
         let rejected_before = self.origin.rejected_responses();
         self.origin.reject_next.store(true, Ordering::Release);
-        let result = check(&mut self.model, port, &self.origin);
+        let result=match self.child.as_mut(){
+            Some((_,child))=>check(&mut self.model,child,port,&self.origin),
+            None=>Err("no live fixture to preserve"),
+        };
         // A failed request may never reach the origin. Never leave a latent
         // negative response for a subsequent ordinary user recheck.
         self.origin.reject_next.store(false, Ordering::Release);
@@ -658,6 +683,38 @@ impl FixtureSession {
         {
             return Err("actual origin rejection did not preserve unverified owned session");
         }
+        Ok(())
+    }
+    /// Guarded acceptance only: a separate inert loopback listener is alive,
+    /// but not owned by the already verified direct child. Exercise the same
+    /// verification gate; no local request may reach that listener.
+    pub fn reject_unowned_probe_acceptance(&mut self)->FixtureResult<()> {
+        self.poll_exit()?;
+        let attempt=self.child.as_ref().ok_or("no owned fixture")?.0;
+        if self.model.presentation().phase!=Phase::Verified{return Err("ownership test requires verified fixture");}
+        let inert=TcpListener::bind(endpoint(0)).map_err(fail)?;
+        let foreign_port=inert.local_addr().map_err(fail)?.port();
+        inert.set_nonblocking(true).map_err(fail)?;
+        let active_port=self.active_port()?;
+        if foreign_port==active_port || foreign_port==self.origin.port{return Err("inert listener not distinct");}
+        let requests=self.origin.requests();
+        let result={
+            let (_,child)=self.child.as_mut().ok_or("no owned fixture")?;
+            check(&mut self.model,child,foreign_port,&self.origin)
+        };
+        if result!=Err("owned verification listener unconfirmed before probe")
+            || self.origin.requests()!=requests
+            || !matches!(inert.accept(),Err(e) if e.kind()==std::io::ErrorKind::WouldBlock)
+            || self.poll_exit()? || self.child.as_ref().map(|(id,_)|*id)!=Some(attempt)
+        {return Err("unowned verification refusal did not preserve exact no-wire attempt");}
+        let view=self.model.presentation();
+        if view.phase!=Phase::ReadyUnverified || view.failure!=Some(Failure::CheckFailed)
+            || !view.can_check || !view.can_stop || view.can_begin
+        {return Err("unowned listener did not demote existing verification");}
+        if inert.local_addr().map_err(fail)?.port()!=foreign_port{return Err("inert listener identity changed");}
+        drop(inert);
+        require_port_free(foreign_port)?; // No connection attempt to the inert port, even after retirement.
+        eprintln!("WEAVE_RUST_CORE_VERIFY_UNOWNED_OK actual-inert-listener-no-probe same-owned-child unconfirmed");
         Ok(())
     }
     pub fn reject_invalid_candidate(&mut self) -> FixtureResult<()> {
@@ -736,6 +793,10 @@ pub fn run_isolated_acceptance() -> FixtureResult<()> {
     session.start()?;
     let first = session.child.as_ref().ok_or("owned session missing")?.0;
     session.verify()?;
+    session.reject_unowned_probe_acceptance()?;
+    session.verify()?;
+    if session.child.as_ref().map(|(attempt,_)|*attempt)!=Some(first){return Err("ownership refusal replaced active child");}
+    println!("WEAVE_RUST_CORE_VERIFY_UNOWNED_RECOVERY_OK exact-same-child-reverified");
     session.reject_response_acceptance()?;
     if session.child.as_ref().map(|(attempt, _)| *attempt) != Some(first) {
         return Err("negative response replaced the live owned child");

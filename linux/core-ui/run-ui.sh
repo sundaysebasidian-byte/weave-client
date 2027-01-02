@@ -74,6 +74,37 @@ done
 test "$ready" = 1
 test "$(grep -c '^WEAVE_CORE_UI_EVENT Started ' "$work/ui.log")" = "$old_started"
 echo "WEAVE_CORE_UI_RESPONSE_RECOVERY_NATIVE_GREEN real-x11-keyboard actual-http503 normal-recheck no-restart"
+# A live distinct inert listener is not a valid verification target even
+# while the actual owned core remains alive. Fail before any local probe.
+stage=unowned-verify
+old_started="$(grep -c '^WEAVE_CORE_UI_EVENT Started ' "$work/ui.log")"
+old_verified="$(grep -c '^WEAVE_CORE_UI_EVENT Verified ' "$work/ui.log")"
+xdotool windowfocus "$window"
+xdotool key --clearmodifiers alt+n
+ready=0
+for _ in $(seq 1 120); do
+  if grep -Fq 'WEAVE_CORE_UI_VERIFY_UNOWNED_UNCONFIRMED no-probe same-owned-child recheck-enabled' "$work/ui.log"; then ready=1; break; fi
+  if ! kill -0 "$pid" 2>/dev/null; then break; fi
+  sleep .1
+done
+test "$ready" = 1
+grep -Fq 'WEAVE_CORE_UI_LIFECYCLE_KEY ownership sensitive=true' "$work/ui.log"
+grep -Fq 'WEAVE_RUST_CORE_VERIFY_OWNER_REFUSED before-probe no-local-request' "$work/ui.log"
+grep -Fq 'WEAVE_RUST_CORE_VERIFY_UNOWNED_OK actual-inert-listener-no-probe same-owned-child unconfirmed' "$work/ui.log"
+test "$(grep -c '^WEAVE_CORE_UI_EVENT Started ' "$work/ui.log")" = "$old_started"
+test "$(grep -c '^WEAVE_CORE_UI_EVENT Verified ' "$work/ui.log")" = "$old_verified"
+stage=owned-recheck
+old_owner="$(grep -c '^WEAVE_RUST_CORE_VERIFY_OWNER_CONTINUITY_OK ' "$work/ui.log")"
+xdotool key --clearmodifiers alt+v
+ready=0
+for _ in $(seq 1 120); do
+  if [[ "$(grep -c '^WEAVE_CORE_UI_EVENT Verified ' "$work/ui.log")" -gt "$old_verified" ]]; then ready=1; break; fi
+  sleep .1
+done
+test "$ready" = 1
+test "$(grep -c '^WEAVE_CORE_UI_EVENT Started ' "$work/ui.log")" = "$old_started"
+test "$(grep -c '^WEAVE_RUST_CORE_VERIFY_OWNER_CONTINUITY_OK ' "$work/ui.log")" -eq "$((old_owner+1))"
+echo WEAVE_CORE_UI_VERIFY_UNOWNED_RECOVERY_NATIVE_GREEN no-probe same-owned-child reverified
 # Actual selected-profile transition after the initial A session. The worker
 # validates B before retirement; the UI has no active child after selection.
 old_selected="$(grep -c '^WEAVE_CORE_UI_EVENT Selected ' "$work/ui.log" || true)"

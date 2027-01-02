@@ -9,10 +9,10 @@ mod command_lane;
 use command_lane::{Lane, Source};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Action { SelectProfile(LocalTestProfile), Start, StartHeld, PortCollision, Verify, RejectResponse, Reject, Crash, Stop, Shutdown }
+enum Action { SelectProfile(LocalTestProfile), Start, StartHeld, PortCollision, Verify, RejectResponse, RejectOwnership, Reject, Crash, Stop, Shutdown }
 struct Command { ticket: u64, action: Action, control:Option<StartControl> }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind { Initial, Selected, Started, Cancelled, PortConflict, Verified, Unconfirmed, Rejected, Failed, Stopped, Error, Closed }
+enum Kind { Initial, Selected, Started, Cancelled, PortConflict, Verified, Unconfirmed, OwnershipUnconfirmed, Rejected, Failed, Stopped, Error, Closed }
 
 struct Notice {
     source: Source,
@@ -69,6 +69,7 @@ fn worker(commands: mpsc::Receiver<Command>, notices: futures_channel::mpsc::Unb
             },
             Action::PortCollision=>session.reject_port_collision_acceptance().map(|_|(Kind::PortConflict,"受控端口占用已拒绝启动；独立本机监听仍可接受连接，演练已清理。可重新启动。",None)),
             Action::Verify => session.verify().map(|_| (Kind::Verified, "实际本机合成响应匹配。未检测真实外部网络。", None)),
+            Action::RejectOwnership=>session.reject_unowned_probe_acceptance().map(|_|(Kind::OwnershipUnconfirmed,"受控非拥有监听核验已拒绝；没有发送请求，原拥有的核心仍运行，须重新核验。",None)),
             Action::RejectResponse => session.reject_response_acceptance().map(|_| (Kind::Unconfirmed, "实际本机响应未验证；拥有的核心仍运行，可重新核验，无需重启。", None)),
             Action::Reject => session.reject_invalid_candidate().map(|_| (Kind::Rejected, "无效配置已拒绝，旧本地会话仍验证通过。", None)),
             Action::Crash => session.crash_acceptance_child().map(|_| (Kind::Failed, "受控故障演练中，真实拥有的子进程退出。可重新启动。", None)),
@@ -114,6 +115,7 @@ struct Controls {
     cancel: gtk::Button,
     verify: gtk::Button,
     reject_response: gtk::Button,
+    reject_ownership:gtk::Button,
     invalid: gtk::Button,
     crash: gtk::Button,
     stop: gtk::Button,
@@ -176,6 +178,7 @@ fn display(state: &Rc<RefCell<State>>, controls: &Controls) {
     controls.verify.set_sensitive(enabled && verify);
     controls.stop.set_sensitive(enabled && stop);
     controls.reject_response.set_sensitive(enabled && active);
+    controls.reject_ownership.set_sensitive(enabled && active);
     controls.invalid.set_sensitive(enabled && active);
     controls.crash.set_sensitive(enabled && active);
 }
@@ -196,6 +199,7 @@ fn submit(state: &Rc<RefCell<State>>, controls: &Controls, commands: &mpsc::Send
         Action::PortCollision => "正在执行独立本机监听占用演练…",
         Action::Verify => "正在核验真实本机响应…",
         Action::RejectResponse => "正在验证本机响应被拒绝…",
+        Action::RejectOwnership => "正在执行非拥有监听核验…",
         Action::Reject => "正在验证无效候选…",
         Action::Crash => "正在执行受控退出演练…",
         Action::Stop => "正在停止拥有的核心…",
@@ -262,7 +266,11 @@ pub fn build() -> (gtk::Box, Harness) {
     let collision=gtk::Button::with_label("受控端口占用演练");
     recovery.append(&collision);
     let reject_response = gtk::Button::with_label("受控响应未确认演练");
-    recovery.append(&reject_response);
+    let reject_ownership=gtk::Button::with_label("受控非拥有监听核验");
+    let verification_adverse=gtk::Box::new(gtk::Orientation::Horizontal,8);
+    verification_adverse.set_homogeneous(true);
+    verification_adverse.append(&reject_response);verification_adverse.append(&reject_ownership);
+    recovery.append(&verification_adverse);
     let negative = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     negative.set_homogeneous(true);
     let invalid = gtk::Button::with_label("验证无效候选");
@@ -272,7 +280,7 @@ pub fn build() -> (gtk::Box, Harness) {
     recovery.append(&negative);
     page.append(&recovery);
 
-    let controls = Controls { title, summary, profile_state, select_a, select_b, start, start_held,collision,cancel,verify, reject_response, invalid, crash, stop };
+    let controls = Controls { title, summary, profile_state, select_a, select_b, start, start_held,collision,cancel,verify, reject_response,reject_ownership, invalid, crash, stop };
     let state = Rc::new(RefCell::new(State { view: None, lane: Lane::new(), last: None,pending_start:None,
         window: glib::WeakRef::new() }));
     let (commands, requests) = mpsc::channel();
@@ -282,7 +290,7 @@ pub fn build() -> (gtk::Box, Harness) {
     for (button, action) in [(&controls.select_a,Action::SelectProfile(LocalTestProfile::A)),
         (&controls.select_b,Action::SelectProfile(LocalTestProfile::B)),
         (&controls.start, Action::Start), (&controls.start_held,Action::StartHeld), (&controls.collision,Action::PortCollision), (&controls.verify, Action::Verify),
-        (&controls.reject_response, Action::RejectResponse), (&controls.invalid, Action::Reject),
+        (&controls.reject_response, Action::RejectResponse), (&controls.reject_ownership,Action::RejectOwnership), (&controls.invalid, Action::Reject),
         (&controls.crash, Action::Crash), (&controls.stop, Action::Stop)] {
         let state = state.clone();
         let controls = controls.clone();
@@ -343,6 +351,12 @@ pub fn build() -> (gtk::Box, Harness) {
                     assert!(view.phase==Phase::Verified && view.active.is_some() && view.active==view.selected);
                     eprintln!("WEAVE_CORE_UI_PROFILE_VERIFIED {:?} actual-selected-owned-child",view.active);
                 }
+                if notice.kind==Kind::OwnershipUnconfirmed {
+                    let view=state.borrow().view.expect("unowned verification refusal view");
+                    assert!(view.phase==Phase::ReadyUnverified && view.active.is_some() && view.active==view.selected && view.failure==Some(weave_linux_foundation::Failure::CheckFailed));
+                    assert!(controls.verify.is_sensitive()&&controls.stop.is_sensitive()&&!controls.start.is_sensitive());
+                    eprintln!("WEAVE_CORE_UI_VERIFY_UNOWNED_UNCONFIRMED no-probe same-owned-child recheck-enabled");
+                }
                 if notice.kind == Kind::Unconfirmed {
                     assert!(controls.verify.is_sensitive() && controls.stop.is_sensitive() && !controls.start.is_sensitive());
                     eprintln!("WEAVE_CORE_UI_RESPONSE_UNCONFIRMED actual-http503 same-owned-child recheck-enabled restart-disabled");
@@ -395,6 +409,7 @@ impl Harness {
             let held=self.controls.start_held.clone();
             let cancel=self.controls.cancel.clone();
             let collision=self.controls.collision.clone();
+            let ownership=self.controls.reject_ownership.clone();
             let stop=self.controls.stop.clone();
             lifecycle_keys.connect_key_pressed(move |_,key,_,state|{
                 use gtk::gdk::{Key,ModifierType};
@@ -405,6 +420,7 @@ impl Harness {
                     Key::h|Key::H=>(&held,"held"),
                     Key::c|Key::C=>(&cancel,"cancel"),
                     Key::i|Key::I=>(&collision,"collision"),
+                    Key::n|Key::N=>(&ownership,"ownership"),
                     Key::s|Key::S=>(&stop,"stop"),
                     _=>return glib::Propagation::Proceed,
                 };
