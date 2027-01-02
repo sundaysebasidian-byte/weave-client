@@ -23,8 +23,38 @@ jobs:
   build:
     runs-on: windows-2022
     timeout-minutes: 30
+    env:
+      # Explicit previously published stable installer receipt for this candidate.
+      WEAVE_QA_PRIOR_VERSION: '0.5.17'
+      WEAVE_QA_PRIOR_SIZE: '119538808'
+      WEAVE_QA_PRIOR_SHA256: 'a002cc41692304fe876733643905c6e64156234aa2df865544a9d81b0bbe4faf'
+      WEAVE_QA_PRIOR_SIGNER: '665FADFFF09C5CAD937F63CCFB3079B5F63D2A41'
+      WEAVE_QA_CANDIDATE_VERSION: '0.5.18'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Confirm exact prior/current upgrade pair before build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $candidate = (Get-Content windows/RELEASE -Raw).Trim()
+          if ($env:WEAVE_QA_PRIOR_VERSION -notmatch '^\d+\.\d+\.\d+$' -or
+              $env:WEAVE_QA_CANDIDATE_VERSION -notmatch '^\d+\.\d+\.\d+$' -or
+              $candidate -ne $env:WEAVE_QA_CANDIDATE_VERSION -or
+              [version]$env:WEAVE_QA_PRIOR_VERSION -ge [version]$candidate) {
+              throw 'Update the exact published prior installer receipt for this candidate before building.'
+          }
+          [xml]$project = Get-Content windows/src/Weave.Windows/Weave.Windows.csproj
+          if (@($project.Project.PropertyGroup.Version | Where-Object { $_ })[0] -ne $candidate -or
+              -not (Select-String -Path windows/installer.iss -SimpleMatch "OutputBaseFilename=Weave-Windows-$candidate-x64-Setup")) {
+              throw 'Checked-out product and installer versions disagree.'
+          }
+          if ($env:WEAVE_QA_PRIOR_SHA256 -notmatch '^[a-f0-9]{64}$' -or
+              $env:WEAVE_QA_PRIOR_SIGNER -cnotmatch '^[A-F0-9]{40}$' -or
+              $env:WEAVE_QA_PRIOR_SIZE -notmatch '^[1-9][0-9]{0,8}$' -or
+              [long]$env:WEAVE_QA_PRIOR_SIZE -gt 536870912) {
+              throw 'Invalid pinned prior installer receipt.'
+          }
+          Write-Host "Pinned upgrade: $env:WEAVE_QA_PRIOR_VERSION -> $candidate"
       - name: Validate native installer storage boundary
         shell: pwsh
         env:
@@ -215,7 +245,7 @@ jobs:
           Stop-Process -Id $app.Id
       - name: Validate actual authored policy group journey
         shell: pwsh
-        run: ./windows/tests/Test-NamedGroupJourney.ps1 -AppPath windows/artifacts/x64/Weave.Windows.exe -OutputDirectory windows/artifacts/named-group-journey
+        run: ./windows/tests/Test-NamedGroupJourney.ps1 -AppPath windows/artifacts/x64/Weave.Windows.exe -OutputDirectory windows/artifacts/named-group-journey -ExpectedVersion $env:WEAVE_QA_CANDIDATE_VERSION
       - name: Preserve actual authored group evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -242,7 +272,7 @@ jobs:
         env:
           WEAVE_ISOLATED_SERVICE_TEST: '1'
           WEAVE_TEST_TUN: '1'
-          WEAVE_TEST_PUBLIC_NETWORK: ${{ inputs.public_network && '1' || '0' }}
+          WEAVE_TEST_PUBLIC_NETWORK: ${{ (inputs.public_network || (github.event_name == 'pull_request' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.id == '292981763' && github.head_ref == 'windows/connection-recovery-0.5.18-v2-proof-20270102')) && '1' || '0' }}
         run: ./windows/tests/Test-Service.ps1
       - name: Capture isolated service failure reproduction
         if: failure() && steps.service.outcome == 'failure' && !(hashFiles('windows/artifacts/service-tests/public-path-failed.txt') != '' && hashFiles('windows/artifacts/service-tests/acceptance.txt') != '')
@@ -273,10 +303,16 @@ jobs:
           WEAVE_ISOLATED_INSTALLER_TEST: '1'
           WEAVE_COMPARE_RESOURCES: ${{ inputs.resource_compare && '1' || '0' }}
         run: |
-          $released = "$env:RUNNER_TEMP/Weave-Windows-0.5.16-x64-Setup.exe"
-          Invoke-WebRequest 'https://github.com/sundaysebasidian-byte/weave-client/releases/download/windows-v0.5.16/Weave-Windows-0.5.16-x64-Setup.exe' -OutFile $released
-          if ((Get-FileHash $released -Algorithm SHA256).Hash.ToLowerInvariant() -ne '027201b40bce0eaf0040b7b7a88dfedbad4d80727f2c17c2157968ab66ad0f8d') { throw 'Released installer hash mismatch' }
-          ./windows/tests/Test-UpgradeFromRelease.ps1 -ReleasedInstaller $released -MeasureResources:($env:WEAVE_COMPARE_RESOURCES -eq '1')
+          $prior = $env:WEAVE_QA_PRIOR_VERSION
+          $name = "Weave-Windows-$prior-x64-Setup.exe"
+          $released = Join-Path $env:RUNNER_TEMP $name
+          Invoke-WebRequest "https://github.com/sundaysebasidian-byte/weave-client/releases/download/windows-v$prior/$name" -OutFile $released
+          # Before any setup invocation, the disposable acceptance script
+          # checks exact prior bytes, signer identity and both installed versions.
+          ./windows/tests/Test-UpgradeFromRelease.ps1 -ReleasedInstaller $released `
+            -ReleasedVersion $prior -CandidateVersion $env:WEAVE_QA_CANDIDATE_VERSION `
+            -ReleasedSha256 $env:WEAVE_QA_PRIOR_SHA256 -ReleasedBytes ([long]$env:WEAVE_QA_PRIOR_SIZE) `
+            -ReleasedSignerThumbprint $env:WEAVE_QA_PRIOR_SIGNER -MeasureResources:($env:WEAVE_COMPARE_RESOURCES -eq '1')
       - name: Validate machine installer transactions
         shell: pwsh
         env:

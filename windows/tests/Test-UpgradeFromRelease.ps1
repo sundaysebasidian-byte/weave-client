@@ -1,4 +1,12 @@
-param([Parameter(Mandatory)][string] $ReleasedInstaller, [switch] $MeasureResources)
+param(
+    [Parameter(Mandatory)][string] $ReleasedInstaller,
+    [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string] $ReleasedVersion,
+    [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string] $CandidateVersion,
+    [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{64}$')][string] $ReleasedSha256,
+    [Parameter(Mandatory)][ValidateRange(1,536870912)][long] $ReleasedBytes,
+    [Parameter(Mandatory)][ValidatePattern('^[A-F0-9]{40}$')][string] $ReleasedSignerThumbprint,
+    [switch] $MeasureResources
+)
 $ErrorActionPreference = 'Stop'
 # A released version waiting in the notification area must not make the new installer fail.
 if ($env:WEAVE_ISOLATED_INSTALLER_TEST -ne '1' -or $env:GITHUB_ACTIONS -ne 'true') {
@@ -14,6 +22,22 @@ if ((Test-Path $install) -or (Get-Service WeaveCore -ErrorAction SilentlyContinu
 $packages = @(Get-ChildItem (Join-Path $root 'artifacts\installer') -Filter '*-Setup.exe')
 if ($packages.Count -ne 1) { throw 'Expected exactly one new installer.' }
 $released = (Resolve-Path -LiteralPath $ReleasedInstaller).Path
+$currentSource = (Get-Content -LiteralPath (Join-Path $root 'RELEASE') -Raw).Trim()
+if ($currentSource -ne $CandidateVersion -or [version]$ReleasedVersion -ge [version]$CandidateVersion) {
+    throw 'Upgrade pair does not match the increasing checked-out candidate version.'
+}
+if ((Split-Path $released -Leaf) -ne "Weave-Windows-$ReleasedVersion-x64-Setup.exe" -or
+    $packages[0].Name -ne "Weave-Windows-$CandidateVersion-x64-Setup.exe") {
+    throw 'Upgrade installer names disagree with the pinned prior/current versions.'
+}
+if ((Get-Item -LiteralPath $released).Length -ne $ReleasedBytes -or
+    (Get-FileHash -LiteralPath $released -Algorithm SHA256).Hash.ToLowerInvariant() -ne $ReleasedSha256) {
+    throw 'Released installer byte identity mismatch.'
+}
+$signature = Get-AuthenticodeSignature -LiteralPath $released
+if ($null -eq $signature.SignerCertificate -or $signature.SignerCertificate.Thumbprint -ne $ReleasedSignerThumbprint) {
+    throw 'Released installer signer identity mismatch.'
+}
 
 function Invoke-Setup($file, $name) {
     $log = Join-Path $results "upgrade-from-release-$name.log"
@@ -34,20 +58,24 @@ if($MeasureResources) {
     $seed=Join-Path $seedDir 'Weave.MeasureSeed.exe'
     if(-not(Test-Path -LiteralPath $seed)){throw 'Missing paired measurement seeder.'}
 }
-function Measure-Installed($version, $image) {
+function Installed-Gui($version, $image) {
     $appDir=Split-Path (Split-Path $image.Trim('"') -Parent) -Parent
-    $exe=Join-PATH $appDir 'Weave.Windows.exe'
+    $exe=Join-Path $appDir 'Weave.Windows.exe'
     $actual=(Get-Item -LiteralPath $exe).VersionInfo.ProductVersion.Split('+')[0]
-    if($actual -notin @($version,"${version}.0")){throw "Wrong measured version: $actual"}
-    & (Join-Path $PSScriptRoot 'Measure-Resources.ps1') -AppDirectory $appDir -Seeder $seed -Label $version -OutputDirectory $measureDir -Takeover proxy -Quick
+    if ($actual -notin @($version,"${version}.0")) { throw "Wrong installed version: $actual (expected $version)" }
+    return $exe
+}
+function Measure-Installed($version, $image) {
+    $exe=Installed-Gui $version $image
+    & (Join-Path $PSScriptRoot 'Measure-Resources.ps1') -AppDirectory (Split-Path $exe -Parent) -Seeder $seed -Label $version -OutputDirectory $measureDir -Takeover proxy -Quick
 }
 $gui = $null
 $data = Join-Path $results ('upgrade-from-release-user-' + [Guid]::NewGuid().ToString('N'))
 try {
     Invoke-Setup $released 'previous'
     $previous = Service-Image
-    if($MeasureResources){Measure-Installed '0.5.16' $previous}
-    $executable = Join-Path (Split-Path (Split-Path $previous.Trim('"') -Parent) -Parent) 'Weave.Windows.exe'
+    $executable = Installed-Gui $ReleasedVersion $previous
+    if($MeasureResources){Measure-Installed $ReleasedVersion $previous}
     New-Item -ItemType Directory $data | Out-Null
     $env:WEAVE_DATA_ROOT = $data
     $env:WEAVE_UI_CAPTURE = Join-Path $data 'released.png'
@@ -69,10 +97,11 @@ try {
     if ($gui.ExitCode -ne 0) { throw "The released app did not exit normally: $($gui.ExitCode)" }
     $newImage=Service-Image
     if ($newImage -eq $previous) { throw 'The upgrade did not activate the new version.' }
+    $null = Installed-Gui $CandidateVersion $newImage
     if($MeasureResources) {
-        Measure-Installed '0.5.17' $newImage
-        $older=@(Import-Csv (Join-Path $measureDir '0.5.16-proxy.csv'))
-        $newer=@(Import-Csv (Join-Path $measureDir '0.5.17-proxy.csv'))
+        Measure-Installed $CandidateVersion $newImage
+        $older=@(Import-Csv (Join-Path $measureDir "${ReleasedVersion}-proxy.csv"))
+        $newer=@(Import-Csv (Join-Path $measureDir "${CandidateVersion}-proxy.csv"))
         $states=@('idle-home','idle-nodes','idle-home-after-all-pages','idle-tray','idle-reopened','connected-home','connected-nodes','connected-home-after-all-pages','connected-tray','connected-reopened')
         if($older.Count -ne 10 -or $newer.Count -ne 10){throw 'Paired measurement row count incomplete.'}
         $comparison=foreach($state in $states) {
@@ -88,6 +117,8 @@ try {
     Move-Item $install (Join-Path $env:ProgramFiles ('Weave-upgraded-' + [Guid]::NewGuid().ToString('N')))
     'PASS: a released tray app exited normally and the new installer upgraded it.' |
         Set-Content (Join-Path $results 'upgrade-from-release.txt')
+    "Verified installed versions: $ReleasedVersion -> $CandidateVersion" |
+        Add-Content (Join-Path $results 'upgrade-from-release.txt')
     Get-Content (Join-Path $results 'upgrade-from-release.txt')
 }
 finally {

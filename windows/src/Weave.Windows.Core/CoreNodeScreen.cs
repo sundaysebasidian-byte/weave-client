@@ -91,16 +91,21 @@ internal sealed partial class CoreNodeScreen
         if (rows.Any(row => row.Node is null || ClashPayloadParser.Scalar(row.Node, "name") != row.Saved.RawName)) return record;
         var before = Write(rows.Select(row => row.Node!));
         rows.RemoveAll(row => ProxyProviderSecurity.Prune(row.Node!) is not null);
+        string? screenedYaml = null;
         if (executable is not null && rows.Count > 0)
         {
             // A different executable must not inherit another core's screening.
             // Whole-config validation is still authoritative on every start.
             var file = new FileInfo(executable);
             var identity = file.Exists ? $"{file.FullName}\0{file.Length}\0{file.LastWriteTimeUtc.Ticks}" : executable;
-            var key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(identity + "\0" + Write(rows.Select(row => row.Node!)))));
+            // The key, first check, and (when no node was removed) final output
+            // use the same pruned bytes. The original before/after comparison
+            // still detects ignored-option pruning even when no node is refused.
+            var prunedYaml = Write(rows.Select(row => row.Node!));
+            var key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(identity + "\0" + prunedYaml)));
             if (!_refused.TryGetValue(key, out var refused))
             {
-                var checkedNodes = await AskCoreAsync(executable, reserveSession, rows.Select(row => row.Node!).ToList(), token).ConfigureAwait(false);
+                var checkedNodes = await AskCoreAsync(executable, reserveSession, rows.Select(row => row.Node!).ToList(), prunedYaml, token).ConfigureAwait(false);
                 refused = checkedNodes.Refused;
                 if (checkedNodes.Complete)
                 {
@@ -108,9 +113,16 @@ internal sealed partial class CoreNodeScreen
                     _refused[key] = refused;
                 }
             }
-            rows.RemoveAll(row => refused.Contains(row.Saved.RawName, StringComparer.Ordinal));
+            if (refused.Length == 0)
+                screenedYaml = prunedYaml;
+            else
+            {
+                var refusedNames = refused.ToHashSet(StringComparer.Ordinal);
+                if (rows.RemoveAll(row => refusedNames.Contains(row.Saved.RawName)) == 0)
+                    screenedYaml = prunedYaml;
+            }
         }
-        var after = Write(rows.Select(row => row.Node!));
+        var after = screenedYaml ?? Write(rows.Select(row => row.Node!));
         if (after == before) return record;
         return new()
         {
@@ -130,7 +142,7 @@ internal sealed partial class CoreNodeScreen
     private static partial Regex RefusedNode();
 
     // The core stops at the first node it refuses and names its position, so the rest is checked again from there.
-    private async Task<ScreenResult> AskCoreAsync(string executable, Func<RuntimeSession> reserveSession, List<YamlMappingNode> nodes, CancellationToken token)
+    private async Task<ScreenResult> AskCoreAsync(string executable, Func<RuntimeSession> reserveSession, List<YamlMappingNode> nodes, string firstConfig, CancellationToken token)
     {
         var refused = new List<string>();
         var complete = false;
@@ -141,7 +153,7 @@ internal sealed partial class CoreNodeScreen
             var path = Path.Combine(session.DirectoryPath, "config.yaml");
             for (int start = 0, checks = 0; start < nodes.Count && checks < MaxChecks; checks++)
             {
-                await File.WriteAllTextAsync(path, Write(nodes.Skip(start)), new UTF8Encoding(false), token).ConfigureAwait(false);
+                await File.WriteAllTextAsync(path, start == 0 ? firstConfig : Write(nodes.Skip(start)), new UTF8Encoding(false), token).ConfigureAwait(false);
                 var outcome = await TestCheckAsync(executable, session.DirectoryPath, path, token).ConfigureAwait(false);
                 if (outcome.Accepted) { complete = true; break; }
                 // Unrecognised errors, a timed-out subprocess, malformed index,
