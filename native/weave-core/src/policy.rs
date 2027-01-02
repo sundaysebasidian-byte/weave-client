@@ -297,6 +297,11 @@ impl Policy {
                     network = Some(Network::parse(proto.strip_suffix(')').ok_or(bad)?).ok_or(bad)?);
                     ("DST-PORT", ports.strip_suffix("))").ok_or(bad)?, *label)
                 }
+                ["AND", "((DST-PORT", ports, "(NETWORK", proto, label] => {
+                    let proto = proto.strip_suffix("))").ok_or(bad)?;
+                    network = Some(Network::parse(proto).ok_or(bad)?);
+                    ("DST-PORT", ports.strip_suffix(')').ok_or(bad)?, *label)
+                }
                 ["MATCH", label] => ("MATCH", "", *label),
                 ["IP-CIDR" | "IP-CIDR6", value, label, "no-resolve"] => (parts[0], *value, *label),
                 [kind, value, label] if *kind != "MATCH" => (*kind, *value, *label),

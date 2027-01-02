@@ -1,0 +1,23 @@
+name: Weave Core offline policy compatibility
+on:
+  push:
+    branches: ['ci/weave-core-policy-order-20270102']
+    paths: ['native/weave-core/src/policy.rs', 'native/weave-core/tests/policy.rs', '.github/workflows/weave-core-policy-order-qa.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  policy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check exact native pure policy parser
+        working-directory: native/weave-core
+        run: |
+          rustc --version
+          cargo fmt --check
+          cargo test --release --offline --locked --test policy

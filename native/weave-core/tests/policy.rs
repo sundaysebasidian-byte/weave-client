@@ -171,3 +171,53 @@ fn deep_groups_are_compiled_iteratively() {
     assert!(p.select("g8192", "DIRECT").unwrap());
     assert_eq!(p.route("second.test", 1), Some("DIRECT"));
 }
+
+#[test]
+fn generated_port_transport_conjunction_matches_existing_order() {
+    use weave_core::Network;
+    let canonical = Policy::compile(
+        "DOMAIN,first.test,DIRECT\nAND,((NETWORK,UDP),(DST-PORT,1/443/1000-1003/65535)),REJECT\nMATCH,DIRECT",
+    )
+    .unwrap();
+    let generated = Policy::compile(
+        "DOMAIN,first.test,DIRECT\nAND,((DST-PORT,1/443/1000-1003/65535),(NETWORK,UDP)),REJECT\nMATCH,DIRECT",
+    )
+    .unwrap();
+    for host in ["first.test", "other.test", "127.0.0.1", "::1"] {
+        for network in [Network::Tcp, Network::Udp] {
+            for port in [
+                1, 2, 442, 443, 444, 999, 1000, 1001, 1002, 1003, 1004, 65534, 65535,
+            ] {
+                assert_eq!(
+                    generated.route_network(host, port, network),
+                    canonical.route_network(host, port, network),
+                    "{host}:{port} {network:?}"
+                );
+            }
+        }
+    }
+    assert_eq!(
+        generated.route_network("other.test", 443, Network::Udp),
+        Some("REJECT")
+    );
+    assert_eq!(
+        generated.route_network("other.test", 443, Network::Tcp),
+        Some("DIRECT")
+    );
+    assert_eq!(
+        generated.route_network("first.test", 443, Network::Udp),
+        Some("DIRECT")
+    );
+    for line in [
+        "AND,((DST-PORT,443),(NETWORK,UDP),REJECT",
+        "AND,((DST-PORT,443),(NETWORK,SCTP)),REJECT",
+        "AND,((DST-PORT,0),(NETWORK,UDP)),REJECT",
+        "AND,((DST-PORT,443-80),(NETWORK,UDP)),REJECT",
+        "AND,((DST-PORT,443),(NETWORK,UDP),(DOMAIN,x.test)),REJECT",
+    ] {
+        assert!(
+            Policy::compile(&format!("{line}\nMATCH,DIRECT")).is_err(),
+            "{line}"
+        );
+    }
+}
