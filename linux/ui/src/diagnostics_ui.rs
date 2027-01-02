@@ -1,6 +1,6 @@
 //! Native local diagnostic panel. Reports are generated from fixed enums only.
 use gtk::{gdk, gio, glib, prelude::*};
-use crate::core_custody;
+use crate::{core_custody, config_preview_file};
 use std::{cell::{Cell, RefCell}, rc::Rc};
 use weave_linux_foundation::diagnostics::{DiagnosticEvent, DisplayKind, Journal, PreferenceHealth, RendererKind};
 
@@ -17,6 +17,8 @@ pub struct Diagnostics {
     core_check: gtk::Button,
     preview_status: gtk::Label,
     preview_button: gtk::Button,
+    file_button: gtk::Button,
+    file_dialog: Rc<RefCell<Option<gtk::FileChooserNative>>>,
 }
 struct Data {
     journal: Journal,
@@ -56,11 +58,16 @@ impl Diagnostics {
         page.append(&custody);
         let preview=super::card(10);
         preview.append(&super::section_title("离线配置预览"));
-        preview.append(&super::label("仅预览内置隔离示例，不载入用户文件，不保存或启用配置。", "muted"));
+        preview.append(&super::label("仅支持内置示例或同格式本地直连模板（不超过 256 字节）；不支持订阅、节点、凭据或通用 YAML。不会保存或启用配置；系统文件选择器可能保留最近访问记录。", "muted"));
         let preview_status=super::label("尚未预览。", "muted");
         preview_status.set_selectable(true);
         let preview_button=gtk::Button::with_label("预览内置配置 (Alt+P)");
-        preview.append(&preview_button);
+        let file_button=gtk::Button::with_label("选择本地配置 (Alt+O)");
+        let preview_actions=gtk::Box::new(gtk::Orientation::Horizontal,8);
+        preview_actions.set_homogeneous(true);
+        preview_actions.append(&preview_button);
+        preview_actions.append(&file_button);
+        preview.append(&preview_actions);
         preview.append(&preview_status);
         page.append(&preview);
         let history = super::card(10);
@@ -82,7 +89,8 @@ impl Diagnostics {
         history.append(&feedback);
         page.append(&history);
         let handle = Self { data, environment, recent, feedback, copy, clear,
-            core_state: Rc::new(Cell::new(None)), core_status, core_check, preview_status, preview_button };
+            core_state: Rc::new(Cell::new(None)), core_status, core_check, preview_status, preview_button,
+            file_button,file_dialog:Rc::new(RefCell::new(None)) };
         {
             let h=handle.clone();
             handle.core_check.connect_clicked(move |_| h.check_core());
@@ -90,6 +98,10 @@ impl Diagnostics {
         {
             let h=handle.clone();
             handle.preview_button.connect_clicked(move |_| h.preview_fixture());
+        }
+        {
+            let h=handle.clone();
+            handle.file_button.connect_clicked(move |_| h.choose_local_preview());
         }
         {
             let h = handle.clone();
@@ -163,6 +175,7 @@ impl Diagnostics {
         }
     }
     fn preview_fixture(&self) {
+        if !self.preview_button.is_sensitive() { return; }
         use weave_linux_foundation::fixture_config::FixtureConfig;
         let raw=FixtureConfig::from_port(19990).expect("fixed example port").encode();
         let valid=self.render_fixture_preview(raw.as_bytes());
@@ -173,6 +186,64 @@ impl Diagnostics {
         }
     }
     pub fn activate_preview(&self) { self.preview_button.emit_clicked(); }
+    pub fn activate_file_preview(&self) { self.file_button.emit_clicked(); }
+    fn finish_file_preview(&self, result: config_preview_file::State) {
+        use config_preview_file::State;
+        let (message, marker)=match result {
+            State::Verified(value)=>(format!("本地直连模板格式已核验\n监听：127.0.0.1:{}\n模式：直连；局域网、IPv6、TUN、DNS 均关闭。\n未运行、未保存、未检测网络。",value.port()),"verified"),
+            State::UnsupportedFormat=>("不支持此配置格式；仅接受同格式、不含凭据的直连模板。未运行、未保存。".into(),"unsupported"),
+            State::TooLarge=>("文件超过 256 字节；未预览、未运行、未保存。".into(),"too-large"),
+            State::UnsafeFile=>("无法确认安全的本地普通文件；未预览、未运行、未保存。".into(),"unsafe-file"),
+            State::Unreadable=>("无法读取本地文件；未预览、未运行、未保存。".into(),"unreadable"),
+        };
+        self.preview_status.set_text(&message);
+        self.preview_button.set_sensitive(true);
+        self.file_button.set_sensitive(true);
+        if std::env::var_os("WEAVE_UI_SMOKE").is_some() {
+            assert_eq!(self.preview_status.text().as_str(),message);
+            assert!(!self.report().contains("TEST_ONLY"));
+            eprintln!("WEAVE_CONFIG_FILE_PREVIEW_RESULT {marker}");
+        }
+    }
+    fn choose_local_preview(&self) {
+        if !self.file_button.is_sensitive() || self.file_dialog.borrow().is_some() {return;}
+        let parent=self.file_button.root().and_then(|root| root.downcast::<gtk::Window>().ok());
+        let dialog=gtk::FileChooserNative::new(Some("选择本地配置文件"),parent.as_ref(),gtk::FileChooserAction::Open,Some("预览"),Some("取消"));
+        dialog.set_modal(true);
+        dialog.set_select_multiple(false);
+        self.file_button.set_sensitive(false);
+        self.preview_button.set_sensitive(false);
+        self.preview_status.set_text("请选择同格式本地直连模板。");
+        let h=self.clone();
+        dialog.connect_response(move |chooser,response| {
+            let selected=if response==gtk::ResponseType::Accept { chooser.file() } else {None};
+            chooser.hide();
+            h.file_dialog.borrow_mut().take();
+            if response!=gtk::ResponseType::Accept {
+                h.preview_status.set_text("已取消；未读取、未运行、未保存。");
+                h.preview_button.set_sensitive(true);
+                h.file_button.set_sensitive(true);
+                if std::env::var_os("WEAVE_UI_SMOKE").is_some() {
+                    eprintln!("WEAVE_CONFIG_FILE_PREVIEW_RESULT cancelled");
+                }
+                return;
+            }
+            // No GIO content access, URI fetch, directory traversal or raw path display.
+            let Some(path)=selected.filter(|file| file.is_native()).and_then(|file|file.path()) else {
+                h.finish_file_preview(config_preview_file::State::UnsafeFile);
+                return;
+            };
+            h.preview_status.set_text("正在读取有限的本地模板…");
+            let task=h.clone();
+            glib::MainContext::default().spawn_local(async move {
+                let result=gio::spawn_blocking(move || config_preview_file::preview_local(&path)).await
+                    .unwrap_or(config_preview_file::State::Unreadable);
+                task.finish_file_preview(result);
+            });
+        });
+        *self.file_dialog.borrow_mut()=Some(dialog.clone());
+        dialog.show();
+    }
     pub fn verify_preview_adverse(&self) {
         use weave_linux_foundation::fixture_config::FixtureConfig;
         let good=FixtureConfig::from_port(19990).unwrap().encode();

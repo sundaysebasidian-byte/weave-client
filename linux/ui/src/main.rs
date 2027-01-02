@@ -6,6 +6,7 @@ use weave_linux_foundation::{DesktopState, Effect, Event, Phase, ProfileId, Requ
 mod catalog_ui;
 mod diagnostics_ui;
 mod core_custody;
+mod config_preview_file;
 mod tray_ui;
 mod motion_ui;
 use weave_linux_foundation::diagnostics::{DiagnosticEvent, DisplayKind, PreferenceHealth};
@@ -546,6 +547,16 @@ fn build(app: &gtk::Application) {
     }
     app.add_action(&action);
     app.set_accels_for_action("app.fixture-preview", &["<Alt>p"]);
+    let action=gio::SimpleAction::new("local-config-preview",None);
+    {
+        let stack=stack.clone();
+        let diagnostics=diagnostics.clone();
+        action.connect_activate(move |_,_| {
+            if stack.visible_child_name().as_deref()==Some("diagnostics") { diagnostics.activate_file_preview(); }
+        });
+    }
+    app.add_action(&action);
+    app.set_accels_for_action("app.local-config-preview", &["<Alt>o"]);
     let spacer = gtk::Box::new(gtk::Orientation::Vertical, 0);
     spacer.set_vexpand(true);
     sidebar.append(&spacer);

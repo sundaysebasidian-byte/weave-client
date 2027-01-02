@@ -8,7 +8,7 @@ cleanup() {
   rm -rf -- "$work"
 }
 trap cleanup EXIT
-export XDG_CONFIG_HOME="$work/config" GDK_BACKEND=x11 WEAVE_SMOKE_ROOT="$work"
+export XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" XDG_CACHE_HOME="$work/cache" GSETTINGS_BACKEND=memory GDK_BACKEND=x11 WEAVE_SMOKE_ROOT="$work"
 (umask 077; printf '%s\n' 'WEAVE_LINUX_SYNTHETIC_TEST_ONLY' >"$work/test-only")
 env -u GSK_RENDERER WEAVE_UI_SMOKE=config-preview "$binary" >"$work/preview.log" 2>&1 &
 pid=$!
@@ -50,3 +50,90 @@ if command -v import >/dev/null && command -v convert >/dev/null; then
   echo WEAVE_CONFIG_PREVIEW_SCREEN_END
 fi
 echo "WEAVE_CONFIG_PREVIEW_OS_INPUT_OK Alt+P unchanged-local-state"
+
+# Actual native chooser journey. Only fresh, non-secret synthetic data is used.
+valid="$work/weave-valid-template.yaml"
+bad="$work/weave-unsupported-template.yaml"
+large="$work/weave-oversize-template.yaml"
+cat >"$valid" <<'YAML'
+mixed-port: 42424
+allow-lan: false
+bind-address: 127.0.0.1
+mode: direct
+log-level: error
+ipv6: false
+tun:
+  enable: false
+dns:
+  enable: false
+YAML
+cat "$valid" >"$bad"
+printf '%s\n' 'secret: TEST_ONLY' >>"$bad"
+head -c 257 /dev/zero | tr '\000' x >"$large"
+input_before="$(sha256sum "$valid" "$bad" "$large")"
+app_state() {
+  if [[ -d "$XDG_CONFIG_HOME/weave-linux-prototype" ]]; then
+    find "$XDG_CONFIG_HOME/weave-linux-prototype" -type f -print0 | sort -z | xargs -0 -r sha256sum
+  else
+    printf 'no-app-config-directory\n'
+  fi
+}
+app_before="$(app_state)"
+open_chooser() {
+  xdotool windowfocus "$window"
+  xdotool key --clearmodifiers alt+o
+  chooser=''
+  for _ in $(seq 1 80); do
+    chooser="$(xdotool search --onlyvisible --name '^选择本地配置文件$' 2>/dev/null | head -n1 || true)"
+    [[ -n "$chooser" ]] && break
+    kill -0 "$pid"
+    sleep .1
+  done
+  test -n "$chooser"
+  xdotool windowfocus "$chooser"
+}
+wait_result() {
+  local expected="$1"
+  for _ in $(seq 1 80); do
+    if grep -Fxq "WEAVE_CONFIG_FILE_PREVIEW_RESULT $expected" "$work/preview.log"; then return 0; fi
+    kill -0 "$pid"
+    sleep .1
+  done
+  cat "$work/preview.log"
+  return 1
+}
+select_file() {
+  local path="$1" expected="$2"
+  open_chooser
+  xdotool key --clearmodifiers ctrl+l
+  sleep .2
+  xdotool type --clearmodifiers --delay 1 -- "$path"
+  xdotool key --clearmodifiers Return
+  # Some GTK versions move back to the file list on the first Enter.
+  # Only activate the same still-visible chooser, and only if no result arrived.
+  sleep .6
+  if ! grep -Fxq "WEAVE_CONFIG_FILE_PREVIEW_RESULT $expected" "$work/preview.log" &&
+     xdotool search --onlyvisible --name '^选择本地配置文件$' 2>/dev/null | grep -Fxq "$chooser"; then
+    xdotool windowfocus "$chooser"
+    xdotool key --clearmodifiers Return
+  fi
+  wait_result "$expected"
+}
+select_file "$valid" verified
+select_file "$bad" unsupported
+select_file "$large" too-large
+open_chooser
+xdotool key --clearmodifiers Escape
+wait_result cancelled
+test "$(app_state)" = "$app_before"
+test "$(sha256sum "$valid" "$bad" "$large")" = "$input_before"
+for forbidden in TEST_ONLY "$valid" "$bad" "$large"; do
+  if grep -Fq "$forbidden" "$work/preview.log"; then
+    echo 'unexpected raw input in application output' >&2
+    exit 1
+  fi
+done
+# Desktop chooser history is isolated in this disposable XDG_DATA_HOME.
+# Weave does not manage or purge a real user's desktop recent-file list.
+grep '^WEAVE_CONFIG_FILE_PREVIEW_RESULT ' "$work/preview.log"
+echo 'WEAVE_CONFIG_FILE_PREVIEW_NATIVE_GREEN actual-chooser verified-unsupported-oversize-cancel unchanged-input-and-app-state'
