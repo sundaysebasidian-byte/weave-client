@@ -86,7 +86,7 @@ public static class TransportTlsOwnerFixture
                 Require(await close.WaitAsync(token), "close failed");
                 Console.WriteLine("TLS_DUPLEX_OWNER_COPY_GREEN bytes=" + count);
             }
-            Refused(() => owner.Read(1), false);
+            Refused(() => owner.Read(1, token), false);
             Refused(() => owner.Write(new byte[1], token), false);
         }
         finally
