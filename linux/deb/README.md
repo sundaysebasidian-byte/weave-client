@@ -7,3 +7,31 @@ The package builder derives its Depends field through the distribution's actual 
 An official pinned Debian image contains only standard runtime and validation packages. In a disposable, external-network-disabled container, root is used solely for dpkg installation/removal and preparation of a private unprivileged account. The actual application executes as that account in separate private XDG/D-Bus/X11 sessions. The test validates the installed package bytes and local metadata, actual launcher and visible desktop window, distinct actual old-to-new binary upgrade, original synthetic local catalog/appearance bytes preserved, and package-owned files removed on uninstall with private data retained. Three same-renderer native startup/idle resource samples per candidate are recorded; they are not physical GPU or production VPN performance claims. No package artifact is publicly uploaded.
 
 References: [Debian dpkg-shlibdeps](https://manpages.debian.org/bookworm/dpkg-dev/dpkg-shlibdeps.1.en.html), [dpkg-deb](https://manpages.debian.org/bookworm/dpkg/dpkg-deb.1.en.html), [Freedesktop AppStream metadata](https://www.freedesktop.org/software/appstream/docs/sect-Metadata-Application.html), [metadata validation](https://www.freedesktop.org/software/appstream/docs/chap-Validation.html). The actual AppStream metadata is checked offline inside the test image, and the application metadata explicitly identifies the development preview.
+
+### Exact private package/source concordance
+
+The prior development upgrade fixture predates these Debian packaging templates.
+Its historical binary source and icon/license are taken from that exact earlier
+source, while the current packaging metadata wraps it for the isolated upgrade
+test. BUILD-ID now records these two source identities separately, along with
+the literal source epoch and binary SHA-256. The current package has the same
+binary and packaging source, while the previous fixture has a different binary
+source but the same current wrapper. It is not a claim of a historical released
+Debian package.
+
+Each architecture's existing native package job now independently stages each
+of the already-built previous/current ELF inputs twice, normalizing filesystem
+owner/mode/mtime and explicit source epoch. The two .deb outputs per exact
+input must be byte-identical. This is repeated **packaging**, not an independent
+reproducible Rust build or a cross-machine reproducibility guarantee. The
+package verifier reads the ar/tar contents without extracting or executing
+anything, checks exact six-file payload and directory roster, root ownership,
+modes, timestamps, binary bytes/ELF architecture, exact current packaging
+metadata and binary-source icon/license, complete BUILD-ID and MD5 compatibility
+manifest. SHA-256 binds the input binary and final package; MD5 is not a security
+signature. A deliberately mismatched source ID must fail. Actual isolated
+dpkg install/upgrade verifies the installed identity and preserves existing
+local data; generic helper, core, service, extension or credential payloads
+are not admitted. All existing private package/optional-core acceptance gates
+remain. The repeat files are discarded after exact comparison; no public
+binary upload, signing key, repository feed or distribution is added.

@@ -137,6 +137,7 @@ for deb in /fixture/previous.deb /fixture/current.deb; do
 done
 version() { dpkg-query -W -f '${Version}' "$pkg"; }
 verify_package() {
+  local deb="$1"
   test -x /usr/bin/weave-linux-desktop
   echo "WEAVE_DEB_VERIFY version=$(version) executable=$(stat -c '%a %s' /usr/bin/weave-linux-desktop)"
   (cd /; md5sum --check "/var/lib/dpkg/info/$pkg.md5sums")
@@ -153,6 +154,11 @@ verify_package() {
   grep -Fq "GNU GENERAL PUBLIC LICENSE" "$doc/copyright"
   expected="$(sed -n 's/^binary_sha256=//p' "$identity")"
   test "$(sha256sum /usr/bin/weave-linux-desktop | awk '{print $1}')" = "$expected"
+  cmp <(dpkg-deb --fsys-tarfile "$deb" | tar -xOf - "./usr/share/$pkg/BUILD-ID") "$identity"
+  test "$(sed -n 's/^architecture=//p' "$identity")" = "$(dpkg --print-architecture)"
+  [[ "$(sed -n 's/^source=//p' "$identity")" =~ ^[a-f0-9]{40}$ ]]
+  [[ "$(sed -n 's/^packaging_source=//p' "$identity")" =~ ^[a-f0-9]{40}$ ]]
+  [[ "$(sed -n 's/^source_date_epoch=//p' "$identity")" =~ ^[0-9]+$ ]]
   cat "$identity"
 }
 run_user() {
@@ -163,7 +169,9 @@ run_user() {
 dpkg -i /fixture/previous.deb
 echo "WEAVE_DEB_INSTALLED_OLD version=$(version)"
 test "$(version)" = '0.1.0~ci1'
-verify_package
+verify_package /fixture/previous.deb
+old_source="$(sed -n 's/^source=//p' "$identity")"
+old_packaging_source="$(sed -n 's/^packaging_source=//p' "$identity")"
 old_sha="$(sha256sum /usr/bin/weave-linux-desktop | awk '{print $1}')"
 run_user old
 prefs="$work/config/weave-linux-prototype/preferences"
@@ -173,9 +181,13 @@ sha256sum "$prefs" "$catalog" >"$work/private-before.sha256"
 dpkg -i /fixture/current.deb
 echo "WEAVE_DEB_INSTALLED_NEW version=$(version)"
 test "$(version)" = '0.1.0~ci2'
-verify_package
+verify_package /fixture/current.deb
 new_sha="$(sha256sum /usr/bin/weave-linux-desktop | awk '{print $1}')"
 test "$new_sha" != "$old_sha"
+test "$(sed -n 's/^source=//p' "$identity")" != "$old_source"
+test "$(sed -n 's/^packaging_source=//p' "$identity")" = "$old_packaging_source"
+test "$(sed -n 's/^source=//p' "$identity")" = "$old_packaging_source"
+echo WEAVE_DEB_INSTALLED_PROVENANCE_OK distinct-binary-sources exact-shared-packaging-source
 sha256sum --check "$work/private-before.sha256"
 run_user new
 sha256sum --check "$work/private-before.sha256"

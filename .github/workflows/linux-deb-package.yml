@@ -29,6 +29,7 @@ jobs:
         run: |
           bash -n linux/deb/build-deb.sh
           bash -n linux/deb/run-package.sh
+          python3 -B -c 'import ast; ast.parse(open("linux/deb/verify-deb.py").read())'
           bash -n linux/core-custody/run-custody.sh
           bash -n linux/core-custody/run-validation.sh
           bash -n linux/core-custody/run-installed-ui.sh
@@ -65,9 +66,29 @@ jobs:
       - name: Construct two ephemeral development packages from actual ELF dependency metadata
         run: |
           base=d7530010142a66e29dab81921f9aba500298d256
-          SOURCE_DATE_EPOCH="$(git show -s --format=%ct "$base")" bash linux/deb/build-deb.sh "$RUNNER_TEMP/weave-package/previous" "$RUNNER_TEMP/weave-prior-release" "$base" ci1 "$RUNNER_TEMP/weave-package/previous.deb"
-          SOURCE_DATE_EPOCH="$(git show -s --format=%ct HEAD)" bash linux/deb/build-deb.sh "$RUNNER_TEMP/weave-package/current" "$GITHUB_WORKSPACE" "$(git rev-parse HEAD)" ci2 "$RUNNER_TEMP/weave-package/current.deb"
-          install -m 755 linux/deb/run-package.sh "$RUNNER_TEMP/weave-package/run-package.sh"
+          packaging="$(git rev-parse HEAD)"
+          prior_epoch="$(git show -s --format=%ct "$base")"
+          current_epoch="$(git show -s --format=%ct HEAD)"
+          out="$RUNNER_TEMP/weave-package"
+          prior="$RUNNER_TEMP/weave-prior-release"
+          SOURCE_DATE_EPOCH="$prior_epoch" bash linux/deb/build-deb.sh "$out/previous" "$prior" "$base" "$packaging" ci1 "$out/previous.deb"
+          SOURCE_DATE_EPOCH="$current_epoch" bash linux/deb/build-deb.sh "$out/current" "$GITHUB_WORKSPACE" "$packaging" "$packaging" ci2 "$out/current.deb"
+          # Same exact already-built ELF, source inputs and metadata; independent
+          # staging directories, not a second independent Rust compilation.
+          SOURCE_DATE_EPOCH="$prior_epoch" bash linux/deb/build-deb.sh "$out/previous" "$prior" "$base" "$packaging" ci1 "$out/previous.repeat.deb"
+          SOURCE_DATE_EPOCH="$current_epoch" bash linux/deb/build-deb.sh "$out/current" "$GITHUB_WORKSPACE" "$packaging" "$packaging" ci2 "$out/current.repeat.deb"
+          cmp "$out/previous.deb" "$out/previous.repeat.deb"
+          cmp "$out/current.deb" "$out/current.repeat.deb"
+          echo "WEAVE_DEB_REPEAT_PACKAGING_GREEN same-pinned-binary-metadata both-versions byte-identical"
+          python3 -B linux/deb/verify-deb.py "$out/previous" "$prior" "$GITHUB_WORKSPACE" "$base" "$packaging" ci1 "$prior_epoch" "$out/previous.deb"
+          python3 -B linux/deb/verify-deb.py "$out/current" "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE" "$packaging" "$packaging" ci2 "$current_epoch" "$out/current.deb"
+          if python3 -B linux/deb/verify-deb.py "$out/current" "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE" "$base" "$packaging" ci2 "$current_epoch" "$out/current.deb" >"$out/wrong-source.log" 2>&1; then
+            echo "mismatched binary source identity accepted" >&2; exit 1
+          fi
+          grep -Fq 'archive content mismatch: usr/share/weave-linux-prototype/BUILD-ID' "$out/wrong-source.log"
+          echo "WEAVE_DEB_WRONG_SOURCE_REFUSED exact-provenance-mismatch"
+          rm -- "$out/previous.repeat.deb" "$out/current.repeat.deb"
+          install -m 755 linux/deb/run-package.sh "$out/run-package.sh"
       - name: Prepare pinned official Debian runtime
         run: docker build -t weave-deb-test-local linux/deb
       - name: Actual package manager install, rootless desktop launch, distinct upgrade, uninstall

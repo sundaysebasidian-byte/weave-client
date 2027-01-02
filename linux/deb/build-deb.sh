@@ -1,20 +1,23 @@
 #!/usr/bin/env bash
 # CI-only: construct a development .deb from an exact local default-feature ELF.
 set -euo pipefail
-if [[ "$#" != 5 ]]; then
-  echo "Usage: build-deb.sh BINARY SOURCE_ROOT SOURCE_SHA ci1|ci2 OUTPUT.deb" >&2
+export LC_ALL=C TZ=UTC
+umask 022
+if [[ "$#" != 6 ]]; then
+  echo "Usage: build-deb.sh BINARY SOURCE_ROOT BINARY_SOURCE_SHA PACKAGING_SOURCE_SHA ci1|ci2 OUTPUT.deb" >&2
   exit 2
 fi
 binary="$(realpath "$1")"
 source="$(realpath "$2")"
 commit="$3"
-stage="$4"
-output="$(realpath -m "$5")"
+packaging_commit="$4"
+stage="$5"
+output="$(realpath -m "$6")"
 here="$(cd "$(dirname "$0")" && pwd)"
 test -f "$binary" && test -x "$binary"
 test -f "$source/LICENSE"
 test ! -e "$output"
-[[ "$commit" =~ ^[a-f0-9]{40}$ ]]
+[[ "$commit" =~ ^[a-f0-9]{40}$ && "$packaging_commit" =~ ^[a-f0-9]{40}$ ]]
 case "$stage" in ci1|ci2) ;; *) exit 2;; esac
 arch="$(dpkg --print-architecture)"
 case "$arch" in amd64|arm64) ;; *) echo "unsupported development architecture" >&2; exit 2;; esac
@@ -43,7 +46,7 @@ COPY
 printf '\n' >>"$root/usr/share/doc/weave-linux-prototype/copyright"
 cat "$source/LICENSE" >>"$root/usr/share/doc/weave-linux-prototype/copyright"
 sha="$(sha256sum "$root/usr/bin/weave-linux-desktop" | awk '{print $1}')"
-printf 'source=%s\nversion=%s\narchitecture=%s\nbinary_sha256=%s\n' "$commit" "$version" "$arch" "$sha" >"$root/usr/share/weave-linux-prototype/BUILD-ID"
+printf 'source=%s\npackaging_source=%s\nsource_date_epoch=%s\nversion=%s\narchitecture=%s\nbinary_sha256=%s\n' "$commit" "$packaging_commit" "$epoch" "$version" "$arch" "$sha" >"$root/usr/share/weave-linux-prototype/BUILD-ID"
 # dpkg-shlibdeps uses the installed official shared-library symbols metadata.
 cat >"$work/debian/control" <<'SRC'
 Source: weave-linux-prototype
@@ -80,9 +83,11 @@ CONTROL
 (cd "$root"; find usr -type f -print0 | sort -z | xargs -0 md5sum > DEBIAN/md5sums)
 desktop-file-validate "$root/usr/share/applications/io.weave.client.linux.prototype.desktop"
 mkdir -p "$(dirname "$output")"
+# Normalize every staged file and directory rather than rely on build wall time.
+find "$root" -exec touch -h -d "@$epoch" {} +
 dpkg-deb --root-owner-group --build "$root" "$output"
 test "$(dpkg-deb -f "$output" Version)" = "$version"
 test "$(dpkg-deb -f "$output" Architecture)" = "$arch"
 dpkg-deb -c "$output"
-echo "WEAVE_DEB_BUILT source=$commit arch=$arch version=$version binary_bytes=$(stat -c %s "$binary") package_bytes=$(stat -c %s "$output") binary_sha256=$sha"
+echo "WEAVE_DEB_BUILT source=$commit packaging_source=$packaging_commit source_date_epoch=$epoch arch=$arch version=$version binary_bytes=$(stat -c %s "$binary") package_bytes=$(stat -c %s "$output") binary_sha256=$sha"
 sha256sum "$output"
