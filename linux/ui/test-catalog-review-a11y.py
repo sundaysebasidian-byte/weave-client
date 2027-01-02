@@ -1,7 +1,7 @@
 """Actual local GTK/AT-SPI catalog journey. Only isolated synthetic labels."""
 import importlib.util
 from pathlib import Path
-import hashlib, json, os, stat, subprocess, sys, time, statistics
+import base64, hashlib, json, os, stat, subprocess, sys, time, statistics
 import pyatspi
 
 spec=importlib.util.spec_from_file_location("baseline_native_a11y",Path(__file__).with_name("test-a11y.py"))
@@ -54,24 +54,139 @@ def visible_button(name):
     return qa.button(name)
 def press(name):
     visible_button(name);qa.activate(name)
-def select_label(name):
-    label=qa.wait_for(lambda:qa.match(name),f"actual visible label row {name}")
-    # Use the row's actual screen extents, only on this task's private X server.
-    role=label
-    while role.parent is not None and role.getRole()!=pyatspi.ROLE_LIST_ITEM:
-        if role.getRole() in (pyatspi.ROLE_LIST,pyatspi.ROLE_FRAME,pyatspi.ROLE_WINDOW):break
-        role=role.parent
-    selected=None
-    if role.getRole()==pyatspi.ROLE_LIST_ITEM:
+def catalog_row(name):
+    # The actual named selectable item, not its nested label or filtered index.
+    rows=[n for n in qa.nodes() if n.getRole()==pyatspi.ROLE_LIST_ITEM
+          and n.name==name and qa.showing(n)]
+    assert len(rows)<=1, "ambiguous visible native row "+name
+    return rows[0] if rows else None
+
+def selected_row(name):
+    row=catalog_row(name)
+    if row is None:return None
+    selected=qa.state(row,pyatspi.STATE_SELECTED)
+    if not selected:
         try:
-            selected=role.parent.querySelection().selectChild(role.getIndexInParent())
+            sel=row.parent.querySelection()
+            selected=any(sel.getSelectedChild(i).name==name and
+                         sel.getSelectedChild(i).getRole()==pyatspi.ROLE_LIST_ITEM
+                         for i in range(sel.nSelectedChildren))
         except Exception:pass
-    if not selected or text_for("本地展示名称")!=name:
-        c=label.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
-        assert c.width>0 and c.height>0
-        subprocess.run(["xdotool","mousemove",str(c.x+c.width//2),str(c.y+c.height//2),"click","1"],check=True)
-    qa.wait_for(lambda:text_for("本地展示名称")==name,"selected native identity "+name)
-    qa.expect_sensitive("重命名",True)
+    entry=qa.match("本地展示名称",pyatspi.ROLE_TEXT)
+    rename=qa.match("重命名",pyatspi.ROLE_PUSH_BUTTON)
+    remove=qa.match("移除选中",pyatspi.ROLE_PUSH_BUTTON)
+    if not (selected and entry is not None and rename is not None and remove is not None):return None
+    value=entry.queryText()
+    if (value.getText(0,value.characterCount)==name and
+        qa.state(rename,pyatspi.STATE_SENSITIVE) and qa.state(remove,pyatspi.STATE_SENSITIVE)):
+        return row
+    return None
+
+def observed_selected(name, seconds=1.0):
+    deadline=time.monotonic()+seconds
+    while time.monotonic()<deadline:
+        try:
+            row=selected_row(name)
+            if row is not None:return row
+        except Exception:pass
+        time.sleep(.08)
+    return None
+
+def rect(node, coords=pyatspi.DESKTOP_COORDS):
+    r=node.queryComponent().getExtents(coords)
+    return (r.x,r.y,r.width,r.height)
+
+def window_rect():
+    got=subprocess.check_output(["xdotool","getwindowgeometry","--shell",window],text=True,timeout=5)
+    values=dict(x.split("=",1) for x in got.splitlines() if "=" in x)
+    assert values["WINDOW"]==window
+    return tuple(int(values[k]) for k in ("X","Y","WIDTH","HEIGHT"))
+
+def overlap(a,b):
+    x=max(a[0],b[0]);y=max(a[1],b[1])
+    r=min(a[0]+a[2],b[0]+b[2]);d=min(a[1]+a[3],b[1]+b[3])
+    return (x,y,r-x,d-y) if r>x and d>y else None
+
+def row_point(name):
+    row=catalog_row(name)
+    if row is None:return None
+    bounds=rect(row);win=window_rect()
+    if bounds[2]<=0 or bounds[3]<=0:return None
+    area=overlap(bounds,win)
+    parent=row.parent
+    # The item and scroll viewport must both contain the proposed point.
+    while parent is not None and parent.getRole() not in (pyatspi.ROLE_FRAME,pyatspi.ROLE_WINDOW):
+        if parent.getRole()==pyatspi.ROLE_SCROLL_PANE:
+            area=overlap(area,rect(parent)) if area else None
+            break
+        parent=parent.parent
+    if not area or min(area[2:])<8:return None
+    x=area[0]+area[2]//2;y=area[1]+area[3]//2
+    return (bounds,win,area,(x-win[0],y-win[1]))
+
+def focused_named_row(name):
+    actual=qa.focused()
+    while actual is not None:
+        if actual.getRole()==pyatspi.ROLE_LIST_ITEM:
+            return actual.name==name
+        if actual.getRole() in (pyatspi.ROLE_FRAME,pyatspi.ROLE_WINDOW):break
+        actual=actual.parent
+    return False
+
+def select_label(name):
+    row=qa.wait_for(lambda:catalog_row(name),"actual named selectable native row "+name)
+    assert qa.state(row,pyatspi.STATE_SELECTABLE),name
+    if selected_row(name) is not None:return
+    method=None
+    try:
+        # Native accessible selection; acceptance still requires observed
+        # exact row, entry value and actual edit actions.
+        row.parent.querySelection().selectChild(row.getIndexInParent())
+    except Exception:pass
+    if observed_selected(name):method="AT-SPI selection"
+    if method is None:
+        # Wait for the new filter's real rendered row geometry, including
+        # the actual private window and scroll clipping. Never use a stale
+        # nested label center, hard-coded index or off-window click.
+        deadline=time.monotonic()+2.0
+        previous=None
+        while time.monotonic()<deadline:
+            try:point=row_point(name)
+            except Exception:point=None
+            if point is not None and point==previous:
+                bounds,win,area,local=point
+                log("row_native_pointer",name=name,bounds=bounds,window=win,visible=area,relative=local)
+                subprocess.run(["xdotool","windowfocus",window],check=True,timeout=5)
+                subprocess.run(["xdotool","mousemove","--window",window,str(local[0]),str(local[1]),"click","1"],check=True,timeout=5)
+                if observed_selected(name):method="native pointer"
+                break
+            previous=point;time.sleep(.14)
+    if method is None:
+        # Focus only the actual named row; a real keyboard action may select
+        # it. Never send activation to an unverified focused control.
+        row=catalog_row(name)
+        if row is not None:
+            try:row.queryComponent().grabFocus()
+            except Exception:pass
+        time.sleep(.15)
+        if not focused_named_row(name):
+            search=qa.match("筛选本地展示名称",pyatspi.ROLE_TEXT)
+            if search is not None:
+                try:search.queryComponent().grabFocus()
+                except Exception:pass
+            for _ in range(24):
+                if focused_named_row(name):break
+                qa.key(window,"Tab");time.sleep(.09)
+        if focused_named_row(name):
+            for key in ("space","Return"):
+                if not focused_named_row(name):break
+                qa.key(window,key)
+                if observed_selected(name):method="native keyboard";break
+    row=qa.wait_for(lambda:selected_row(name),"selected native identity "+name)
+    assert row.name==name and row.getRole()==pyatspi.ROLE_LIST_ITEM
+    log("actual_named_row_selected",name=name,method=method or "observed native state",
+        role=row.getRoleName(),entryExact=True,editActionsEnabled=True)
+
 def query(value,expected):
     began=time.monotonic()
     edit("筛选本地展示名称",value);count(expected)
@@ -215,7 +330,15 @@ try:
     else:raise AssertionError("unknown test phase")
     done=True
 except Exception:
-    try:capture("failure");qa.dump()
+    try:
+        capture("failure");qa.dump()
+        # Synthetic isolated fixture only, like the existing native chooser
+        # failure witness. Keep a bounded actual visual problem report.
+        shot=subprocess.run(["import","-window",window,"-resize","900x700","-strip","-quality","78","jpeg:-"],capture_output=True,timeout=12)
+        if shot.returncode==0 and 0<len(shot.stdout)<=200000:
+            print("WEAVE_CATALOG_FAILURE_SCREEN_BEGIN",flush=True)
+            print(base64.b64encode(shot.stdout).decode("ascii"),flush=True)
+            print("WEAVE_CATALOG_FAILURE_SCREEN_END",flush=True)
     except Exception:pass
     raise
 finally:

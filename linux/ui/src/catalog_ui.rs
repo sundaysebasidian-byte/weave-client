@@ -198,6 +198,13 @@ fn render(s: &Rc<RefCell<State>>, w: &Widgets) {
         for entry in entries {
             let row = gtk::ListBoxRow::new();
             row.set_widget_name(&format!("weave-catalog-entry-{}",entry.id()));
+            // Name the actual selectable row, not just its nested display
+            // label. Screen-reader and native keyboard selection therefore
+            // target the same stable row identity after filtering.
+            row.set_selectable(true);
+            row.set_focusable(true);
+            row.update_property(&[gtk::accessible::Property::Label(entry.name()),
+                gtk::accessible::Property::Description("选中后可重命名或移除")]);
             let label = super::label(entry.name(), "catalog-row");
             label.set_margin_start(12);
             label.set_margin_end(12);
@@ -940,7 +947,9 @@ impl Harness {
                 w.name.set_text("本地甲");
                 w.add.emit_clicked();
                 assert_eq!(self.names(), ["本地甲"]);
-                w.list.select_row(w.list.row_at_index(0).as_ref());
+                let first_row=w.list.row_at_index(0).expect("first synthetic row widget");
+                assert!(first_row.is_selectable() && first_row.is_focusable());
+                w.list.select_row(Some(&first_row));
                 let id = selected_id(&self.state, w).expect("first synthetic row");
                 let (dir, store) = {
                     let state = self.state.borrow();
