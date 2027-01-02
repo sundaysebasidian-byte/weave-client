@@ -288,8 +288,9 @@ public final class VpnProbe extends Activity {
         }
         try (Socket socket = connect(net, mapped, tcp)) {
             if (burst.length != 0) {
-                long start = System.nanoTime();
                 byte[] recovered = new byte[burst.length];
+                long start = System.nanoTime();
+                socket.getOutputStream().write(42);
                 new DataInputStream(socket.getInputStream()).readFully(recovered);
                 long micros = (System.nanoTime() - start) / 1000;
                 require(Arrays.equals(recovered, burst), "loss recovery content");
@@ -534,7 +535,10 @@ public final class VpnProbe extends Activity {
             Future<?> streams = tasks.submit(() -> {
                 for (int i = 0; i < 2; i++) {
                     Socket client = tcp.accept();
-                    if (burst.length > 0) client.getOutputStream().write(burst);
+                    if (burst.length > 0) {
+                        require(client.getInputStream().read() == 42, "missing loss-test request");
+                        client.getOutputStream().write(burst);
+                    }
                     echo(client);
                 }
                 if (seconds > 0) {
@@ -606,7 +610,7 @@ public final class VpnProbe extends Activity {
             if (burst.length > 0) require(stats[11] >= 6, "three retransmits per family");
             int packets = 14 + seconds * 2;
             int queries = 10 + 4 * (seconds == 0 ? DOMAINS : seconds);
-            long[] expected = {0, 0, 0, 0, sent + 116 + tcpDns, sent + 2 * burst.length + 2 + paused + (seconds > 0 ? seconds + 1 : 0),
+            long[] expected = {0, 0, 0, 0, sent + 116 + tcpDns + (burst.length > 0 ? 2 : 0), sent + 2 * burst.length + 2 + paused + (seconds > 0 ? seconds + 1 : 0),
                 packets, packets, 0, queries};
             require(Arrays.equals(Arrays.copyOf(stats, expected.length), expected), "counts");
         } finally {

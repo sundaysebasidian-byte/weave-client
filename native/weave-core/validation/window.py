@@ -114,11 +114,11 @@ def loss(adapter, engine, port):
             if length:
                 seq = data[start+4:start+8]
                 if seq in dropped[version]:
-                    fixed[version].append((time.monotonic() - dropped[version].pop(seq)) * 1000)
+                    fixed[version].append((time.perf_counter() - dropped[version].pop(seq)) * 1000)
                 else:
                     packets[version] += 1
                     if packets[version] in (1, 4, 7):
-                        dropped[version][seq] = time.monotonic()
+                        dropped[version][seq] = time.perf_counter()
                         return True
         return write(data)
 
