@@ -65,26 +65,55 @@ final class WindowPresence: ObservableObject {
     private var menuBarShown: (() -> Bool)?
     /// SwiftUI's own way to open the main window.
     private var opener: (() -> Void)?
+    private let closeReliefDelay: Duration
+    private let closeReliefAction: @MainActor () -> Void
+    private let closeArtworkAction: @MainActor () -> Void
+    private var closeReliefTask: Task<Void, Never>?
+
+    init(closeReliefDelay: Duration = .seconds(1),
+         closeReliefAction: @escaping @MainActor () -> Void = { WindowPresence.returnFreedMemory() },
+         closeArtworkAction: @escaping @MainActor () -> Void = { MonetArt.release() }) {
+        self.closeReliefDelay = closeReliefDelay
+        self.closeReliefAction = closeReliefAction
+        self.closeArtworkAction = closeArtworkAction
+    }
+
+    private func cancelCloseRelief() {
+        closeReliefTask?.cancel()
+        closeReliefTask = nil
+    }
 
     func shown(_ value: Bool) {
-        if value, closed {
-            closed = false
-            updateDock()
+        if value {
+            cancelCloseRelief()
+            if closed {
+                closed = false
+                updateDock()
+            }
         }
         if visible != value { visible = value }
     }
 
     func close() {
+        // Repeated close notifications belong to the same closed residence.
+        guard !closed else { return }
         visible = false
         closed = true
         startingInMenu = false
-        MonetArt.release()
-        Task {
+        closeArtworkAction()
+        Task { [weak self] in
             // The window is still on its way out while it says that it closes.
-            updateDock()
-            // Once the pages are gone.
-            try? await Task.sleep(for: .seconds(1))
-            Self.returnFreedMemory()
+            self?.updateDock()
+        }
+        // Once the pages are gone, ask the allocator to release their memory.
+        // A rapid reopen must never leave a delayed synchronous allocator pass
+        // waiting to run on the main thread during the next interaction.
+        let delay = closeReliefDelay
+        closeReliefTask = Task { [weak self] in
+            guard (try? await Task.sleep(for: delay)) != nil,
+                  !Task.isCancelled, let self, self.closed else { return }
+            self.closeReliefTask = nil
+            self.closeReliefAction()
         }
     }
 
@@ -111,6 +140,7 @@ final class WindowPresence: ObservableObject {
 
     /// Brings the main window back, whether it was closed, minimised or behind other apps.
     func open() {
+        cancelCloseRelief()
         startingInMenu = false
         // First, so that the pages are there before the window is.
         if closed { closed = false }
