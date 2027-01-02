@@ -58,6 +58,12 @@ pub(super) struct State {
 }
 
 impl State {
+    pub(super) fn trim_memory(&mut self) {
+        self.records = HashSet::new();
+        self.expires = BinaryHeap::new();
+        self.flights.shrink_to_fit();
+    }
+
     fn remove_first(&mut self) {
         let ByExpiry(record) = self.expires.pop().unwrap();
         self.records.remove(record.name.as_ref());

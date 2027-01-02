@@ -51,13 +51,7 @@ impl Names {
             return Some(id);
         }
         if self.hosts.len() == LIMIT {
-            self.leases.retain(|_, lease| {
-                if lease.until <= now {
-                    self.hosts.remove(&lease.name);
-                    return false;
-                }
-                true
-            });
+            self.expire(now);
             if self.hosts.len() == LIMIT {
                 return None;
             }
@@ -77,6 +71,22 @@ impl Names {
         self.hosts.insert(name.clone(), id);
         self.leases.insert(id, Lease { name, until });
         Some(id)
+    }
+
+    fn expire(&mut self, now: Instant) {
+        self.leases.retain(|_, lease| {
+            if lease.until <= now {
+                self.hosts.remove(&lease.name);
+                return false;
+            }
+            true
+        });
+    }
+
+    pub fn trim_memory(&mut self, now: Instant) {
+        self.expire(now);
+        self.hosts.shrink_to_fit();
+        self.leases.shrink_to_fit();
     }
 
     pub fn host(&mut self, ip: IpAddr, now: Instant) -> Option<Host> {

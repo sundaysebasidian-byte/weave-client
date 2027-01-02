@@ -625,3 +625,67 @@ fn rules_only_reload_preserves_matched_idle_tls_but_no_answers() {
         }
     }
 }
+
+#[test]
+fn memory_pressure_frees_idle_tls_and_cache_without_interrupting_a_handshake() {
+    struct Holding(std::sync::Barrier);
+    impl DnsTls for Holding {
+        fn request(
+            &self,
+            endpoint: SocketAddr,
+            host: &str,
+            data: &[u8],
+            deadline: Instant,
+        ) -> io::Result<Box<dyn TlsStream>> {
+            if data.starts_with(b"POST ") {
+                self.0.wait();
+                self.0.wait();
+            }
+            Fixture("").request(endpoint, host, data, deadline)
+        }
+    }
+    let fixture = Arc::new(Holding(std::sync::Barrier::new(2)));
+    let cfg = format!("DNS,127.0.0.1:9443,A,{DOT}\nDNS-POLICY,hold.test,127.0.0.1:9443,A,{DOH}\nDNS-HOST,pin.test,::1\nMATCH,DIRECT");
+    let p = Policy::compile_with_tls(&cfg, Some(fixture.clone())).unwrap();
+    let r = p.resolver().unwrap();
+    for i in 0..512 {
+        r.resolve(&format!("name{i}.test")).unwrap();
+    }
+    let previous = r.stats();
+    assert_eq!((previous.entries, previous.tls_idle), (512, 1));
+    std::thread::scope(|s| {
+        let query = s.spawn(|| r.resolve("hold.test").unwrap());
+        fixture.0.wait();
+        r.trim_memory();
+        let during = r.stats();
+        fixture.0.wait();
+        assert_eq!(
+            (
+                during.entries,
+                during.tls_idle,
+                during.tls_active,
+                during.in_flight
+            ),
+            (0, 0, 1, 1)
+        );
+        assert_eq!(query.join().unwrap().as_ref(), &[Ipv4Addr::LOCALHOST]);
+    });
+    assert_eq!(
+        r.resolve("pin.test").unwrap().as_ref(),
+        &[Ipv6Addr::LOCALHOST]
+    );
+    assert_eq!(
+        r.resolve("name0.test").unwrap().as_ref(),
+        &[Ipv4Addr::LOCALHOST]
+    );
+    let after = r.stats();
+    assert_eq!(
+        (
+            after.tls_idle,
+            after.tls_opened,
+            after.entries,
+            after.errors
+        ),
+        (2, 3, 2, 0)
+    );
+}

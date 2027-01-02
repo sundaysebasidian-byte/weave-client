@@ -25,6 +25,9 @@ int32_t weave_lab_apply_tls_v2(const uint8_t *bytes, size_t length, const weave_
 // Use full apply instead if network or TLS trust changes. Same callback lifetime.
 // Returns 0, -1 for invalid input or -2 when not running.
 int32_t weave_lab_reload_rules_v1(const uint8_t *bytes, size_t length);
+// On host memory pressure, release answers and idle TLS. Returns 0 or -2
+// if stopped. TLS callbacks may run synchronously and must not re-enter.
+int32_t weave_lab_trim_memory_v1(void);
 // Tunnel and mixed listener are independent. Serialize access to the handle.
 // The host owns routes, device and socket exclusions. Input and output contain
 // raw IPv4/IPv6 without the link header, utun prefix or checksum offloading.
@@ -46,6 +49,8 @@ weave_tun *weave_lab_tun_open_protected_v2(const uint8_t *, size_t, const weave_
 int32_t weave_lab_tun_apply_v2(weave_tun *, const uint8_t *, size_t, const weave_tls_callbacks *);
 // Same trust and network constraints as weave_lab_reload_rules_v1. Returns 0 or -1.
 int32_t weave_lab_tun_reload_rules_v1(weave_tun *, const uint8_t *, size_t);
+// Packet owner only. Also frees unused queue capacity. Returns 0 or -1.
+int32_t weave_lab_tun_trim_memory_v1(weave_tun *);
 // One packet and zero timeout, or NULL, 0 and a poll timeout in milliseconds.
 // The writer receives borrowed frames and returns 0 on success. Do not re-enter.
 // Returns 0, -1 for invalid arguments, -2 on I/O error or -3 on writer error.

@@ -145,6 +145,17 @@ impl Resolver {
         }
     }
 
+    /// Release cached answers and idle TLS streams on a host memory warning.
+    /// Static host overrides, active queries and counters survive.
+    pub fn trim_memory(&self) {
+        self.state.lock().unwrap().trim_memory();
+        for upstream in &self.upstreams {
+            if let Some(secure) = &upstream.secure {
+                secure.trim_memory();
+            }
+        }
+    }
+
     pub fn stats(&self) -> DnsStats {
         let mut state = self.state.lock().unwrap();
         let mut stats = DnsStats {

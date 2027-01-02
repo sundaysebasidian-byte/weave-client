@@ -96,6 +96,12 @@ impl Secure {
         (&self.name, self.path.as_deref())
     }
 
+    pub fn trim_memory(&self) {
+        // Closing a stream calls back into the host, outside the pool lock.
+        let idle = std::mem::take(&mut self.pool.lock().unwrap().idle);
+        drop(idle);
+    }
+
     pub fn inherit_idle(&mut self, from: &Self) {
         // The new policy is not yet visible. A checked-out stream always
         // finishes in its original pool, even when reload races a query.

@@ -129,6 +129,12 @@ impl Session {
             + self.ahead.as_deref().map_or(0, Ahead::bytes)
     }
 
+    pub fn trim_memory(&mut self) {
+        self.upload.shrink_to_fit();
+        self.download.shrink_to_fit();
+        self.reclaim = None;
+    }
+
     fn in_flight(&self) -> usize {
         self.sent + usize::from(self.fin_sent)
     }

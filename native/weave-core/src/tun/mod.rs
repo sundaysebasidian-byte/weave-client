@@ -215,6 +215,20 @@ impl Tun {
             .sum()
     }
 
+    /// Run on the packet owner in response to host memory pressure. Retains
+    /// virtual leases, live sockets, fragment groups and unacknowledged data.
+    pub fn trim_memory(&mut self) {
+        let e = &mut self.engine;
+        e.shared.trim_memory();
+        e.names.trim_memory(Instant::now());
+        for stream in e.tcp.values_mut() {
+            stream.trim_memory();
+        }
+        e.tcp.shrink_to_fit();
+        e.udp.shrink_to_fit();
+        e.pending.shrink_to_fit();
+    }
+
     pub fn dns_stats(&self) -> Option<crate::DnsStats> {
         self.engine
             .shared

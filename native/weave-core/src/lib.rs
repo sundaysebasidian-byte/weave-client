@@ -61,6 +61,13 @@ impl Shared {
         })
     }
 
+    fn trim_memory(&self) {
+        let current = self.policy.read().unwrap().clone();
+        if let Some(resolver) = current.resolver() {
+            resolver.trim_memory();
+        }
+    }
+
     fn replace_policy(&self, mut policy: Policy) {
         let mut current = self.policy.write().unwrap();
         if current.sockets.protected() && !policy.sockets.protected() {
@@ -196,6 +203,11 @@ impl Core {
 
     pub fn apply_policy(&self, policy: Policy) {
         self.shared.replace_policy(policy);
+    }
+
+    /// Release DNS cache storage and idle encrypted streams on memory pressure.
+    pub fn trim_memory(&self) {
+        self.shared.trim_memory();
     }
 
     pub fn dns_stats(&self) -> Option<DnsStats> {

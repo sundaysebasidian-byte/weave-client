@@ -45,6 +45,16 @@ pub unsafe extern "C" fn weave_lab_apply_tls_v2(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn weave_lab_trim_memory_v1() -> i32 {
+    let slot = INSTANCE.lock().unwrap();
+    let Some(core) = slot.as_ref() else {
+        return -2;
+    };
+    core.trim_memory();
+    0
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn weave_lab_stop() -> i32 {
     let mut slot = INSTANCE.lock().unwrap();
     match slot.take() {

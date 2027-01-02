@@ -318,6 +318,10 @@ pub unsafe extern "C" fn weave_lab_probe_tls_v2(port: u16, tls: *const Callbacks
             "TLS_RELOAD {proto} host=mixed opened=0 reused=1 queries=2 total_us={}",
             start.elapsed().as_micros()
         );
+        assert_eq!(super::weave_lab_trim_memory_v1(), 0);
+        let after = stats();
+        assert_eq!((after.entries, after.tls_idle, after.errors), (0, 0, 0));
+        println!("TLS_TRIM {proto} host=mixed entries=0 idle=0");
         encrypted_tunnel(unsafe { *tls }, port, proto, path);
         pair_latency(unsafe { *tls }, port, proto, path);
         burst(unsafe { *tls }, port, proto, path);
@@ -508,6 +512,16 @@ fn encrypted_tunnel(tls: Callbacks, port: u16, proto: &str, path: &str) {
         "TLS_RELOAD {proto} host=tun opened=0 reused=1 queries=2 total_us={}",
         before.elapsed().as_micros()
     );
+    assert_eq!(
+        unsafe { super::adapter::weave_lab_tun_trim_memory_v1(&mut tun) },
+        0
+    );
+    let trimmed = tun.dns_stats().unwrap();
+    assert_eq!(
+        (trimmed.entries, trimmed.tls_idle, trimmed.errors),
+        (0, 0, 0)
+    );
+    println!("TLS_TRIM {proto} host=tun entries=0 idle=0");
     println!("TLS_TUN {proto} domains=15 queries=28 real=4 opened={} reused={} pipelined={} udp=12 cleartext=0 virtual_us={total} first_us={} warm_p50_us={} warm_max_us={}",s.tls_opened,s.tls_reused,s.dot_pipelined + s.doh_pipelined,elapsed[0],elapsed[6],elapsed[11]);
 }
 

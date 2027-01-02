@@ -229,6 +229,7 @@ fn retransmit_a_gap_once_after_three_duplicate_acknowledgements() {
     };
     let data = send(&mut tun, key, ack);
     assert_eq!(data.len(), 6);
+    tun.trim_memory();
     ack.seq = ack.seq.wrapping_add(Q.len() as u32);
     ack.data = &[];
     for n in 1..=6 {
@@ -461,6 +462,15 @@ fn oversized_real_dns_rrset_is_truncated_only_for_udp() {
 
 #[test]
 fn idle_tcp_flows_release_large_buffers_and_can_resume() {
+    release_buffers(false);
+}
+
+#[test]
+fn memory_pressure_releases_buffers_before_idle_timeout() {
+    release_buffers(true);
+}
+
+fn release_buffers(trim: bool) {
     let mut tun = Tun::new(Policy::compile("MATCH,REJECT").unwrap(), 1500, 128).unwrap();
     let mut peers = Vec::new();
     let payload = Q.repeat(45);
@@ -496,6 +506,10 @@ fn idle_tcp_flows_release_large_buffers_and_can_resume() {
     let bytes = tun.tcp_buffer_bytes();
     assert!(bytes >= 128 * 10000);
     let start = Instant::now();
+    if trim {
+        tun.trim_memory();
+        assert_eq!(tun.tcp_buffer_bytes(), 0);
+    }
     while tun.tcp_buffer_bytes() > 0 && start.elapsed() < Duration::from_secs(3) {
         tun.poll(Duration::from_millis(100), |_| {
             panic!("unexpected retransmission")
@@ -503,7 +517,7 @@ fn idle_tcp_flows_release_large_buffers_and_can_resume() {
         .unwrap();
     }
     println!(
-        "TUN_BUFFERS active=128 before={bytes} after={} elapsed_ms={}",
+        "TUN_BUFFERS active=128 before={bytes} after={} elapsed_ms={} trim={trim}",
         tun.tcp_buffer_bytes(),
         start.elapsed().as_millis()
     );

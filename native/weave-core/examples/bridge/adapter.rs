@@ -97,6 +97,17 @@ pub unsafe extern "C" fn weave_lab_tun_reload_rules_v1(
 }
 
 /// # Safety
+/// The packet owner must hold the live handle exclusively for this call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weave_lab_tun_trim_memory_v1(handle: *mut Tun) -> i32 {
+    let Some(tun) = (unsafe { handle.as_mut() }) else {
+        return -1;
+    };
+    tun.trim_memory();
+    0
+}
+
+/// # Safety
 /// A live exclusive handle, readable input or NULL for polling, and a non-reentrant
 /// writer and context valid for this call. The writer must not retain the slice.
 #[unsafe(no_mangle)]
