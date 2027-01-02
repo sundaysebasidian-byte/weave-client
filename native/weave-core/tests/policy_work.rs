@@ -12,13 +12,18 @@ fn bounded_synthetic_conjunction_lookup_work() {
         for i in 0..count {
             let (condition, host) = match i % 3 {
                 0 => (format!("DOMAIN,e{i}.test"), format!("e{i}.test")),
-                1 => (format!("DOMAIN-SUFFIX,s{i}.test"), format!("child.s{i}.test")),
+                1 => (
+                    format!("DOMAIN-SUFFIX,s{i}.test"),
+                    format!("child.s{i}.test"),
+                ),
                 _ => {
                     let address = format!("198.18.{}.{}", i / 256, i % 256);
                     (format!("IP-CIDR,{address}/32,no-resolve"), address)
                 }
             };
-            config.push_str(&format!("AND,(({condition}),(DST-PORT,443),(NETWORK,TCP)),REJECT\n"));
+            config.push_str(&format!(
+                "AND,(({condition}),(DST-PORT,443),(NETWORK,TCP)),REJECT\n"
+            ));
             hosts.push(host);
         }
         config.push_str("MATCH,DIRECT");
