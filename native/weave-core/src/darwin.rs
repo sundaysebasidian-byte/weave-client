@@ -28,3 +28,27 @@ pub fn udp_send_buffer(socket: &UdpSocket) -> io::Result<()> {
     }
     Ok(())
 }
+
+#[cfg(target_os = "macos")]
+pub fn prepare_utun(fd: std::os::fd::BorrowedFd<'_>, mtu: usize) -> io::Result<()> {
+    const SOL_SOCKET: i32 = 0xffff;
+    const SO_RCVBUF: i32 = 0x1002;
+    const SYSPROTO_CONTROL: i32 = 2;
+    const UTUN_OPT_MAX_PENDING_PACKETS: i32 = 16;
+    const RECEIVE_BYTES: i32 = 512 * 1024;
+    // XNU pauses output once the packet count hits this independent limit
+    // (one by default), even with room in the socket receive buffer.
+    let pending = (RECEIVE_BYTES / 2 / (mtu as i32 + 4)).min(64);
+    for (level, key, value) in [
+        (SOL_SOCKET, SO_RCVBUF, RECEIVE_BYTES),
+        (SYSPROTO_CONTROL, UTUN_OPT_MAX_PENDING_PACKETS, pending),
+    ] {
+        // SAFETY: the descriptor stays borrowed and the initialized integer
+        // is read synchronously by setsockopt.
+        let rc = unsafe { setsockopt(fd.as_raw_fd(), level, key, &value, size_of::<i32>() as u32) };
+        if rc != 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    Ok(())
+}

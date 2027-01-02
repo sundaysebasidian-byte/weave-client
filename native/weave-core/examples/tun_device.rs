@@ -22,7 +22,10 @@ fn run(tun: &mut Tun, descriptor: &str, stop: &AtomicBool) -> io::Result<()> {
     // SAFETY: the parent passes a dedicated nonblocking TUN fd to this process.
     let device = unsafe { std::fs::File::from_raw_fd(fd) };
     #[cfg(target_os = "macos")]
-    let offset = 4;
+    let offset = {
+        tun.prepare_utun(device.as_fd())?;
+        4
+    };
     #[cfg(not(target_os = "macos"))]
     let offset = 0;
     let mut buffer = [0u8; 65540];
@@ -69,7 +72,8 @@ fn main() -> io::Result<()> {
     let args: Vec<_> = std::env::args().collect();
     let port: u16 = args[1].parse().unwrap();
     let cfg=format!("SOCKS5,lab,127.0.0.1:{port}\nIP-CIDR,192.0.2.7/32,lab,no-resolve\nIP-CIDR6,2001:db8:4::7/128,lab,no-resolve\nMATCH,REJECT");
-    let mut tun = Tun::new(Policy::compile(&cfg).unwrap(), 1500, 128)?;
+    let mtu = args.get(3).map_or(1500, |v| v.parse().unwrap());
+    let mut tun = Tun::new(Policy::compile(&cfg).unwrap(), mtu, 128)?;
     let stop = Arc::new(AtomicBool::new(false));
     let wake = tun.waker();
     let done = stop.clone();

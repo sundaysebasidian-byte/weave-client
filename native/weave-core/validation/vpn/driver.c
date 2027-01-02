@@ -13,14 +13,15 @@
 extern char **environ;
 
 JNIEXPORT jint JNICALL Java_io_weave_lab_VpnProbe_runBench(
-    JNIEnv *env, jclass type, jint tun, jstring libs, jstring dir, jlong net) {
+    JNIEnv *env, jclass type, jint tun, jstring libs, jstring dir, jlong net, jint mtu) {
     const char *lib = (*env)->GetStringUTFChars(env, libs, NULL);
     const char *files = (*env)->GetStringUTFChars(env, dir, NULL);
-    char binary[PATH_MAX], log[PATH_MAX], network[32];
+    char binary[PATH_MAX], log[PATH_MAX], network[32], size[16];
     snprintf(binary, sizeof(binary), "%s/libtun_bench.so", lib);
     snprintf(log, sizeof(log), "%s/result.log", files);
     snprintf(network, sizeof(network), "%" PRIu64, (uint64_t)net);
-    char *args[] = {binary, "suite", (char *)lib, (char *)files, network, NULL};
+    snprintf(size, sizeof(size), "%d", mtu);
+    char *args[] = {binary, "suite", (char *)lib, (char *)files, network, size, NULL};
     pid_t pid;
     posix_spawn_file_actions_t actions;
     int error = posix_spawn_file_actions_init(&actions);

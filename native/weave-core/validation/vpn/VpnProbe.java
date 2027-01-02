@@ -47,7 +47,7 @@ public final class VpnProbe extends Activity {
     private static native int step(long handle, int fd);
     private static native long[] finish(long handle);
 
-    private static native int runBench(int fd, String lib, String files, long network);
+    private static native int runBench(int fd, String lib, String files, long network, int mtu);
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -84,18 +84,20 @@ public final class VpnProbe extends Activity {
         }
 
         private void compare(String lib) throws Exception {
+            // Match MihomoTunDefaults.MTU from the Android app.
+            final int mtu = 9000;
             System.loadLibrary("driver");
             try (InputStream template = getAssets().open("tun-template")) {
                 Files.copy(template, new File(getFilesDir(), "tun-template").toPath());
             }
             try (ParcelFileDescriptor device = new Builder()
                 .setSession("WeaveBench").addAllowedApplication(getPackageName())
-                .setMtu(1500).setBlocking(false)
+                .setMtu(mtu).setBlocking(false)
                 .addAddress("198.18.0.1", 30).addRoute("192.0.2.7", 32)
                 .addAddress("fdfe:dcba:9876:1::1", 112).addRoute("2001:db8:4::7", 128)
                 .establish()) {
                 require(device != null, "VPN not established");
-                int result = runBench(device.getFd(), lib, getFilesDir().getPath(), waitForAdapter().getNetworkHandle());
+                int result = runBench(device.getFd(), lib, getFilesDir().getPath(), waitForAdapter().getNetworkHandle(), mtu);
                 File log = new File(getFilesDir(), "result.log");
                 if (log.isFile()) {
                     try (BufferedReader in = new BufferedReader(new FileReader(log))) {

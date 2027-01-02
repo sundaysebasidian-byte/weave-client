@@ -40,6 +40,12 @@ fn measure(bin: &Path, network: &str, engine: &Child, tag: &str, version: &str) 
         let (actual, rest) = line.split_once(' ').unwrap();
         assert_eq!(key, actual);
         println!("{key} {tag} {rest}");
+        if key == "TUN_UDP" {
+            assert!(
+                rest.split_whitespace().any(|p| p == "verified=2568"),
+                "UDP loss"
+            );
+        }
     }
     assert_eq!(lines.next().unwrap().unwrap(), "TUN_SAMPLE");
     println!(
@@ -50,11 +56,13 @@ fn measure(bin: &Path, network: &str, engine: &Child, tag: &str, version: &str) 
     assert!(client.wait().unwrap().success());
 }
 
-pub fn run(lib: &str, files: &str, network: &str) {
+pub fn run(lib: &str, files: &str, network: &str, mtu: &str) {
     let root = Path::new(files);
     let lib = Path::new(lib);
     let bin = lib.join("libtun_bench.so");
-    let template = fs::read_to_string(root.join("tun-template")).unwrap();
+    let template = fs::read_to_string(root.join("tun-template"))
+        .unwrap()
+        .replace("@MTU@", mtu);
     let mut echo = Command::new(&bin)
         .arg("echo")
         .stdout(Stdio::piped())
@@ -75,7 +83,7 @@ pub fn run(lib: &str, files: &str, network: &str) {
             let stream = File::create(&log).unwrap();
             let mut command = if weave {
                 let mut cmd = Command::new(lib.join("libtun_device.so"));
-                cmd.args([port, "3"]);
+                cmd.args([port, "3", mtu]);
                 cmd
             } else {
                 fs::write(
@@ -122,7 +130,7 @@ pub fn run(lib: &str, files: &str, network: &str) {
                 thread::sleep(Duration::from_millis(50));
             }
             thread::sleep(Duration::from_millis(750));
-            println!("TUN_BEGIN {tag} idle_kib={}", memory(&engine));
+            println!("TUN_BEGIN {tag} mtu={mtu} idle_kib={}", memory(&engine));
             for version in ["4", "6"] {
                 measure(&bin, network, &engine, &tag, version);
             }

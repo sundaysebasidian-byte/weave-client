@@ -145,11 +145,8 @@ def macos(extra=()):
             if "interface: " + name not in current.stdout:
                 subprocess.run(["route", "-n", "add", family, "-host", dest, "-interface", name], check=True)
             assert "interface: " + name in subprocess.check_output(query, text=True)
-        # Keep a kernel burst of client frames while userspace returns replies.
-        before = dev.getsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF)
-        if before < 512 * 1024:
-            dev.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 512 * 1024)
-        print("UTUN_RXBUF", before, dev.getsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF), flush=True)
+        print("UTUN_INITIAL", dev.getsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF),
+              dev.getsockopt(socket.SYSPROTO_CONTROL, 16), flush=True)
         dev.setblocking(False)
 
         def read():
@@ -260,6 +257,9 @@ def pump(engine, adapter):
     errors = []
     read, write, source = adapter
     drained = threading.Event()
+    if platform.system() == "Darwin":
+        engine.lib.weave_lab_tun_prepare_utun.argtypes = [PTR, c.c_int]
+        assert engine.lib.weave_lab_tun_prepare_utun(engine.handle, source) == 0
     event_reader = callable(source)
     waker = engine.lib.weave_lab_tun_waker(engine.handle) if event_reader else None
 

@@ -1,10 +1,16 @@
 //! Disposable network fixture. The SOCKS peer only echoes the two documentation
 //! addresses below. It never dials a target or forwards any other traffic.
-#![cfg_attr(not(target_os = "android"), forbid(unsafe_code))]
+#![cfg_attr(
+    not(any(target_os = "android", target_os = "macos")),
+    forbid(unsafe_code)
+)]
 
 #[cfg(target_os = "android")]
 #[path = "tun_bench/android.rs"]
 mod android;
+#[cfg(target_os = "macos")]
+#[path = "tun_bench/darwin.rs"]
+mod darwin;
 
 use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
@@ -136,10 +142,33 @@ fn check_tcp(stream: &mut TcpStream, data: &[u8], received: &mut [u8]) {
     assert!(data == received, "TCP data mismatch");
 }
 
-fn check_udp(socket: &UdpSocket, data: &[u8], received: &mut [u8]) {
+fn check_udp(
+    socket: &UdpSocket,
+    data: &[u8],
+    received: &mut [u8],
+    stage: &str,
+    sequence: usize,
+) -> bool {
     assert_eq!(socket.send(data).unwrap(), data.len());
-    let n = socket.recv(received).unwrap();
-    assert!(data == &received[..n], "UDP data mismatch");
+    match socket.recv(received) {
+        Ok(n) => {
+            assert!(data == &received[..n], "UDP data mismatch");
+            true
+        }
+        Err(e)
+            if matches!(
+                e.kind(),
+                std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+            ) =>
+        {
+            eprintln!(
+                "TUN_UDP_MISS stage={stage} sequence={sequence} port={}",
+                socket.local_addr().unwrap().port()
+            );
+            false
+        }
+        Err(e) => panic!("{e}"),
+    }
 }
 
 fn measure(version: &str) {
@@ -185,7 +214,10 @@ fn measure(version: &str) {
     });
     let rate = 8.0 / start.elapsed().as_secs_f64();
     println!("TUN_TCP ip={version} open=32 samples={trials} setup_p50_us={s50} setup_p95_us={s95} p50_us={p50} p95_us={p95} bulk_mib_s={rate:.3} verified_mib=8");
+    #[cfg(target_os = "macos")]
+    darwin::counters(&channels[..8], version);
     let mut datagrams = Vec::new();
+    let mut lost_setup = 0;
     for i in 0..8u8 {
         let local: IpAddr = if addr.is_ipv4() {
             Ipv4Addr::UNSPECIFIED.into()
@@ -193,10 +225,14 @@ fn measure(version: &str) {
             std::net::Ipv6Addr::UNSPECIFIED.into()
         };
         let socket = UdpSocket::bind((local, 0)).unwrap();
-        socket.set_read_timeout(Some(LIMIT)).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
         socket.set_write_timeout(Some(LIMIT)).unwrap();
         socket.connect(addr).unwrap();
-        check_udp(&socket, &[i; 1200], &mut [0; 1300]);
+        if !check_udp(&socket, &[i; 1200], &mut [0; 1300], "open", usize::from(i)) {
+            lost_setup += 1;
+        }
         datagrams.push(socket);
     }
     samples.clear();
@@ -204,24 +240,47 @@ fn measure(version: &str) {
         let mut data = [0x6b; 1200];
         data[..4].copy_from_slice(&(n as u32).to_be_bytes());
         let now = Instant::now();
-        check_udp(&datagrams[n % 8], &data, &mut [0; 1300]);
-        samples.push(now.elapsed().as_micros());
+        if check_udp(&datagrams[n % 8], &data, &mut [0; 1300], "sequential", n) {
+            samples.push(now.elapsed().as_micros());
+        } else {
+            assert!(n - samples.len() < 2, "repeated sequential timeouts");
+        }
     }
+    let lost_seq = trials - samples.len();
     let (p50, p95) = percentiles(&mut samples);
+    let lost = std::sync::atomic::AtomicUsize::new(0);
     let start = Instant::now();
     thread::scope(|pool| {
+        let lost = &lost;
         for (lane, socket) in datagrams.iter().enumerate() {
             pool.spawn(move || {
                 let mut data = [lane as u8; 1200];
                 for sequence in 0..256u16 {
                     data[..2].copy_from_slice(&sequence.to_be_bytes());
-                    check_udp(socket, &data, &mut [0; 1300]);
+                    if !check_udp(
+                        socket,
+                        &data,
+                        &mut [0; 1300],
+                        "parallel",
+                        lane * 256 + usize::from(sequence),
+                    ) {
+                        assert!(
+                            lost.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 8,
+                            "repeated parallel timeouts"
+                        );
+                    }
                 }
             });
         }
     });
-    let rate = 2048.0 / start.elapsed().as_secs_f64();
-    println!("TUN_UDP ip={version} open=8 samples={trials} p50_us={p50} p95_us={p95} echo_per_sec={rate:.1} verified=2568");
+    let lost_parallel = lost.into_inner();
+    let rate = (2048 - lost_parallel) as f64 / start.elapsed().as_secs_f64();
+    let missed = lost_setup + lost_seq + lost_parallel;
+    let verified = 2568 - missed;
+    println!("TUN_UDP ip={version} open=8 samples={} p50_us={p50} p95_us={p95} echo_per_sec={rate:.1} verified={verified} lost_setup={lost_setup} lost_seq={lost_seq} lost_parallel={lost_parallel}",samples.len());
+    if missed > 0 {
+        eprintln!("TUN_UDP_LOSS ip={version} missing={missed}");
+    }
     // Allow the parent to sample both transports while sockets remain live.
     println!("TUN_SAMPLE");
     let mut line = String::new();
@@ -232,7 +291,9 @@ fn measure(version: &str) {
 fn main() {
     match std::env::args().skip(1).collect::<Vec<_>>().as_slice() {
         #[cfg(target_os = "android")]
-        [mode, lib, files, network] if mode == "suite" => android::run(lib, files, network),
+        [mode, lib, files, network, mtu] if mode == "suite" => {
+            android::run(lib, files, network, mtu)
+        }
         [mode] if mode == "echo" => fixture(),
         [mode, version] if mode == "measure" => measure(version),
         _ => panic!("tun_bench echo | measure 4|6, only with the isolated fixture"),

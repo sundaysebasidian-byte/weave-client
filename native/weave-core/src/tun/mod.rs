@@ -300,6 +300,13 @@ impl Tun {
         )
     }
 
+    /// Configure queue limits on a connected macOS utun control socket once
+    /// before starting the packet pump. Does not modify addresses or routes.
+    #[cfg(target_os = "macos")]
+    pub fn prepare_utun(&self, device: BorrowedFd<'_>) -> io::Result<()> {
+        crate::darwin::prepare_utun(device, self.engine.mtu)
+    }
+
     /// Also wake on the host adapter. The caller keeps ownership and reads it.
     #[cfg(unix)]
     pub fn poll_fd(

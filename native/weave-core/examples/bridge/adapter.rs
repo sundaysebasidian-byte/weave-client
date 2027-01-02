@@ -109,6 +109,24 @@ pub unsafe extern "C" fn weave_lab_tun_close(handle: *mut Tun) {
 }
 
 /// # Safety
+/// Pass a live tunnel and its connected, exclusively owned utun control socket.
+#[cfg(target_os = "macos")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn weave_lab_tun_prepare_utun(handle: *mut Tun, fd: i32) -> i32 {
+    let Some(tun) = (unsafe { handle.as_ref() }) else {
+        return -1;
+    };
+    if fd < 0 {
+        return -1;
+    }
+    let device = unsafe { std::os::fd::BorrowedFd::borrow_raw(fd) };
+    match tun.prepare_utun(device) {
+        Ok(()) => 0,
+        Err(_) => -2,
+    }
+}
+
+/// # Safety
 /// The same ownership rules as step. The descriptor must stay open through return.
 #[cfg(unix)]
 #[unsafe(no_mangle)]

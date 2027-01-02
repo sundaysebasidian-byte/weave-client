@@ -30,7 +30,7 @@ def owned(path):
     return path
 
 
-def config(port, stack, name, fd):
+def config(port, stack, name, fd, mtu=1500):
     return f"""mode: rule
 ipv6: true
 log-level: info
@@ -40,7 +40,7 @@ tun:
   device: {name}
   stack: {stack}
   file-descriptor: {fd}
-  mtu: 1500
+  mtu: {mtu}
   auto-route: false
   auto-redirect: false
   auto-detect-interface: false
@@ -105,6 +105,7 @@ def memory(pid):
 
 
 def measure(engine, tag, version):
+    verified = False
     args = [BIN / ("tun_bench" + SUFFIX), "measure", str(version)]
     with subprocess.Popen(args, text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE, **CHILD) as client:
         try:
@@ -114,11 +115,14 @@ def measure(engine, tag, version):
                     print(f"TUN_MEMORY {tag} ip={version} open_tcp=32 open_udp=8 rss_kib={usage}", flush=True)
                     break
                 key, row = line.strip().split(" ", 1)
+                if key == "TUN_UDP":
+                    verified = "verified=2568" in row.split()
                 print(f"{key} {tag} {row}", flush=True)
             else:
                 raise RuntimeError(f"client exited early: {client.wait()}")
             client.communicate("\n", timeout=10)
             assert client.returncode == 0 and engine.poll() is None
+            return verified
         finally:
             if client.poll() is None:
                 client.terminate()
@@ -152,14 +156,19 @@ def run_engine(directory, reference, weave, port, mode, index):
                     time.sleep(0.05)
                 if SYSTEM == "Windows":
                     windows_routes(name, mode == "weave")
+                if SYSTEM == "Darwin":
+                    with socket.fromfd(fd, socket.PF_SYSTEM, socket.SOCK_DGRAM, socket.SYSPROTO_CONTROL) as dev:
+                        pending = dev.getsockopt(socket.SYSPROTO_CONTROL, 16)
+                        rxbuf = dev.getsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF)
+                        print(f"UTUN_ACTIVE {tag} rxbuf={rxbuf} pending={pending}", flush=True)
                 time.sleep(0.75)
                 print("TUN_BEGIN", tag, "idle_kib=" + str(memory(engine.pid)), flush=True)
-                for v in (4, 6):
-                    measure(engine, tag, v)
+                losses = [f"{tag} ip={v}" for v in (4, 6) if not measure(engine, tag, v)]
                 if mode == "weave":
                     engine.communicate("stop\n", timeout=10)
                     assert engine.returncode == 0
                 print("TUN_FINISHED", tag, flush=True)
+                return losses
             finally:
                 if engine.poll() is None:
                     engine.terminate()
@@ -185,10 +194,12 @@ def main(directory):
             ready, number = echo.stdout.readline().split()
             assert ready == "FIXTURE"
             engines = ["weave", "mixed", "gvisor"]
+            losses = []
             for index in range(1, 4):
                 for mode in engines:
-                    run_engine(directory, reference, weave, int(number), mode, index)
+                    losses.extend(run_engine(directory, reference, weave, int(number), mode, index))
                 engines = engines[1:] + engines[:1]
+            assert not losses, f"UDP timeouts in {losses}"
         finally:
             echo.terminate()
             echo.wait(timeout=8)
@@ -198,7 +209,7 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["--android-prepare"]:
         root = Path("target/vpn-test")
         (root / "assets").mkdir(exist_ok=True)
-        (root / "assets/tun-template").write_text(config("@PORT@", "@STACK@", "WeaveRef", 3))
+        (root / "assets/tun-template").write_text(config("@PORT@", "@STACK@", "WeaveRef", 3, "@MTU@"))
     elif sys.argv[1:] == ["--prepare"]:
         reference_dir = Path("target/tun-reference")
         reference_dir.mkdir(exist_ok=True)
