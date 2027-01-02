@@ -240,6 +240,71 @@ fn a_lost_final_ack_does_not_occupy_a_live_socket_slot() {
 }
 
 #[test]
+fn a_full_adapter_holds_only_bounded_authorized_tcp_opens() {
+    let server = std::net::TcpListener::bind((LOCAL, 0)).unwrap();
+    let key = from_client(server.local_addr().unwrap());
+    let occupied = from_client("198.18.0.2:53".parse().unwrap());
+    let policy = Policy::compile("IP-CIDR,127.0.0.1/32,DIRECT,no-resolve\nMATCH,REJECT").unwrap();
+    let mut tun = Tun::new(policy, 1500, 1).unwrap();
+    let response = send(&mut tun, occupied, hello());
+    let close = Segment {
+        flags: RST,
+        seq: segment(&response[0]).ack,
+        ..hello()
+    };
+    let blocked = from_client("192.0.2.1:443".parse().unwrap());
+    assert_eq!(
+        segment(&send(&mut tun, blocked, hello())[0]).flags,
+        RST | ACK
+    );
+    for _ in 0..2 {
+        assert!(send(&mut tun, key, hello()).is_empty());
+    }
+    let mut another = key;
+    another.remote.set_port(15000);
+    assert_eq!(
+        segment(&send(&mut tun, another, hello())[0]).flags,
+        RST | ACK
+    );
+    assert_eq!(
+        (
+            tun.stats().active_tcp,
+            tun.stats().connecting,
+            tun.stats().overloaded
+        ),
+        (1, 1, 1)
+    );
+    let cancel = Segment {
+        flags: RST,
+        ..hello()
+    };
+    assert!(send(&mut tun, key, cancel).is_empty());
+    assert_eq!(tun.stats().connecting, 0);
+    assert!(send(&mut tun, key, hello()).is_empty());
+    assert!(send(&mut tun, occupied, close).is_empty());
+    assert_eq!(segment(&pump(&mut tun)).flags, SYN | ACK);
+    assert_eq!((tun.stats().active_tcp, tun.stats().connecting), (1, 0));
+    assert!(send(&mut tun, another, hello()).is_empty());
+    tun.engine.backlog.front_mut().unwrap().received -= SYN_WAIT;
+    let mut expired = Vec::new();
+    tun.poll(WAIT, |frame| expired.push(frame.to_vec()))
+        .unwrap();
+    assert_eq!(expired.len(), 1);
+    assert_eq!(segment(&expired[0]).flags, RST | ACK);
+    assert_eq!(
+        (
+            tun.stats().active_tcp,
+            tun.stats().connecting,
+            tun.stats().overloaded
+        ),
+        (1, 0, 2)
+    );
+    assert!(send(&mut tun, another, hello()).is_empty());
+    tun.apply_policy(Policy::compile("MATCH,REJECT").unwrap());
+    assert_eq!(tun.stats().connecting, 0);
+}
+
+#[test]
 fn admission_is_bounded_and_reset_frees_the_slot() {
     let mut tun = Tun::new(Policy::compile("MATCH,REJECT").unwrap(), 1500, 1).unwrap();
     let a = from_client("198.18.0.2:53".parse().unwrap());

@@ -288,6 +288,15 @@ jobs:
             Windows) python "$PROBE" "$LOSS" ;;
             Linux) sudo -n unshare --net "$(command -v python3)" "$PROBE" "$LOSS" ;;
           esac
+      - name: Reuse every data slot across IPv4, IPv6 and UDP
+        if: env.WEAVE_TUN_SCALE == '512' && !contains(github.event.head_commit.message, '[tun-compare]')
+        run: |
+          cargo build --offline --locked --release --features device-test --example tun_device --example tun_bench
+          case "$RUNNER_OS" in
+            Windows) WEAVE_WINTUN_QUEUE=1 python validation/tun_compare.py --capacity ;;
+            macOS) sudo -n env GITHUB_ACTIONS=true WEAVE_TUN_SCALE=512 "$(command -v python3)" validation/tun_compare.py --capacity ;;
+            Linux) sudo -n unshare --net env WEAVE_TUN_SCALE=512 "$(command -v python3)" validation/tun_compare.py --capacity ;;
+          esac
   vpn:
     if: contains(github.event.head_commit.message, '[vpn-only]') || contains(github.event.head_commit.message, '[vpn]') || contains(github.event.head_commit.message, '[vpn-compare]')
     runs-on: ubuntu-24.04

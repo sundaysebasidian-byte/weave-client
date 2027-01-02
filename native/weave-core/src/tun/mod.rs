@@ -18,7 +18,7 @@ use dial::{Connected, Dialers, Job, Work};
 pub use names::TunAddresses;
 use names::{Client, Dns, Names, Response};
 use packet::{Flow, Segment, Transport, ACK, RST, SYN};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io::{self, ErrorKind};
 #[cfg(unix)]
 use std::os::fd::BorrowedFd;
@@ -28,6 +28,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const UDP_IDLE: Duration = Duration::from_secs(60);
+// A saturated adapter can also lose a client's FIN. Hold a bounded set of
+// SYN headers for one initial retransmission interval while slots drain.
+const SYN_WAIT: Duration = Duration::from_secs(1);
+const SYN_BACKLOG: usize = 64;
 const PENDING_PACKETS: usize = 8;
 const PENDING_BYTES: usize = 1024 * 1024;
 
@@ -90,6 +94,13 @@ impl First {
     }
 }
 
+struct WaitingSyn {
+    flow: Flow,
+    syn: Segment<'static>,
+    target: Target,
+    received: Instant,
+}
+
 struct Pending {
     ticket: u64,
     first: First,
@@ -134,6 +145,7 @@ struct Engine {
     dialers: Dialers,
     names: Names,
     pending: HashMap<(Flow, Network), Pending>,
+    backlog: VecDeque<WaitingSyn>,
     queued_bytes: usize,
     fragments: fragment::Groups,
     fragment_id: u32,
@@ -171,6 +183,7 @@ impl Tun {
                 dialers,
                 names: Names::new(),
                 pending: HashMap::new(),
+                backlog: VecDeque::new(),
                 queued_bytes: 0,
                 fragments: fragment::Groups::default(),
                 fragment_id: u32::from_ne_bytes(crate::random::bytes()?),
@@ -206,7 +219,7 @@ impl Tun {
         TunStats {
             active_tcp: self.engine.tcp.len(),
             active_udp: self.engine.udp.peers.len(),
-            connecting: self.engine.pending.len(),
+            connecting: self.engine.pending.len() + self.engine.backlog.len(),
             overloaded: self.stats.overloaded + self.engine.names.overloaded,
             ..self.stats
         }
@@ -228,6 +241,7 @@ impl Tun {
         e.tcp.trim_memory();
         e.udp.shrink_to_fit();
         e.pending.shrink_to_fit();
+        e.backlog.shrink_to_fit();
         self.frame.clear();
         self.frame.shrink_to(e.mtu);
     }
@@ -260,6 +274,7 @@ impl Tun {
         let e = &mut self.engine;
         e.shared.replace_policy(policy);
         e.pending.clear();
+        e.backlog.clear();
         e.names.reload();
         e.queued_bytes = 0;
         e.fragments = fragment::Groups::default();
@@ -459,11 +474,48 @@ impl Engine {
             out.stats.rejected += 1;
             return false;
         }
-        if self.full() {
+        if self.full() || (network == Network::Tcp && !self.backlog.is_empty()) {
+            if let First::Tcp(syn) = first {
+                if self.backlog.len() < self.limit.min(SYN_BACKLOG) {
+                    self.backlog.push_back(WaitingSyn {
+                        flow,
+                        syn,
+                        target,
+                        received: now,
+                    });
+                    return true;
+                }
+            }
             out.stats.overloaded += 1;
             return false;
         }
         self.start(key, first, policy, Work::Dial(target), now, out)
+    }
+
+    fn admit_waiters(&mut self, now: Instant, out: &mut Output<'_>) {
+        while let Some(front) = self.backlog.front() {
+            let expired = now >= front.received + SYN_WAIT;
+            if !expired && self.full() {
+                break;
+            }
+            let item = self.backlog.pop_front().unwrap();
+            if expired {
+                out.stats.overloaded += 1;
+            } else {
+                let policy = self.shared.policy.read().unwrap().clone();
+                if self.start(
+                    (item.flow, Network::Tcp),
+                    First::Tcp(item.syn),
+                    policy,
+                    Work::Dial(item.target),
+                    item.received,
+                    out,
+                ) {
+                    continue;
+                }
+            }
+            out.reset(item.flow, item.syn);
+        }
     }
 
     fn start(
@@ -606,13 +658,14 @@ impl Engine {
         let id = (key, Network::Tcp);
         if seg.flags & RST != 0 {
             self.pending.remove(&id);
+            self.backlog.retain(|wait| wait.flow != key);
             return Ok(());
         }
         if seg.flags & (SYN | ACK) != SYN {
             out.reset(key, seg);
             return Ok(());
         }
-        if self.pending.contains_key(&id) {
+        if self.pending.contains_key(&id) || self.backlog.iter().any(|wait| wait.flow == key) {
             return Ok(());
         }
         if key.remote.port() == 53 && !self.full() {
@@ -726,6 +779,21 @@ impl Engine {
         #[cfg(windows)] device: Option<BorrowedHandle<'_>>,
         out: &mut Output<'_>,
     ) -> io::Result<()> {
+        let start = Instant::now();
+        let mut end = start + wait.min(Duration::from_secs(60));
+        if let Some(expiry) = self.fragments.expires() {
+            end = end.min(expiry);
+        }
+        if let Some(syn) = self.backlog.front() {
+            end = if self.full() {
+                end.min(syn.received + SYN_WAIT)
+            } else {
+                start
+            };
+        }
+        for pending in self.pending.values() {
+            end = end.min(pending.until);
+        }
         let ready = &mut self.ready;
         ready.clear();
         #[cfg(unix)]
@@ -737,14 +805,6 @@ impl Engine {
             ready.start_network(&self.dialers.signal)?;
         }
         let signal = ready.watch(&self.dialers.signal);
-        let start = Instant::now();
-        let mut end = start + wait.min(Duration::from_secs(60));
-        if let Some(expiry) = self.fragments.expires() {
-            end = end.min(expiry);
-        }
-        for pending in self.pending.values() {
-            end = end.min(pending.until);
-        }
         end = self.udp.watch(ready, end)?;
         end = self.tcp.watch(ready, start, end)?;
         let left = end.saturating_duration_since(Instant::now());
@@ -804,7 +864,9 @@ impl Engine {
             workers: &mut self.dialers,
         };
         self.tcp.poll(ready, &mut self.buffer, &mut dns, now, out);
-        self.complete(now, out)
+        self.complete(now, out)?;
+        self.admit_waiters(now, out);
+        Ok(())
     }
 }
 #[cfg(test)]

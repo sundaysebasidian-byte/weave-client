@@ -161,7 +161,7 @@ def measure(engine, tag, version, scale=False):
 
 
 def run_engine(directory, reference, weave, port, mode, index, queue=None, batch=None, shallow=None, scale_only=False):
-    if reference is not None and batch and SYSTEM == "Darwin":
+    if (reference is not None or FULL) and batch and SYSTEM == "Darwin":
         shallow = 32
     label = "weave" if mode == "weave" else f"mihomo-{mode}"
     tag = f"round={index} engine={label}"
@@ -210,12 +210,12 @@ def run_engine(directory, reference, weave, port, mode, index, queue=None, batch
                 time.sleep(0.75)
                 print("TUN_BEGIN", tag, "idle_kib=" + str(memory(engine.pid)), flush=True)
                 losses = [] if scale_only or FULL else [f"{tag} ip={v}" for v in (4, 6) if not measure(engine, tag, v)]
-                if SYSTEM == "Windows" or reference is not None or scale_only or shallow is not None:
+                if FULL or SYSTEM == "Windows" or reference is not None or scale_only or shallow is not None:
                     for version in (4, 6):
                         assert measure(engine, tag, version, scale=True)
                         if FULL:
                             time.sleep(0.5)
-                if (SYSTEM == "Windows" or reference is not None) and not measure(engine, tag, "dual"):
+                if (FULL or SYSTEM == "Windows" or reference is not None) and not measure(engine, tag, "dual"):
                     losses.append(f"{tag} ip=dual")
                 if SYSTEM == "Linux" and FULL:
                     link, = json.loads(subprocess.check_output(["ip", "-s", "-j", "link", "show", "dev", "weave-lab"]))
@@ -283,7 +283,10 @@ def main(directory):
     local_only = sys.argv[1:] == ["--wintun-queue"]
     if local_only:
         assert SYSTEM == "Windows" and os.environ["WEAVE_WINTUN_QUEUE"] == "1"
-    reference = None if tune or local_only else Path(os.environ["WEAVE_TEST_MIHOMO"]).resolve()
+    capacity = sys.argv[1:] == ["--capacity"]
+    if capacity and not FULL:
+        raise RuntimeError("--capacity requires WEAVE_TUN_SCALE=512")
+    reference = None if tune or local_only or capacity else Path(os.environ["WEAVE_TEST_MIHOMO"]).resolve()
     weave = BIN / ("tun_device" + SUFFIX)
     if SYSTEM == "Windows":
         tunnel.wintun(directory / "wintun.dll")
@@ -294,7 +297,7 @@ def main(directory):
         try:
             ready, number = echo.stdout.readline().split()
             assert ready == "FIXTURE"
-            engines = ["weave", "mixed", "gvisor"]
+            engines = ["weave"] if capacity else ["weave", "mixed", "gvisor"]
             losses = []
             if local_only:
                 losses.extend(run_engine(directory, None, weave, int(number), "weave", 1))
