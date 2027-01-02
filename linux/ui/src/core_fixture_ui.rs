@@ -3,16 +3,16 @@
 use gtk::{glib, prelude::*};
 use futures_util::StreamExt;
 use std::{cell::RefCell, rc::Rc, sync::mpsc, thread, time::{Duration, Instant}};
-use weave_linux_core_runtime_check::{FixtureSession, FixtureResult, LocalTestProfile, StartControl, StartOutcome, StartPolicy};
+use weave_linux_core_runtime_check::{FixtureSession, FixtureResult, LocalTestProfile, StartControl, StartOutcome, StartPolicy, RestartOutcome};
 use weave_linux_foundation::{Phase, Presentation, ProfileId};
 mod command_lane;
 use command_lane::{Lane, Source};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Action { SelectProfile(LocalTestProfile), Start, StartHeld, PortCollision, Verify, RejectResponse, RejectOwnership, Reject, Crash, Stop, Shutdown }
+enum Action { SelectProfile(LocalTestProfile), Start, StartHeld, Restart, RestartHeld, PortCollision, Verify, RejectResponse, RejectOwnership, Reject, Crash, Stop, Shutdown }
 struct Command { ticket: u64, action: Action, control:Option<StartControl> }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind { Initial, Selected, Started, Cancelled, PortConflict, Verified, Unconfirmed, OwnershipUnconfirmed, Rejected, Failed, Stopped, Error, Closed }
+enum Kind { Initial, Selected, Started, Cancelled, Restarted, RestartCancelledBefore, RestartCancelledAfter, PortConflict, Verified, Unconfirmed, OwnershipUnconfirmed, Rejected, Failed, Stopped, Error, Closed }
 
 struct Notice {
     source: Source,
@@ -73,6 +73,15 @@ fn worker(commands: mpsc::Receiver<Command>, notices: futures_channel::mpsc::Unb
                     }),
                 None=>Err("missing start cancellation ownership"),
             },
+            Action::Restart|Action::RestartHeld=>match request.control.as_ref(){
+                Some(control)=>session.restart_cancellable(control,if request.action==Action::RestartHeld{StartPolicy::HoldReadyForAcceptance}else{StartPolicy::Normal})
+                    .map(|outcome|match outcome{
+                        RestartOutcome::Ready=>(Kind::Restarted,"旧拥有子进程已退出；同一项目新核心就绪，仍须独立核验本机响应。",None),
+                        RestartOutcome::CancelledBeforeRetirement=>(Kind::RestartCancelledBefore,"重新启动已取消，原拥有会话保留。",None),
+                        RestartOutcome::CancelledAfterRetirement=>(Kind::RestartCancelledAfter,"旧会话已退出，新启动已取消；当前没有运行核心。",None),
+                    }),
+                None=>Err("missing restart cancellation ownership"),
+            },
             Action::PortCollision=>session.reject_port_collision_acceptance().map(|_|(Kind::PortConflict,"受控端口占用已拒绝启动；独立本机监听仍可接受连接，演练已清理。可重新启动。",None)),
             Action::Verify => session.verify().map(|_| (Kind::Verified, "实际本机合成响应匹配。未检测真实外部网络。", None)),
             Action::RejectOwnership=>session.reject_unowned_probe_acceptance().map(|_|(Kind::OwnershipUnconfirmed,"受控非拥有监听核验已拒绝；没有发送请求，原拥有的核心仍运行，须重新核验。",None)),
@@ -124,6 +133,8 @@ struct Controls {
     select_b: gtk::Button,
     start: gtk::Button,
     start_held: gtk::Button,
+    restart:gtk::Button,
+    restart_held:gtk::Button,
     collision: gtk::Button,
     cancel: gtk::Button,
     verify: gtk::Button,
@@ -190,6 +201,8 @@ fn display(state: &Rc<RefCell<State>>, controls: &Controls) {
     controls.cancel.set_sensitive(!state.lane.closing()&&!state.lane.closed()&&state.pending_start.as_ref().is_some_and(StartControl::can_cancel));
     controls.verify.set_sensitive(enabled && verify);
     controls.stop.set_sensitive(enabled && stop);
+    controls.restart.set_sensitive(enabled&&verify&&stop);
+    controls.restart_held.set_sensitive(enabled&&verify&&stop);
     controls.reject_response.set_sensitive(enabled && active);
     controls.reject_ownership.set_sensitive(enabled && active);
     controls.invalid.set_sensitive(enabled && active);
@@ -201,7 +214,7 @@ fn submit(state: &Rc<RefCell<State>>, controls: &Controls, commands: &mpsc::Send
         let mut state=state.borrow_mut();
         let Some(ticket)=state.lane.begin() else {return;};
         state.last=None;
-        let control=matches!(action,Action::Start|Action::StartHeld).then(StartControl::new);
+        let control=matches!(action,Action::Start|Action::StartHeld|Action::Restart|Action::RestartHeld).then(StartControl::new);
         state.pending_start=control.clone();
         (ticket,control)
     };
@@ -209,6 +222,7 @@ fn submit(state: &Rc<RefCell<State>>, controls: &Controls, commands: &mpsc::Send
         Action::SelectProfile(_) => "正在校验新项目，确认旧核心停止…",
         Action::Start => "正在启动拥有的本地核心…",
         Action::StartHeld => "正在执行受控启动等待…",
+        Action::Restart | Action::RestartHeld => "正在核验同一项目，等待旧拥有会话退出并重新启动…",
         Action::PortCollision => "正在执行独立本机监听占用演练…",
         Action::Verify => "正在核验真实本机响应…",
         Action::RejectResponse => "正在验证本机响应被拒绝…",
@@ -234,7 +248,7 @@ fn cancel_start(state:&Rc<RefCell<State>>,controls:&Controls){
         s.pending_start.as_ref().is_some_and(StartControl::request_cancel)
     };
     if accepted{
-        controls.title.set_text("正在取消启动，等待拥有的子进程清理…");
+        controls.title.set_text("正在取消本次启动或重启，等待操作确认…");
         eprintln!("WEAVE_CORE_UI_CANCEL_REQUEST_ACCEPTED");
     }
     display(state,controls);
@@ -262,20 +276,26 @@ pub fn build(installed:bool) -> (gtk::Box, Harness) {
     primary.set_homogeneous(true);
     let start = gtk::Button::with_label("启动本地核心");
     start.add_css_class("primary");
-    let cancel = gtk::Button::with_label("取消启动");
+    let cancel = gtk::Button::with_label("取消启动/重启");
     let verify = gtk::Button::with_label("核验本机响应");
     let stop = gtk::Button::with_label("停止核心");
+    let restart=gtk::Button::with_label("重新启动当前本地会话");
+    restart.update_property(&[gtk::accessible::Property::KeyShortcuts("Ctrl+Shift+R")]);
     primary.append(&start);
     primary.append(&cancel);
     primary.append(&verify);
     primary.append(&stop);
     card.append(&primary);
+    card.append(&restart);
+    card.append(&super::label("重新启动前核验同一项目，退旧后新会话需重新核验；取消后可能没有运行核心。","muted"));
     page.append(&card);
     let recovery = super::card(10);
     recovery.append(&super::section_title("受控失败与恢复"));
     recovery.append(&super::label("区分实际响应未核实、无效候选与拥有的子进程退出。", "muted"));
     let start_held=gtk::Button::with_label("受控启动等待演练");
     recovery.append(&start_held);
+    let restart_held=gtk::Button::with_label("受控重启等待演练");
+    recovery.append(&restart_held);
     let collision=gtk::Button::with_label("受控端口占用演练");
     recovery.append(&collision);
     let reject_response = gtk::Button::with_label("受控响应未确认演练");
@@ -293,7 +313,7 @@ pub fn build(installed:bool) -> (gtk::Box, Harness) {
     recovery.append(&negative);
     page.append(&recovery);
 
-    let controls = Controls { title, summary, profile_state, select_a, select_b, start, start_held,collision,cancel,verify, reject_response,reject_ownership, invalid, crash, stop };
+    let controls = Controls { title, summary, profile_state, select_a, select_b, start, start_held,restart,restart_held,collision,cancel,verify, reject_response,reject_ownership, invalid, crash, stop };
     let state = Rc::new(RefCell::new(State { view: None, lane: Lane::new(), last: None,pending_start:None,
         window: glib::WeakRef::new() }));
     let (commands, requests) = mpsc::channel();
@@ -302,7 +322,7 @@ pub fn build(installed:bool) -> (gtk::Box, Harness) {
 
     for (button, action) in [(&controls.select_a,Action::SelectProfile(LocalTestProfile::A)),
         (&controls.select_b,Action::SelectProfile(LocalTestProfile::B)),
-        (&controls.start, Action::Start), (&controls.start_held,Action::StartHeld), (&controls.collision,Action::PortCollision), (&controls.verify, Action::Verify),
+        (&controls.start, Action::Start), (&controls.start_held,Action::StartHeld), (&controls.restart,Action::Restart), (&controls.restart_held,Action::RestartHeld), (&controls.collision,Action::PortCollision), (&controls.verify, Action::Verify),
         (&controls.reject_response, Action::RejectResponse), (&controls.reject_ownership,Action::RejectOwnership), (&controls.invalid, Action::Reject),
         (&controls.crash, Action::Crash), (&controls.stop, Action::Stop)] {
         let state = state.clone();
@@ -348,6 +368,27 @@ pub fn build(installed:bool) -> (gtk::Box, Harness) {
                     assert!(controls.start.is_sensitive()&&!controls.cancel.is_sensitive()&&!controls.verify.is_sensitive());
                     eprintln!("WEAVE_CORE_UI_START_CANCELLED no-ready-published idle restart-enabled");
                 }
+                if notice.kind==Kind::Started{
+                    let view=state.borrow().view.expect("started fixture presentation");
+                    assert!(view.phase==Phase::ReadyUnverified&&view.active.is_some()&&controls.verify.is_sensitive());
+                    eprintln!("WEAVE_CORE_UI_START_DISPLAY_READY actual-new-ready-unverified");
+                }
+                if notice.kind==Kind::Restarted{
+                    let view=state.borrow().view.expect("new restart presentation");
+                    assert!(view.phase==Phase::ReadyUnverified&&view.active.is_some()&&view.active==view.selected);
+                    assert!(controls.verify.is_sensitive()&&controls.stop.is_sensitive()&&!controls.start.is_sensitive());
+                    eprintln!("WEAVE_CORE_UI_SAME_RESTART_READY new-attempt unverified explicit-recheck");
+                }
+                if notice.kind==Kind::RestartCancelledBefore{
+                    let view=state.borrow().view.expect("preserved restart presentation");
+                    assert!(matches!(view.phase,Phase::ReadyUnverified|Phase::Verified)&&view.active.is_some());
+                    eprintln!("WEAVE_CORE_UI_SAME_RESTART_CANCELLED_BEFORE old-attempt-preserved");
+                }
+                if notice.kind==Kind::RestartCancelledAfter{
+                    let view=state.borrow().view.expect("cancelled restart presentation");
+                    assert!(view.phase==Phase::Idle&&view.active.is_none()&&controls.start.is_sensitive()&&!controls.verify.is_sensitive());
+                    eprintln!("WEAVE_CORE_UI_SAME_RESTART_CANCELLED_AFTER idle no-ready-published restart-enabled");
+                }
                 if notice.kind==Kind::PortConflict {
                     let view=state.borrow().view.expect("occupied fixture presentation");
                     assert!(view.phase==Phase::Failed && view.active.is_none() && view.failure==Some(weave_linux_foundation::Failure::StartFailed));
@@ -372,7 +413,7 @@ pub fn build(installed:bool) -> (gtk::Box, Harness) {
                 }
                 if notice.kind == Kind::Unconfirmed {
                     assert!(controls.verify.is_sensitive() && controls.stop.is_sensitive() && !controls.start.is_sensitive());
-                    eprintln!("WEAVE_CORE_UI_RESPONSE_UNCONFIRMED actual-http503 same-owned-child recheck-enabled restart-disabled");
+                    eprintln!("WEAVE_CORE_UI_RESPONSE_UNCONFIRMED actual-http503 same-owned-child recheck-enabled direct-start-disabled");
                 }
                 if should_close {
                     if let Some(window) = window { window.close(); }
@@ -424,8 +465,18 @@ impl Harness {
             let collision=self.controls.collision.clone();
             let ownership=self.controls.reject_ownership.clone();
             let stop=self.controls.stop.clone();
+            let restart=self.controls.restart.clone();
+            let restart_held=self.controls.restart_held.clone();
             lifecycle_keys.connect_key_pressed(move |_,key,_,state|{
                 use gtk::gdk::{Key,ModifierType};
+                let restart_chord=state.contains(ModifierType::CONTROL_MASK|ModifierType::SHIFT_MASK)
+                    && !state.intersects(ModifierType::ALT_MASK|ModifierType::SUPER_MASK);
+                if restart_chord{
+                    let (button,label)=match key{Key::r|Key::R=>(&restart,"restart"),Key::h|Key::H=>(&restart_held,"restart-held"),_=>return glib::Propagation::Proceed};
+                    eprintln!("WEAVE_CORE_UI_LIFECYCLE_KEY {label} sensitive={}",button.is_sensitive());
+                    if button.is_sensitive(){button.emit_clicked();}
+                    return glib::Propagation::Stop;
+                }
                 let alt=state.contains(ModifierType::ALT_MASK)
                     && !state.intersects(ModifierType::CONTROL_MASK|ModifierType::SHIFT_MASK|ModifierType::SUPER_MASK);
                 if !alt{return glib::Propagation::Proceed;}

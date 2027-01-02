@@ -67,7 +67,7 @@ for _ in $(seq 1 120); do
   sleep 0.1
 done
 test "$ready" = 1
-grep -Fq 'WEAVE_CORE_UI_RESPONSE_UNCONFIRMED actual-http503 same-owned-child recheck-enabled restart-disabled' "$work/ui.log"
+grep -Fq 'WEAVE_CORE_UI_RESPONSE_UNCONFIRMED actual-http503 same-owned-child recheck-enabled direct-start-disabled' "$work/ui.log"
 sleep 0.2
 import -window "$window" "$work/unconfirmed.png"
 test "$(identify -format '%wx%h' "$work/unconfirmed.png")" = 1120x760
@@ -155,6 +155,73 @@ echo WEAVE_CORE_UI_PROFILE_B_SCREEN_BEGIN
 base64 -w 120 "$work/profile-b.jpg"
 echo WEAVE_CORE_UI_PROFILE_B_SCREEN_END
 echo "WEAVE_CORE_UI_PROFILE_SWITCH_NATIVE_GREEN actual-x11 fixed-B-selected-old-retired-explicit-start-verified"
+# Same selected local session restart: actual old attempt retires before
+# fresh ready, verification must be a distinct user action.
+stage=same-selected-restart
+old_verified="$(grep -c '^WEAVE_CORE_UI_PROFILE_VERIFIED ' "$work/ui.log")"
+old_restarted="$(grep -c '^WEAVE_CORE_UI_SAME_RESTART_READY ' "$work/ui.log" || true)"
+xdotool windowfocus "$window"
+xdotool key --clearmodifiers ctrl+shift+r
+ready=0
+for _ in $(seq 1 150);do
+  if [[ "$(grep -c '^WEAVE_CORE_UI_SAME_RESTART_READY ' "$work/ui.log" || true)" -gt "$old_restarted" ]];then ready=1;break;fi
+  if ! kill -0 "$pid" 2>/dev/null;then break;fi
+  sleep .1
+done
+test "$ready" = 1
+grep -Fq 'WEAVE_RUST_CORE_SAME_RESTART_RETIRED ' "$work/ui.log"
+grep -Fq 'WEAVE_RUST_CORE_SAME_RESTART_READY ' "$work/ui.log"
+grep -Fq 'WEAVE_CORE_UI_SAME_RESTART_READY new-attempt unverified explicit-recheck' "$work/ui.log"
+test "$(grep -c '^WEAVE_CORE_UI_PROFILE_VERIFIED ' "$work/ui.log")" = "$old_verified"
+xdotool key --clearmodifiers alt+v
+ready=0
+for _ in $(seq 1 150);do
+  if [[ "$(grep -c '^WEAVE_CORE_UI_PROFILE_VERIFIED ' "$work/ui.log")" -gt "$old_verified" ]];then ready=1;break;fi
+  sleep .1
+done
+test "$ready" = 1
+echo WEAVE_CORE_UI_SAME_RESTART_NATIVE_GREEN actual-keyboard old-retired new-attempt explicit-verify
+# Cancel a deliberately held second same-selected restart, after the old
+# attempt retired and a real new child/listener exists but has not published.
+stage=same-selected-restart-cancel
+held_before="$(grep -c '^WEAVE_RUST_CORE_START_HELD ' "$work/ui.log" || true)"
+old_verified="$(grep -c '^WEAVE_CORE_UI_PROFILE_VERIFIED ' "$work/ui.log")"
+old_restarted="$(grep -c '^WEAVE_CORE_UI_EVENT Restarted ' "$work/ui.log" || true)"
+xdotool key --clearmodifiers ctrl+shift+h
+ready=0
+for _ in $(seq 1 150);do
+  if [[ "$(grep -c '^WEAVE_RUST_CORE_START_HELD ' "$work/ui.log" || true)" -gt "$held_before" ]];then ready=1;break;fi
+  sleep .1
+done
+test "$ready" = 1
+xdotool key --clearmodifiers alt+c
+ready=0
+for _ in $(seq 1 100);do
+  if grep -Fq 'WEAVE_CORE_UI_SAME_RESTART_CANCELLED_AFTER idle no-ready-published restart-enabled' "$work/ui.log";then ready=1;break;fi
+  sleep .1
+done
+test "$ready" = 1
+grep -Fq 'WEAVE_RUST_CORE_SAME_RESTART_CANCELLED old-retired new-owned-child-absent' "$work/ui.log"
+test "$(grep -c '^WEAVE_CORE_UI_EVENT Restarted ' "$work/ui.log" || true)" = "$old_restarted"
+test "$(grep -c '^WEAVE_CORE_UI_PROFILE_VERIFIED ' "$work/ui.log")" = "$old_verified"
+echo WEAVE_CORE_UI_SAME_RESTART_CANCEL_NATIVE_GREEN actual-old-retirement held-new-cancel idle no-owned-child
+# Re-establish the selected B normally for the preexisting stop/start tests.
+old_started="$(grep -c '^WEAVE_CORE_UI_START_DISPLAY_READY ' "$work/ui.log")"
+xdotool key --clearmodifiers alt+b
+ready=0
+for _ in $(seq 1 150);do
+  if [[ "$(grep -c '^WEAVE_CORE_UI_START_DISPLAY_READY ' "$work/ui.log")" -gt "$old_started" ]];then ready=1;break;fi
+  sleep .1
+done
+test "$ready" = 1
+xdotool key --clearmodifiers alt+v
+ready=0
+for _ in $(seq 1 150);do
+  if [[ "$(grep -c '^WEAVE_CORE_UI_PROFILE_VERIFIED ' "$work/ui.log")" -gt "$old_verified" ]];then ready=1;break;fi
+  sleep .1
+done
+test "$ready" = 1
+echo WEAVE_CORE_UI_SAME_RESTART_CANCEL_RECOVER_GREEN actual-selected-start-explicit-verify
 stage=stop-before-held
 xdotool windowfocus "$window"
 xdotool key --clearmodifiers alt+s
@@ -167,13 +234,14 @@ test "$ready" = 1
 grep -Fq 'WEAVE_CORE_UI_LIFECYCLE_KEY stop sensitive=true' "$work/ui.log"
 old_started="$(grep -c '^WEAVE_CORE_UI_EVENT Started ' "$work/ui.log")"
 stage=held-start
+held_before="$(grep -c '^WEAVE_RUST_CORE_START_HELD ' "$work/ui.log" || true)"
 # Actual held readiness: fixed owned child and local listener exist, but
 # generation has not published ready. Native cancellation must reap it.
 xdotool windowfocus "$window"
 xdotool key --clearmodifiers alt+h
 ready=0
 for _ in $(seq 1 70); do
-  if grep -Fq 'WEAVE_RUST_CORE_START_HELD actual-owned-child-loopback-ready-not-published' "$work/ui.log"; then ready=1; break; fi
+  if [[ "$(grep -c '^WEAVE_RUST_CORE_START_HELD ' "$work/ui.log" || true)" -gt "$held_before" ]]; then ready=1; break; fi
   if ! kill -0 "$pid" 2>/dev/null; then break; fi
   sleep 0.1
 done

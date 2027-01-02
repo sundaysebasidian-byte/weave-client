@@ -52,6 +52,8 @@ impl StartControl {
 pub enum StartPolicy { Normal, HoldReadyForAcceptance }
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub enum StartOutcome { Ready, Cancelled }
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum RestartOutcome { Ready, CancelledBeforeRetirement, CancelledAfterRetirement }
 
 #[derive(Clone, Copy)]
 struct Isolation;
@@ -882,6 +884,78 @@ impl FixtureSession {
         }
     }
 
+    /// Explicit same-selected restart of our own isolated child. Recheck the
+    /// admitted fixed configuration before retiring anything. An accepted
+    /// cancellation observed before retirement preserves the previous attempt;
+    /// after the retirement checkpoint cancellation leaves idle, with no stale verified publication.
+    pub fn restart_cancellable(&mut self,control:&StartControl,policy:StartPolicy)->FixtureResult<RestartOutcome>{
+        self.poll_exit()?;
+        let view=self.presentation();
+        let selected=self.selected_profile()?;
+        let old=self.child.as_ref().ok_or("no owned fixture to restart")?.0;
+        if view.active!=Some(selected.id())||!matches!(view.phase,Phase::Verified|Phase::ReadyUnverified)
+            ||control.0.claimed.load(Ordering::Acquire)||!(control.can_cancel()||control.cancelled()){
+            return Err("restart identity or cancellation lease unconfirmed");
+        }
+        if control.cancelled(){
+            if !control.claim(){return Err("restart control already used");}
+            return Ok(RestartOutcome::CancelledBeforeRetirement);
+        }
+        // The same underlying saved/custody identities must still be valid;
+        // lost custody or changed saved binding cannot leave a claimed-valid
+        // installed session alive, just as the ordinary Verify path retires it.
+        if self.revalidate_installed_saved().is_err()||self.core.revalidate().is_err(){
+            self.stop()?;return Err("restart identity changed; owned child retired");
+        }
+        let fixed=&self.profiles[selected.index()];
+        let validated=self.core.validate_start(&self.workspace.0,fixed.input(),control);
+        // Check custody even when the validation worker returns an error.
+        // A changed identity must not preserve a misleading active view.
+        if self.revalidate_installed_saved().is_err()||self.core.revalidate().is_err(){
+            self.stop()?;return Err("restart identity changed during preflight; owned child retired");
+        }
+        if self.poll_exit()?{return Err("old session ended during restart preflight");}
+        match validated?{
+            Some(true)=>{},
+            Some(false)=>return Err("same selected restart preflight refused"),
+            None=>{
+                if !control.claim(){return Err("restart control already used");}
+                return Ok(RestartOutcome::CancelledBeforeRetirement);
+            }
+        }
+        if control.cancelled(){
+            if !control.claim(){return Err("restart control already used");}
+            return Ok(RestartOutcome::CancelledBeforeRetirement);
+        }
+        // The existing owned-only stop waits/reaps and confirms listener
+        // closure; no other process is signalled or treated as a session.
+        self.stop()?;
+        let retired=self.presentation();
+        if self.child.is_some()||retired.active.is_some()||retired.selected!=Some(selected.id())||retired.phase!=Phase::Idle{
+            return Err("old session retirement unconfirmed");
+        }
+        eprintln!("WEAVE_RUST_CORE_SAME_RESTART_RETIRED old-attempt={old:?} exact-listener-closed");
+        match self.start_cancellable(control,policy)?{
+            StartOutcome::Ready=>{
+                let next=self.child.as_ref().ok_or("restarted owned child absent")?.0;
+                let active=self.presentation();
+                if next==old||active.selected!=Some(selected.id())||active.active!=Some(selected.id())||active.phase!=Phase::ReadyUnverified{
+                    return Err("restart did not establish a new unverified attempt");
+                }
+                eprintln!("WEAVE_RUST_CORE_SAME_RESTART_READY old={old:?} new={next:?} no-inherited-verification");
+                Ok(RestartOutcome::Ready)
+            }
+            StartOutcome::Cancelled=>{
+                let view=self.presentation();
+                if self.child.is_some()||view.active.is_some()||view.phase!=Phase::Idle||view.selected!=Some(selected.id()){
+                    return Err("cancelled restart did not settle idle");
+                }
+                eprintln!("WEAVE_RUST_CORE_SAME_RESTART_CANCELLED old-retired new-owned-child-absent");
+                Ok(RestartOutcome::CancelledAfterRetirement)
+            }
+        }
+    }
+
     /// Guarded, fixed-purpose adverse fixture: intentionally occupy selected
     /// loopback port with this independent inert listener. Startup must fail
     /// before validation/runtime spawn and leave the listener able to accept.
@@ -1092,6 +1166,26 @@ fn run_session_acceptance(session:&mut FixtureSession)->FixtureResult<()> {
     println!("WEAVE_RUST_CORE_RESPONSE_RECOVERY_OK actual-http503 same-owned-child recheck-verified");
     session.reject_invalid_candidate()?;
     println!("WEAVE_RUST_CORE_SESSION_OK ready-unverified actual-loopback verified invalid-candidate-preserved");
+    let cancel_restart=StartControl::new();
+    if !cancel_restart.request_cancel()
+        ||session.restart_cancellable(&cancel_restart,StartPolicy::Normal)?!=RestartOutcome::CancelledBeforeRetirement
+        ||session.child.as_ref().map(|(attempt,_)|*attempt)!=Some(first)
+        ||session.presentation().phase!=Phase::Verified
+        ||session.restart_cancellable(&cancel_restart,StartPolicy::Normal).is_ok(){
+        return Err("pre-retirement cancellation changed previous attempt or reused lease");
+    }
+    println!("WEAVE_RUST_CORE_SAME_RESTART_PRE_CANCEL_OK verified-old-child-preserved single-use-lease");
+    if session.restart_cancellable(&StartControl::new(),StartPolicy::Normal)?!=RestartOutcome::Ready{
+        return Err("same selected ordinary restart failed");
+    }
+    let restarted=session.child.as_ref().ok_or("restarted owned child missing")?.0;
+    if restarted==first||session.presentation().phase!=Phase::ReadyUnverified{
+        return Err("same selected restart inherited old identity or verification");
+    }
+    session.model.observe(Event::RuntimeEnded(first));
+    if session.presentation().phase!=Phase::ReadyUnverified{return Err("stale retirement changed new attempt");}
+    session.verify()?;
+    println!("WEAVE_RUST_CORE_SAME_RESTART_VERIFIED actual-new-child explicit-response stale-old-ignored");
     let first_port=session.active_port()?;
     session.select_profile(LocalTestProfile::B)?;
     if session.presentation().selected != Some(LocalTestProfile::B.id())
@@ -1102,7 +1196,7 @@ fn run_session_acceptance(session:&mut FixtureSession)->FixtureResult<()> {
     session.start()?;
     if session.presentation().active != Some(LocalTestProfile::B.id())
         || session.active_port()? == first_port
-        || session.child.as_ref().map(|(attempt, _)| *attempt) == Some(first)
+        || session.child.as_ref().map(|(attempt, _)| *attempt) == Some(restarted)
     {
         return Err("selected B did not receive a distinct actual child and listener");
     }
