@@ -3,7 +3,7 @@
 use gtk::{gio,glib,prelude::*};
 use std::{cell::{Cell,RefCell},path::PathBuf,rc::Rc};
 use weave_linux_foundation::{fixture_config::FixtureConfig,
-    local_workspace::{LocalError,TemplateMutation,TemplateSnapshot,TemplateStore,TemplateExportError,RememberedTemplate,TemplateBackupReview}};
+    local_workspace::{LocalError,TemplateMutation,TemplateSnapshot,TemplateStore,TemplateExportError,RememberedTemplate,TemplateBackupReview,TemplateRecoveryReview,RecoveryKind}};
 
 #[derive(Clone, Copy)]
 pub enum SavedPreview { Loading, Applied(FixtureConfig), Rejected, Cleared }
@@ -70,6 +70,13 @@ pub struct Templates {
     backup_status:gtk::Label,
     backup_review:Rc<RefCell<Option<TemplateBackupReview>>>,
     backup_generation:Rc<Cell<u64>>,
+    recovery_panel:gtk::Box,
+    recovery_open:gtk::Button,
+    recovery_confirm:gtk::Button,
+    recovery_cancel:gtk::Button,
+    recovery_status:gtk::Label,
+    recovery_review:Rc<RefCell<Option<TemplateRecoveryReview>>>,
+    recovery_generation:Rc<Cell<u64>>,
 }
 impl Templates {
     pub fn build(directory:Option<PathBuf>,on_preview:impl Fn(SavedPreview)+'static)->(gtk::Box,gtk::Box,Self) {
@@ -105,6 +112,16 @@ impl Templates {
         actions.set_homogeneous(true);
         actions.append(&apply);actions.append(&delete);
         panel.append(&list);panel.append(&actions);
+        let recovery_panel=gtk::Box::new(gtk::Orientation::Vertical,8);
+        let recovery_open=gtk::Button::with_label("审阅上一份模板 (Alt+Shift+R)");
+        let recovery_status=super::label("仅恢复已验证的上一份端口列表；可能丢失更新的修改。","muted");
+        recovery_status.set_selectable(true);
+        let recovery_confirm=gtk::Button::with_label("确认恢复（点击或空格）");
+        let recovery_cancel=gtk::Button::with_label("取消恢复审阅");
+        let recovery_actions=gtk::Box::new(gtk::Orientation::Horizontal,8);
+        recovery_actions.set_homogeneous(true);recovery_actions.append(&recovery_cancel);recovery_actions.append(&recovery_confirm);
+        recovery_panel.append(&recovery_open);recovery_panel.append(&recovery_status);recovery_panel.append(&recovery_actions);
+        recovery_panel.set_visible(false);panel.append(&recovery_panel);
         let export=gtk::Button::with_label("导出选中模板 (Alt+X)");
         let export_status=super::label("仅导出直连端口的规范配置，保存为新文件，不覆盖任何文件。","muted");
         panel.append(&export);panel.append(&export_status);
@@ -155,7 +172,9 @@ impl Templates {
             applied_port:Rc::new(Cell::new(None)),applied_review:Rc::new(RefCell::new(None)),home_generation:Rc::new(Cell::new(0)),home_status,home_check,remembered:Rc::new(RefCell::new(None)),remember_status,home_remember,home_forget,on_preview:Rc::new(on_preview),busy:Rc::new(Cell::new(false)),
             writing:Rc::new(Cell::new(false)),close_after:Rc::new(Cell::new(false)),window:Rc::new(glib::WeakRef::new()),
             snapshot:Rc::new(RefCell::new(None)),delete_review:Rc::new(Cell::new(None)),save,manage,panel,list,delete,apply,export,export_status,export_dialog:Rc::new(RefCell::new(None)),preflight,preflight_status,manual_panel,manual_input,manual_create,manual_replace,manual_confirm,manual_status,manual_review:Rc::new(RefCell::new(None)),preflight_generation:Rc::new(Cell::new(0)),status,
-            undo:Rc::new(RefCell::new(None)),undo_reviewed:Rc::new(Cell::new(false)),undo_focus_generation:Rc::new(Cell::new(0)),undo_panel,undo_review,undo_confirm,undo_cancel,undo_status,backup_import,backup_export,backup_cancel,backup_confirm,backup_status,backup_review:Rc::new(RefCell::new(None)),backup_generation:Rc::new(Cell::new(0))};
+            undo:Rc::new(RefCell::new(None)),undo_reviewed:Rc::new(Cell::new(false)),undo_focus_generation:Rc::new(Cell::new(0)),undo_panel,undo_review,undo_confirm,undo_cancel,undo_status,backup_import,backup_export,backup_cancel,backup_confirm,backup_status,backup_review:Rc::new(RefCell::new(None)),backup_generation:Rc::new(Cell::new(0)),
+            recovery_panel,recovery_open,recovery_confirm,recovery_cancel,recovery_status,
+            recovery_review:Rc::new(RefCell::new(None)),recovery_generation:Rc::new(Cell::new(0))};
         {
             let this=h.clone();h.home_check.connect_clicked(move |_|this.check_home());
         }
@@ -235,6 +254,21 @@ impl Templates {
         {
             let this=h.clone();h.backup_confirm.connect_clicked(move |_|this.confirm_backup());
         }
+        {
+            let this=h.clone();h.recovery_open.connect_clicked(move |_|this.review_recovery());
+        }
+        {
+            let this=h.clone();h.recovery_cancel.connect_clicked(move |_|{
+                if !this.recovery_cancel.is_sensitive(){return;}
+                this.clear_recovery();this.controls();
+                this.recovery_status.set_text("已取消恢复审阅；未修改模板或记住的选用。");
+                this.recovery_open.grab_focus();
+                if Self::smoke(){eprintln!("WEAVE_TEMPLATE_RECOVERY_CANCELLED");}
+            });
+        }
+        {
+            let this=h.clone();h.recovery_confirm.connect_clicked(move |_|this.confirm_recovery());
+        }
         h.controls();
         h.restore_remembered();
         (body,home,h)
@@ -281,8 +315,15 @@ impl Templates {
         self.backup_cancel.set_visible(review.is_some());self.backup_confirm.set_visible(review.is_some());
         self.backup_cancel.set_sensitive(backup_available&&review.is_some());
         self.backup_confirm.set_sensitive(backup_available&&review.as_ref().is_some_and(|r|!r.additions().is_empty()));
+        let recovery_available=ready&&!self.external_preview_busy.get()&&self.recovery_panel.is_visible()&&self.snapshot.borrow().is_none();
+        let recovering=self.recovery_review.borrow().is_some();
+        self.recovery_open.set_sensitive(recovery_available);
+        self.recovery_cancel.set_visible(recovering);self.recovery_confirm.set_visible(recovering);
+        self.recovery_cancel.set_sensitive(recovery_available&&recovering);
+        self.recovery_confirm.set_sensitive(recovery_available&&recovering);
     }
     pub fn set_preview(&self,value:Option<FixtureConfig>) {
+        self.clear_recovery();
         self.clear_backup_review();
         self.clear_manual();
         self.clear_preflight();
@@ -335,6 +376,7 @@ impl Templates {
     pub fn activate_undo_review(&self){self.undo_review.emit_clicked();}
     pub fn activate_backup_import(&self){self.backup_import.emit_clicked();}
     pub fn activate_backup_export(&self){self.backup_export.emit_clicked();}
+    pub fn activate_recovery_review(&self){self.recovery_open.emit_clicked();}
     pub fn set_external_preview_busy(&self,busy:bool){self.external_preview_busy.set(busy);self.controls();}
     fn clear_applied(&self){
         self.clear_home();
@@ -344,6 +386,7 @@ impl Templates {
         }
     }
     fn update_list(&self,snapshot:TemplateSnapshot) {
+        self.clear_recovery();self.recovery_panel.set_visible(false);
         self.clear_backup_review();
         self.clear_manual();
         self.clear_preflight();
@@ -369,6 +412,7 @@ impl Templates {
         }
     }
     fn invalidate_list(&self){
+        self.clear_recovery();self.recovery_panel.set_visible(false);
         self.clear_backup_review();
         self.clear_undo();
         self.clear_manual();
@@ -424,6 +468,12 @@ impl Templates {
                     h.invalidate_list();
                     h.clear_applied();
                     h.status.set_text(&format!("读取未确认：{}。未覆盖已有资料。",error.message()));
+                    if matches!(error,LocalError::MissingCurrent|LocalError::Format|LocalError::Capacity|LocalError::NoBackup){
+                        h.recovery_panel.set_visible(true);
+                        h.controls();
+                        h.recovery_open.grab_focus();
+                        if Self::smoke(){eprintln!("WEAVE_TEMPLATE_RECOVERY_AVAILABLE {:?}",error);}
+                    }
                 }
             }
         });
@@ -828,7 +878,81 @@ impl Templates {
         self.backup_status.set_text("仅备份本地端口，不含路径、凭据或连接。导入只合并缺少项。");
     }
     pub fn leave_configuration(&self){
-        self.clear_backup_review();self.controls();
+        self.clear_recovery();self.clear_backup_review();self.controls();
+    }
+    fn clear_recovery(&self){
+        self.recovery_generation.set(self.recovery_generation.get().wrapping_add(1));
+        self.recovery_review.borrow_mut().take();
+        self.recovery_status.set_text("仅恢复已验证的上一份端口列表；可能丢失更新的修改。");
+    }
+    fn review_recovery(&self){
+        if !self.recovery_open.is_sensitive()||!self.recovery_panel.is_visible(){return;}
+        let Some(store)=self.store.clone()else{return;};
+        self.clear_recovery();
+        self.busy.set(true);self.controls();
+        self.recovery_status.set_text("正在核验上一份模板与当前资料…未恢复。");
+        let generation=self.recovery_generation.get();let h=self.clone();
+        glib::MainContext::default().spawn_local(async move{
+            let result=gio::spawn_blocking(move ||store.review_recovery()).await.unwrap_or(Err(LocalError::Io));
+            h.busy.set(false);
+            if h.recovery_generation.get()!=generation{h.controls();return;}
+            match result{
+                Ok(review)=>{
+                    let kind=if review.kind()==RecoveryKind::Missing{"当前模板缺失"}else{"当前模板损坏"};
+                    let count=review.ports().len();
+                    let ports=review.ports().iter().map(u16::to_string).collect::<Vec<_>>().join("、");
+                    h.recovery_status.set_text(&format!("{kind}。上一份有效列表含 {count} 项：{}。确认恢复后忘记之前记住的选用，不会自动选用或运行核心。未知的新修改无法恢复。",if ports.is_empty(){"（空列表）"}else{&ports}));
+                    *h.recovery_review.borrow_mut()=Some(review);
+                    h.controls();
+                    let focus=h.clone();
+                    glib::timeout_add_local_once(std::time::Duration::from_millis(100),move ||{
+                        if focus.recovery_generation.get()!=generation||!focus.recovery_confirm.is_sensitive(){return;}
+                        focus.recovery_confirm.grab_focus();
+                        if Self::smoke()&&Self::focus_in_subtree(&focus.recovery_confirm){
+                            eprintln!("WEAVE_TEMPLATE_RECOVERY_REVIEW count={count}");
+                        }
+                    });
+                }
+                Err(error)=>{
+                    h.recovery_status.set_text(&format!("不能恢复：{}。未覆盖已有资料或选用。",error.message()));
+                    if Self::smoke(){eprintln!("WEAVE_TEMPLATE_RECOVERY_REFUSED {:?}",error);}
+                }
+            }
+            h.controls();
+        });
+    }
+    fn confirm_recovery(&self){
+        if !self.recovery_confirm.is_sensitive(){return;}
+        let Some(store)=self.store.clone()else{return;};
+        let Some(review)=self.recovery_review.borrow_mut().take()else{return;};
+        self.begin_write();self.clear_recovery();
+        self.recovery_status.set_text("正在按已审阅的准确字节恢复…");
+        let h=self.clone();
+        glib::MainContext::default().spawn_local(async move{
+            let result=gio::spawn_blocking(move ||store.restore_recovery(&review)).await.unwrap_or(Err(LocalError::Io));
+            h.writing.set(false);h.busy.set(false);
+            let close=h.close_after.replace(false);
+            match result{
+                Ok((snapshot,remembered))=>{
+                    let count=snapshot.ports().len();
+                    h.clear_applied();*h.remembered.borrow_mut()=Some(remembered);
+                    h.remember_status.set_text("恢复后未记住选用；请明确重新选用。");
+                    h.update_list(snapshot);
+                    h.status.set_text(&format!("上一份模板恢复已确认，{count} 项。未选用、未运行核心。"));
+                    if Self::smoke(){eprintln!("WEAVE_TEMPLATE_RECOVERY_COMMITTED count={count}");}
+                    if close{if let Some(window)=h.window.upgrade(){window.close();}}
+                }
+                Err(error)=>{
+                    h.invalidate_list();h.clear_applied();
+                    h.remembered.borrow_mut().take();
+                    h.remember_status.set_text("恢复未确认；记住的选用可能已清除。重新启动后再核验。");
+                    h.recovery_panel.set_visible(true);
+                    h.recovery_status.set_text(&format!("恢复未确认：{}。请重新审阅。",error.message()));
+                    if Self::smoke(){eprintln!("WEAVE_TEMPLATE_RECOVERY_REJECTED {:?}",error);}
+                }
+            }
+            h.controls();
+        });
     }
     fn open_backup(&self,export:bool){
         if self.busy.get()||self.export_dialog.borrow().is_some()||
@@ -1150,6 +1274,7 @@ impl Templates {
         });
     }
     fn begin_write(&self){
+        self.clear_recovery();
         self.clear_backup_review();
         self.clear_undo();
         self.invalidate_home_readiness();

@@ -197,6 +197,8 @@ echo 'WEAVE_CONFIG_FILE_PREVIEW_NATIVE_GREEN actual-chooser verified-unsupported
 # Separate explicit typed template persistence, with V1 label data untouched.
 template_dir="$XDG_CONFIG_HOME/weave-linux-prototype/template-data"
 template_file="$template_dir/templates"
+template_previous="$template_dir/templates.previous"
+without_template_prior() { grep -vF "  $template_previous" || true; }
 label_file="$XDG_CONFIG_HOME/weave-linux-prototype/catalog-data/catalog"
 label_state() {
   if [[ -f "$label_file" ]]; then sha256sum "$label_file"; else printf 'no-v1-label-file\n'; fi
@@ -232,6 +234,8 @@ wait_marker 'WEAVE_TEMPLATE_SAVE_OK count=1'
 cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n42424\n') "$template_file"
 test "$(stat -c %a "$template_dir")" = 700
 test "$(stat -c %a "$template_file")" = 600
+test "$(stat -c %a "$template_previous")" = 600
+cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n') "$template_previous"
 test "$(label_state)" = "$label_before"
 echo 'WEAVE_TEMPLATE_NATIVE_EXPLICIT_SAVE_OK exact-private-port-only'
 echo 'WEAVE_LOCAL_IMPORT_NORMALIZED_NATIVE_OK reordered-crlf-no-final-newline canonical-saved-port'
@@ -604,7 +608,8 @@ wait_new_marker WEAVE_TEMPLATE_UNDO_REVIEW "$undo_review_before"
 undo_done_before="$(grep -Fxc 'WEAVE_TEMPLATE_UNDO_COMMITTED count=1' "$work/preview.log")"
 xdotool key --clearmodifiers space
 wait_new_marker 'WEAVE_TEMPLATE_UNDO_COMMITTED count=1' "$undo_done_before"
-test "$(app_state)" = "$before_undo"
+test "$(app_state | without_template_prior)" = "$(printf '%s\n' "$before_undo" | without_template_prior)"
+cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n42432\n') "$template_previous"
 # A second cooperative fixture writer changes the post-delete snapshot
 # after review. Confirmation must fail closed, preserving its exact bytes.
 delete_review_before="$(grep -Fxc WEAVE_TEMPLATE_DELETE_REVIEW_OK "$work/preview.log")"
@@ -725,13 +730,15 @@ wait_new_marker "$ready_marker" "$ready_count"
 test "$(app_state)" = "$after_bundle_delete"
 xdotool key --clearmodifiers space
 wait_marker 'WEAVE_TEMPLATE_BACKUP_MERGED count=2'
-test "$(app_state)" = "$before_bundle"
+test "$(app_state | without_template_prior)" = "$(printf '%s\n' "$before_bundle" | without_template_prior)"
+cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n42434\n') "$template_previous"
+after_bundle_merge="$(app_state)"
 select_backup "$bundle" 'WEAVE_TEMPLATE_BACKUP_REVIEW added=0 existing=2'
-test "$(app_state)" = "$before_bundle"
+test "$(app_state)" = "$after_bundle_merge"
 bad_bundle="$HOME/bad-backup.txt"
 printf 'WEAVE_LOCAL_TEMPLATES_V1\ncredential: BACKUP_TEST_ONLY\n' >"$bad_bundle"
 select_backup "$bad_bundle" WEAVE_TEMPLATE_BACKUP_REVIEW_REFUSED
-test "$(app_state)" = "$before_bundle"
+test "$(app_state)" = "$after_bundle_merge"
 if grep -Fq BACKUP_TEST_ONLY "$work/preview.log" || grep -Fq "$bad_bundle" "$work/preview.log"; then exit 1; fi
 # A stale reviewed merge may not overwrite an intervening list update.
 delete_review_before="$(grep -Fxc WEAVE_TEMPLATE_DELETE_REVIEW_OK "$work/preview.log")"
@@ -757,7 +764,87 @@ xdotool key --clearmodifiers alt+m
 wait_marker 'WEAVE_TEMPLATE_LIST_READY count=2'
 test "$(app_state)" = "$outside_backup"
 test "$(sha256sum "$bundle")" = "$bundle_sha"
+# R39: actual current saved-list mutation preserves a previous exact version.
+# Remember the old selection first, then create a new port so the prior and
+# remembered binding match. A recovered old list must never resurrect it.
+sleep .3
+xdotool key --clearmodifiers alt+u
+wait_marker 'WEAVE_TEMPLATE_APPLY_OK port=42434'
+navigate alt+1 home
+xdotool key --clearmodifiers alt+y
+wait_marker 'WEAVE_HOME_REMEMBER_COMMITTED port=42434 preview-only'
+navigate alt+6 configuration
+manual_port 42436
+xdotool key --clearmodifiers alt+r
+wait_marker 'WEAVE_TEMPLATE_MANUAL_REVIEW create'
+xdotool key --clearmodifiers space
+wait_marker 'WEAVE_TEMPLATE_MANUAL_COMMITTED create'
+cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n42434\n42435\n42436\n') "$template_file"
+cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n42434\n42435\n') "$template_previous"
 close_app
+# Controlled private fixture only; remove current to represent loss.
+rm -- "$template_file"
+restart_app recovery-missing
+wait_marker 'WEAVE_HOME_REMEMBER_STALE no-restore'
+xdotool key --clearmodifiers alt+m
+wait_marker 'WEAVE_TEMPLATE_RECOVERY_AVAILABLE MissingCurrent'
+test ! -e "$template_file"
+recovery_before="$(app_state)"
+xdotool key --clearmodifiers alt+shift+r
+wait_marker 'WEAVE_TEMPLATE_RECOVERY_REVIEW count=2'
+test "$(app_state)" = "$recovery_before"
+xdotool key --clearmodifiers shift+Tab
+xdotool key --clearmodifiers space
+wait_marker WEAVE_TEMPLATE_RECOVERY_CANCELLED
+test "$(app_state)" = "$recovery_before"
+previous="$(grep -Fxc 'WEAVE_TEMPLATE_RECOVERY_REVIEW count=2' "$work/preview.log")"
+xdotool key --clearmodifiers alt+shift+r
+wait_new_marker 'WEAVE_TEMPLATE_RECOVERY_REVIEW count=2' "$previous"
+(umask 077; printf 'WEAVE_LOCAL_TEMPLATES_V1\n42437\n' >"$template_dir/.r39-external")
+mv -T -- "$template_dir/.r39-external" "$template_previous"
+external_prior="$(app_state)"
+xdotool key --clearmodifiers space
+wait_marker 'WEAVE_TEMPLATE_RECOVERY_REJECTED Conflict'
+test "$(app_state)" = "$external_prior"
+test ! -e "$template_file"
+(umask 077; printf 'WEAVE_LOCAL_TEMPLATES_V1\n42434\n42435\n' >"$template_dir/.r39-external")
+mv -T -- "$template_dir/.r39-external" "$template_previous"
+previous="$(grep -Fxc 'WEAVE_TEMPLATE_RECOVERY_REVIEW count=2' "$work/preview.log")"
+xdotool key --clearmodifiers alt+shift+r
+wait_new_marker 'WEAVE_TEMPLATE_RECOVERY_REVIEW count=2' "$previous"
+xdotool key --clearmodifiers space
+wait_marker 'WEAVE_TEMPLATE_RECOVERY_COMMITTED count=2'
+cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n42434\n42435\n') "$template_file"
+cmp "$template_file" "$template_previous"
+cmp <(printf 'WEAVE_LOCAL_REMEMBERED_SELECTION_V1\n') "$remembered"
+if grep -q '^WEAVE_HOME_REMEMBER_RESTORED ' "$work/preview.log"; then exit 1; fi
+close_app
+# Corrupt current recovery archives exact bounded fixture bytes privately.
+(umask 077; printf 'broken synthetic template' >"$template_file")
+restart_app recovery-corrupt
+xdotool key --clearmodifiers alt+m
+wait_marker 'WEAVE_TEMPLATE_RECOVERY_AVAILABLE Format'
+xdotool key --clearmodifiers alt+shift+r
+wait_marker 'WEAVE_TEMPLATE_RECOVERY_REVIEW count=2'
+xdotool key --clearmodifiers space
+wait_marker 'WEAVE_TEMPLATE_RECOVERY_COMMITTED count=2'
+cmp "$template_previous" "$template_file"
+mapfile -t corrupt_archives < <(find "$template_dir" -maxdepth 1 -type f -name 'templates.corrupt-*')
+test "${#corrupt_archives[@]}" = 1
+cmp <(printf 'broken synthetic template') "${corrupt_archives[0]}"
+test "$(stat -c %a "${corrupt_archives[0]}")" = 600
+close_app
+restart_app recovery-restart template-remembered
+wait_marker WEAVE_HOME_REMEMBER_ABSENT
+xdotool key --clearmodifiers alt+j
+sleep .2
+if grep -q '^WEAVE_HOME_TEMPLATE_READY ' "$work/preview.log"; then exit 1; fi
+cmp "$template_previous" "$template_file"
+close_app
+for log in "$work/recovery-missing-prior.log" "$work/recovery-corrupt-prior.log" "$work/preview.log"; do
+  grep -E '^WEAVE_(TEMPLATE_RECOVERY_|HOME_REMEMBER_)' "$log" || true
+done
+echo WEAVE_TEMPLATE_RECOVERY_NATIVE_GREEN actual-prior missing-cancel stale-prior-refused exact-recovery remembered-forgotten corrupt-archived restart-no-auto-use
 echo WEAVE_TEMPLATE_BACKUP_NATIVE_GREEN actual-new-portable-file preview-cancel merge-missing-only duplicate-invalid-stale-refused restart-no-auto-use
 echo 'WEAVE_TEMPLATE_EXPORT_ROUNDTRIP_NATIVE_GREEN explicit-local-save cancel no-overwrite exact-canonical-private-file reimport-save-restart-apply-delete'
 echo 'WEAVE_TEMPLATE_MANUAL_NATIVE_GREEN actual-entry invalid-duplicate explicit-review-create-restart-apply replace-restart-apply-delete unchanged-v1'

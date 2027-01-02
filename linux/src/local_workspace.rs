@@ -708,6 +708,27 @@ impl TemplateSnapshot {
         Ok(Self{bytes,ports})
     }
 }
+/// Exact prior recovery review. Raw unreadable current bytes are never
+/// displayed; the previous version and remembered selection are bound.
+#[derive(Clone,PartialEq,Eq)]
+pub struct TemplateRecoveryReview {
+    directory:PathBuf,
+    identity:(u64,u64),
+    current:Option<Vec<u8>>,
+    previous:Vec<u8>,
+    remembered:RememberedTemplate,
+    candidate:TemplateSnapshot,
+}
+impl std::fmt::Debug for TemplateRecoveryReview {
+    fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result {
+        f.debug_struct("TemplateRecoveryReview").field("kind",&self.kind())
+            .field("ports",&self.candidate.ports.len()).finish_non_exhaustive()
+    }
+}
+impl TemplateRecoveryReview {
+    pub fn kind(&self)->RecoveryKind {if self.current.is_none(){RecoveryKind::Missing}else{RecoveryKind::Corrupt}}
+    pub fn ports(&self)->&[u16] {self.candidate.ports()}
+}
 /// Portable canonical direct-port backup; retains only validated typed values.
 #[derive(Clone,Debug,PartialEq,Eq)]
 pub struct TemplateBackup{ports:Vec<u16>}
@@ -807,7 +828,85 @@ impl TemplateStore {
         }
     }
     fn read_snapshot(store:&LocalStore)->Result<TemplateSnapshot> {
-        TemplateSnapshot::from_bytes(Self::read_exact_private(store,"templates",TEMPLATE_BYTES)?)
+        let current=Self::read_exact_private(store,"templates",TEMPLATE_BYTES)?;
+        if current.is_none(){
+            if let Some(previous)=Self::read_exact_private(store,"templates.previous",TEMPLATE_BYTES)?{
+                TemplateSnapshot::from_bytes(Some(previous)).map_err(|_|LocalError::NoBackup)?;
+                return Err(LocalError::MissingCurrent);
+            }
+        }
+        TemplateSnapshot::from_bytes(current)
+    }
+    // All actual typed-list changes retain the last validated snapshot first.
+    // Failure between the two atomic writes cannot invent an empty current.
+    fn commit_snapshot(store:&LocalStore,current:&TemplateSnapshot,candidate:&TemplateSnapshot)->Result<TemplateSnapshot>{
+        if current==candidate{return Ok(current.clone());}
+        if Self::read_snapshot(store)?!=*current{return Err(LocalError::Conflict);}
+        let previous=current.bytes.clone().unwrap_or_else(||format!("{TEMPLATE_MAGIC}\n").into_bytes());
+        let next=candidate.bytes.as_deref().ok_or(LocalError::Format)?;
+        if TemplateSnapshot::from_bytes(Some(next.to_vec()))?!=*candidate{return Err(LocalError::Format);}
+        store.write_atomic("templates.previous",&previous)?;
+        if Self::read_exact_private(store,"templates.previous",TEMPLATE_BYTES)?.as_deref()!=Some(previous.as_slice()){
+            return Err(LocalError::Conflict);
+        }
+        store.write_atomic("templates",next)?;
+        let saved=Self::read_snapshot(store)?;
+        if saved!=*candidate{return Err(LocalError::Conflict);}
+        Ok(saved)
+    }
+    /// Review a missing or corrupted current against one intact durable prior.
+    /// Valid current never uses recovery; unsafe/oversized files remain untouched.
+    pub fn review_recovery(&self)->Result<TemplateRecoveryReview>{
+        let store=self.existing()?.ok_or(LocalError::NoBackup)?;
+        let _lock=Self::acquire(&store)?;
+        let identity=store.recovery_identity()?;
+        let current=Self::read_exact_private(&store,"templates",TEMPLATE_BYTES)?;
+        if current.as_ref().is_some_and(|raw|TemplateSnapshot::from_bytes(Some(raw.clone())).is_ok()){
+            return Err(LocalError::NotCorrupt);
+        }
+        let previous=Self::read_exact_private(&store,"templates.previous",TEMPLATE_BYTES)?.ok_or(LocalError::NoBackup)?;
+        let candidate=TemplateSnapshot::from_bytes(Some(previous.clone())).map_err(|_|LocalError::NoBackup)?;
+        let remembered=Self::read_remembered(&store)?;
+        if store.recovery_identity()?!=identity{return Err(LocalError::Conflict);}
+        Ok(TemplateRecoveryReview{directory:self.directory.clone(),identity,current,previous,remembered,candidate})
+    }
+    /// Explicit recovery only. Clear an exact previously remembered selection
+    /// before making an old snapshot current, so recovery cannot restore old
+    /// preview on the next launch. An interrupted recovery can forget the
+    /// selection but never replaces current with an unreviewed version.
+    pub fn restore_recovery(&self,review:&TemplateRecoveryReview)->Result<(TemplateSnapshot,RememberedTemplate)>{
+        let store=self.existing()?.ok_or(LocalError::Conflict)?;
+        let _lock=Self::acquire(&store)?;
+        if review.directory!=self.directory||store.recovery_identity()?!=review.identity{return Err(LocalError::Conflict);}
+        let current=Self::read_exact_private(&store,"templates",TEMPLATE_BYTES)?;
+        let previous=Self::read_exact_private(&store,"templates.previous",TEMPLATE_BYTES)?.ok_or(LocalError::Conflict)?;
+        let remembered=Self::read_remembered(&store)?;
+        if current!=review.current||previous!=review.previous||remembered!=review.remembered{return Err(LocalError::Conflict);}
+        if current.as_ref().is_some_and(|raw|TemplateSnapshot::from_bytes(Some(raw.clone())).is_ok()){
+            return Err(LocalError::NotCorrupt);
+        }
+        let candidate=TemplateSnapshot::from_bytes(Some(previous.clone())).map_err(|_|LocalError::NoBackup)?;
+        if candidate!=review.candidate||store.recovery_identity()?!=review.identity{return Err(LocalError::Conflict);}
+        if let Some(raw)=&current{
+            let archive=format!("templates.corrupt-{}-{}",std::process::id(),TEMP_NO.fetch_add(1,Ordering::Relaxed));
+            store.new_private(&archive,raw)?;
+            store.sync_directory()?;
+        }
+        let remembered=if remembered.port().is_some(){
+            let forgotten=RememberedTemplate::forgotten()?;
+            store.write_atomic("remembered-selection",forgotten.bytes.as_deref().ok_or(LocalError::Format)?)?;
+            let saved=Self::read_remembered(&store)?;
+            if saved!=forgotten{return Err(LocalError::Conflict);}
+            saved
+        }else{remembered};
+        if store.recovery_identity()?!=review.identity
+            ||Self::read_exact_private(&store,"templates",TEMPLATE_BYTES)?!=current
+            ||Self::read_exact_private(&store,"templates.previous",TEMPLATE_BYTES)?.as_deref()!=Some(previous.as_slice())
+            ||Self::read_remembered(&store)?!=remembered{return Err(LocalError::Conflict);}
+        store.write_atomic("templates",&previous)?;
+        let saved=Self::read_snapshot(&store)?;
+        if saved!=candidate||Self::read_remembered(&store)?!=remembered{return Err(LocalError::Conflict);}
+        Ok((saved,remembered))
     }
     fn read_remembered(store:&LocalStore)->Result<RememberedTemplate>{
         RememberedTemplate::from_bytes(Self::read_exact_private(store,"remembered-selection",REMEMBERED_BYTES)?)
@@ -993,10 +1092,7 @@ impl TemplateStore {
         let recomputed=TemplateBackupReview::build(current.clone(),review.imported.clone())?;
         if &recomputed!=review{return Err(LocalError::Conflict);}
         if Self::read_snapshot(&store)?!=current{return Err(LocalError::Conflict);}
-        store.write_atomic("templates",review.merged.bytes.as_deref().ok_or(LocalError::Format)?)?;
-        let saved=Self::read_snapshot(&store)?;
-        if saved!=review.merged{return Err(LocalError::Conflict);}
-        Ok(saved)
+        Self::commit_snapshot(&store,&current,&review.merged)
     }
     pub fn mutate(&self,expected:&TemplateSnapshot,mutation:TemplateMutation)->Result<TemplateSnapshot> {
         // A missing-store delete or stale review never creates any files.
@@ -1040,10 +1136,7 @@ impl TemplateStore {
         let candidate=TemplateSnapshot::from_bytes(Some(raw.into_bytes()))?;
         if candidate.ports!=ports {return Err(LocalError::Format);}
         if Self::read_snapshot(&store)?!=current {return Err(LocalError::Conflict);}
-        store.write_atomic("templates",candidate.bytes.as_deref().ok_or(LocalError::Format)?)?;
-        let saved=Self::read_snapshot(&store)?;
-        if saved!=candidate {return Err(LocalError::Conflict);}
-        Ok(saved)
+        Self::commit_snapshot(&store,&current,&candidate)
     }
 }
 
@@ -1065,6 +1158,75 @@ mod tests {
     }
     impl Drop for TestDir {
         fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); }
+    }
+
+    #[test]
+    fn typed_prior_recovery_binds_actual_bytes_and_retires_remembered_selection(){
+        use crate::fixture_config::FixtureConfig;
+        let root=TestDir::new();
+        let dir=root.0.join("typed");
+        let store=TemplateStore::new(dir.clone()).unwrap();
+        assert_eq!(store.review_recovery(),Err(LocalError::NoBackup));
+        assert!(!dir.exists());
+        let first=store.mutate(&store.load().unwrap(),TemplateMutation::Save(FixtureConfig::from_port(42431).unwrap())).unwrap();
+        assert_eq!(fs::read(dir.join("templates.previous")).unwrap(),b"WEAVE_LOCAL_TEMPLATES_V1\n");
+        let before=store.load_remembered().unwrap();
+        let remembered=store.remember_template(&before,&first,42431).unwrap();
+        let second=store.mutate(&first,TemplateMutation::Save(FixtureConfig::from_port(42432).unwrap())).unwrap();
+        let prior=fs::read(dir.join("templates.previous")).unwrap();
+        assert_eq!(prior,b"WEAVE_LOCAL_TEMPLATES_V1\n42431\n");
+        assert_eq!(store.review_recovery(),Err(LocalError::NotCorrupt));
+        assert_eq!(store.mutate(&second,TemplateMutation::Save(FixtureConfig::from_port(42432).unwrap())).unwrap(),second);
+        assert_eq!(fs::read(dir.join("templates.previous")).unwrap(),prior);
+        fs::remove_file(dir.join("templates")).unwrap();
+        assert_eq!(store.load(),Err(LocalError::MissingCurrent));
+        assert_eq!(store.restore_remembered(&remembered),Err(LocalError::MissingCurrent));
+        let review=store.review_recovery().unwrap();
+        assert_eq!(review.kind(),RecoveryKind::Missing);
+        assert_eq!(review.ports(),&[42431]);
+        assert!(!dir.join("templates").exists());
+        fs::write(dir.join("templates.previous"),b"WEAVE_LOCAL_TEMPLATES_V1\n42433\n").unwrap();
+        assert_eq!(store.restore_recovery(&review),Err(LocalError::Conflict));
+        assert!(!dir.join("templates").exists());
+        fs::write(dir.join("templates.previous"),&prior).unwrap();
+        let review=store.review_recovery().unwrap();
+        let record=fs::read(dir.join("remembered-selection")).unwrap();
+        fs::write(dir.join("remembered-selection"),b"WEAVE_LOCAL_REMEMBERED_SELECTION_V1\n").unwrap();
+        assert_eq!(store.restore_recovery(&review),Err(LocalError::Conflict));
+        assert!(!dir.join("templates").exists());
+        fs::write(dir.join("remembered-selection"),record).unwrap();
+        let review=store.review_recovery().unwrap();
+        let (restored,selection)=store.restore_recovery(&review).unwrap();
+        assert_eq!(restored,first);
+        assert_eq!(selection.port(),None);
+        assert_eq!(store.restore_remembered(&selection),Ok(None));
+        assert_eq!(fs::read(dir.join("templates.previous")).unwrap(),prior);
+        assert_eq!(store.restore_recovery(&review),Err(LocalError::Conflict));
+
+        let broken=b"bad synthetic template";
+        fs::write(dir.join("templates"),broken).unwrap();
+        assert_eq!(store.load(),Err(LocalError::Format));
+        let review=store.review_recovery().unwrap();
+        assert_eq!(review.kind(),RecoveryKind::Corrupt);
+        fs::write(dir.join("templates"),b"changed synthetic template").unwrap();
+        assert_eq!(store.restore_recovery(&review),Err(LocalError::Conflict));
+        fs::write(dir.join("templates"),broken).unwrap();
+        let review=store.review_recovery().unwrap();
+        let (restored,_)=store.restore_recovery(&review).unwrap();
+        assert_eq!(restored,first);
+        let archives:Vec<_>=fs::read_dir(&dir).unwrap().filter_map(|e|e.ok())
+            .filter(|e|e.file_name().to_string_lossy().starts_with("templates.corrupt-")).collect();
+        assert_eq!(archives.len(),1);
+        assert_eq!(fs::read(archives[0].path()).unwrap(),broken);
+        assert_eq!(fs::metadata(archives[0].path()).unwrap().mode()&0o777,0o600);
+        fs::remove_file(dir.join("templates")).unwrap();
+        let outside=root.0.join("outside-prior");
+        fs::rename(dir.join("templates.previous"),&outside).unwrap();
+        symlink(&outside,dir.join("templates.previous")).unwrap();
+        assert_eq!(store.load(),Err(LocalError::UnsafePath));
+        assert_eq!(store.review_recovery(),Err(LocalError::UnsafePath));
+        assert_eq!(fs::read(&outside).unwrap(),prior);
+        assert!(!dir.join("templates").exists());
     }
 
     #[test]
