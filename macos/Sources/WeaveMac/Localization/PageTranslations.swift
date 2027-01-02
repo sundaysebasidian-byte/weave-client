@@ -2,6 +2,11 @@
 
 extension Localization {
     static let pageTranslations = #"""
+已删除“%@”	已刪除「%@」	Deleted “%@”	「%@」を削除しました	« %@ » supprimé	„%@“ gelöscht	‘%@’ 삭제됨	«%@» удалено	«%@» eliminado	تم حذف «%@»	“%@” हटाया गया
+备份已导出	備份已匯出	Backup exported	バックアップを書き出しました	Sauvegarde exportée	Backup exportiert	백업을 내보냈습니다	Резервная копия экспортирована	Copia exportada	تم تصدير النسخة الاحتياطية	बैकअप निर्यात हो गया
+备份已还原	備份已還原	Backup restored	バックアップを復元しました	Sauvegarde restaurée	Backup wiederhergestellt	백업을 복원했습니다	Резервная копия восстановлена	Copia restaurada	تمت استعادة النسخة الاحتياطية	बैकअप बहाल हो गया
+现在没有正在进行的连接	目前沒有進行中的連線	No connections right now	現在進行中の接続はありません	Aucune connexion en cours	Derzeit keine Verbindungen	현재 진행 중인 연결 없음	Сейчас нет активных соединений	No hay conexiones activas ahora	لا توجد اتصالات جارية الآن	अभी कोई कनेक्शन सक्रिय नहीं है
+没有得到路由结果，请检查地址后重试	沒有取得路由結果，請檢查位址後重試	No route came back. Check the address and try again	経路を取得できませんでした。アドレスを確認して再試行してください	Aucun itinéraire obtenu. Vérifiez l’adresse et réessayez	Keine Route erhalten. Adresse prüfen und erneut versuchen	경로 결과가 없습니다. 주소를 확인하고 다시 시도하세요	Маршрут не получен. Проверьте адрес и повторите	No se obtuvo ninguna ruta. Comprueba la dirección e inténtalo de nuevo	لم يتم الحصول على مسار. تحقق من العنوان وأعد المحاولة	कोई मार्ग नहीं मिला। पता जांचकर फिर कोशिश करें
 关于 Weave	關於 Weave	About Weave	Weave について	À propos de Weave	Über Weave	Weave에 관하여	О приложении Weave	Acerca de Weave	حول Weave	Weave के बारे में
 设置…	設定…	Settings…	設定…	Réglages…	Einstellungen …	설정…	Настройки…	Ajustes…	الإعدادات…	सेटिंग…
 隐藏 Weave	隱藏 Weave	Hide Weave	Weave を非表示	Masquer Weave	Weave ausblenden	Weave 가리기	Скрыть Weave	Ocultar Weave	إخفاء Weave	Weave छिपाएँ

@@ -5,8 +5,8 @@ import WeaveCoreBroker
 struct DiagnosticsView: View {
     @EnvironmentObject private var model: AppModel
     let active: Bool
+    @ObservedObject var session: DiagnosticsSession
     @ObservedObject private var presence = WindowPresence.shared
-    @State private var tab = Tab.check
 
     enum Tab: CaseIterable {
         case check, tools, connections, traffic
@@ -23,17 +23,17 @@ struct DiagnosticsView: View {
     var body: some View {
         WeavePage {
             PageHeader(title: "检测") {
-                WeaveSegments(values: Tab.allCases, title: \.title, selected: tab) { tab = $0 }
+                WeaveSegments(values: Tab.allCases, title: \.title, selected: session.tab) { session.tab = $0 }
             }
-            switch tab {
-            case .check: NetworkCheckView()
-            case .tools: LineToolsView()
+            switch session.tab {
+            case .check: NetworkCheckView(run: session.network)
+            case .tools: LineToolsView(run: session.tools)
             case .connections: ConnectionsView(feed: model.core.feed)
             case .traffic:
                 if active && presence.visible { TrafficView(store: model.traffic) }
             }
         }
-        .onChange(of: active && presence.visible && tab == .connections, initial: true) { _, watching in
+        .onChange(of: active && presence.visible && session.tab == .connections, initial: true) { _, watching in
             model.core.watchingConnections = watching
         }
         .onDisappear { model.core.watchingConnections = false }
@@ -42,24 +42,24 @@ struct DiagnosticsView: View {
 
 struct NetworkCheckView: View {
     @EnvironmentObject private var model: AppModel
-    @State private var running = false
-    @State var exit: NetworkCheck.Exit?
-    @State var names: Bool?
-    @State var sites: [String: NetworkCheck.SiteResult] = [:]
-    @State private var task: Task<Void, Never>?
-    /// The route the shown results were measured on.
-    @State private var measured = MacConnectionState.stopped
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject var run: NetworkCheckRun
+
+    private var running: Bool { run.running }
+    private var names: Bool? { run.names }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            if let exit {
+            if let exit = run.exit {
                 verdict(exit)
                 HStack(alignment: .top, spacing: 16) {
                     addresses(exit)
                     services
                 }
+                // The earlier answers step back while they are checked again.
+                .opacity(run.waiting ? 0.55 : 1)
                 HStack(spacing: 12) {
-                    Button(L(running ? "停止" : "重新检测")) { if running { cancel() } else { run() } }
+                    Button(L(running ? "停止" : "重新检测")) { if running { run.stop() } else { start() } }
                         .environment(\.onPainting, true)
                     Text(L("只代表入口有响应，不代表账号或内容可用。"))
                         .font(.system(size: 12))
@@ -68,21 +68,19 @@ struct NetworkCheckView: View {
             } else {
                 WeaveMoment(stage: running ? .weaving : .idle, title: L(running ? "正在检测" : "看看你从哪里出网"),
                             detail: L(model.core.state.isConnected ? "检测经过当前连接" : "未连接，检测的是本机直接出网")) {
-                    if running { Button(L("停止")) { cancel() } }
-                    else { Button(L("开始检测"), action: run).buttonStyle(.weaveLarge) }
+                    if running { Button(L("停止")) { run.stop() } }
+                    else { Button(L("开始检测"), action: start).buttonStyle(.weaveLarge) }
                 }
                 .modifier(OnPaper())
                 .padding(.top, 24)
             }
         }
-        .onChange(of: model.core.state) { _, state in
-            guard state != measured else { return }
-            cancel()
-            exit = nil
-            names = nil
-            sites = [:]
-        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: [run.exit != nil, run.waiting])
+        // The route may have changed while another page was open.
+        .onChange(of: model.core.state, initial: true) { _, state in run.routeChanged(to: state) }
     }
+
+    private func start() { run.start(on: model.core.state) }
 
     private func verdict(_ exit: NetworkCheck.Exit) -> some View {
         let place = exit.country ?? exit.ipv4 ?? exit.ipv6
@@ -126,7 +124,7 @@ struct NetworkCheckView: View {
                     Text(site.name).font(.system(size: 14, weight: .medium)).foregroundStyle(Color.weaveInk)
                         .lineLimit(1)
                         .frame(width: 84, alignment: .leading)
-                    result(sites[site.id])
+                    result(run.sites[site.id])
                 }
                 .frame(minHeight: 46)
                 .padding(.vertical, 3)
@@ -137,7 +135,7 @@ struct NetworkCheckView: View {
     private var dnsDetail: String {
         switch names {
         case true?: "域名由 Weave 解析"
-        case false?: measured == .localProxy ? "系统代理模式不接管 DNS" : "域名由系统解析"
+        case false?: run.measured == .localProxy ? "系统代理模式不接管 DNS" : "域名由系统解析"
         case nil: "无法解析测试域名"
         }
     }
@@ -174,35 +172,6 @@ struct NetworkCheckView: View {
             Text(running ? "…" : "—").foregroundStyle(Color.weaveMuted)
         }
     }
-
-    private func cancel() {
-        task?.cancel()
-        task = nil
-        running = false
-    }
-
-    private func run() {
-        cancel()
-        running = true
-        exit = nil
-        sites = [:]
-        measured = model.core.state
-        task = Task {
-            let check = NetworkCheck()
-            async let found = check.exit()
-            async let resolved = NetworkCheck.resolvesThroughWeave()
-            let (address, names) = await (found, resolved)
-            guard !Task.isCancelled else { return }
-            self.names = names
-            exit = address
-            await withTaskGroup(of: (String, NetworkCheck.SiteResult).self) { group in
-                for site in NetworkCheck.sites { group.addTask { (site.id, await check.probe(site)) } }
-                for await (id, value) in group where !Task.isCancelled { sites[id] = value }
-            }
-            guard !Task.isCancelled else { return }
-            running = false
-        }
-    }
 }
 
 /// Capture the exact set at the click. A disappearing result never means "all".
@@ -235,6 +204,7 @@ private struct ConnectionsView: View {
     @State private var proposed: ClosePlan?
     @State private var executing: ClosePlan?
     @State private var failed = false
+    @StateObject private var icons = ApplicationRuleIconCache()
 
     var body: some View {
         let shown = ClosePlan.matches(feed.connections, query: query)
@@ -284,7 +254,7 @@ private struct ConnectionsView: View {
             .onDisappear { proposed = nil; executing = nil }
             if failed { Text(L("无法关闭连接")).foregroundStyle(Color.weaveError) }
             WeaveGroup {
-                if shown.isEmpty { WeaveEmpty(text: "没有匹配的连接") }
+                if shown.isEmpty { WeaveEmpty(text: filtered ? "没有匹配的连接" : "现在没有正在进行的连接") }
                 LazyVStack(spacing: 0) {
                     ForEach(shown) { row($0) }
                 }
@@ -299,7 +269,7 @@ private struct ConnectionsView: View {
             .filter { !$0.isEmpty }.joined(separator: " · ")
         return WeaveRow(title: "\(connection.host):\(connection.port)", subtitle: subtitle, verbatim: true) {
             if let path = app.bundle {
-                Image(nsImage: NSWorkspace.shared.icon(forFile: path)).resizable()
+                Image(nsImage: icons.image(for: path)).resizable()
             } else {
                 Image(systemName: "network")
             }

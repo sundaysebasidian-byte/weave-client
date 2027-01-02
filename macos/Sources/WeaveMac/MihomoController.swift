@@ -131,8 +131,9 @@ final class MihomoController: ObservableObject {
             message = "上一 TUN 会话尚未确认停止，请先检查后台服务后再切换模式"
             return
         }
-        activeBuild = build ?? RoutingBuild(plan: RoutingPlan(), subscriptions: [selected.id])
-        let plan = activeBuild?.plan ?? RoutingPlan()
+        let build = build ?? RoutingBuild(plan: RoutingPlan(), subscriptions: [selected.id])
+        activeBuild = build.retained
+        let plan = build.plan
         if preferTun {
             startService(provider: selected.payload, node: selectedNodeName, plan: plan)
             return
@@ -265,7 +266,7 @@ final class MihomoController: ObservableObject {
         let applied = await task.value
         reloadTask = nil
         guard applied else { return false }
-        activeBuild = build
+        activeBuild = build.retained
         measureLatency()
         return true
     }

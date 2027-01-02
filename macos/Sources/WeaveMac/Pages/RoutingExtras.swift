@@ -319,6 +319,7 @@ private struct RuleSetSheet: View {
                 Spacer()
                 Button(L("添加"), action: add)
                     .buttonStyle(.weavePrimary)
+                    .keyboardShortcut(.defaultAction)
                     .disabled(busy || url.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
@@ -361,6 +362,7 @@ private struct ClashImportSheet: View {
                 Spacer()
                 Button(L("导入"), action: download)
                     .buttonStyle(.weavePrimary)
+                    .keyboardShortcut(.defaultAction)
                     .disabled(busy || url.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }

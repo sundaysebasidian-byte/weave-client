@@ -378,6 +378,20 @@ struct RoutingBuild: Sendable {
     /// Subscription identifiers in provider order; the selected one is first.
     var subscriptions: [UUID]
 
+    /// What a running session is asked about later. The lists a plan carries to the core, tens of
+    /// thousands of names with remote rule sets, are of no use here once the core has them.
+    var retained: RoutingBuild {
+        var build = self
+        build.plan.providers = []
+        build.plan.services = []
+        build.plan.ruleSets = []
+        build.plan.policy = []
+        build.plan.blocked = []
+        build.plan.mainland = []
+        build.plan.patch = nil
+        return build
+    }
+
     /// The name the core knows a node by.
     func coreName(_ node: String, in subscription: UUID) -> String? {
         guard let index = subscriptions.firstIndex(of: subscription) else { return nil }
@@ -395,7 +409,7 @@ enum RoutingBuilder {
                       policy: [PolicyPack.Rule] = []) throws -> RoutingBuild {
         var order = [selected]
         var payloads: [String] = []
-        var bytes = subscriptions.first { $0.id == selected }?.payload.utf8.count ?? 0
+        var bytes = subscriptions.first { $0.id == selected }?.content.utf8Count ?? 0
         var groups: [RoutingPlan.Group] = []
         var groupIndex: [UUID: UInt8] = [:]
 
@@ -403,7 +417,7 @@ enum RoutingBuilder {
         func provider(_ id: UUID) throws -> UInt8? {
             guard let subscription = subscriptions.first(where: { $0.id == id }) else { return nil }
             if !order.contains(id) {
-                bytes += subscription.payload.utf8.count
+                bytes += subscription.content.utf8Count
                 guard order.count < RoutingPlan.maxProviders, bytes <= BrokerMessage.maxProviderBytes else {
                     throw WeaveMacError.message("分流用到的订阅太多或太大，请减少指向其他订阅的规则")
                 }

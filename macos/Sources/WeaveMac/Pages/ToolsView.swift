@@ -7,68 +7,70 @@ import WeaveImport
 /// Android's bandwidth test and line, NAT, certificate and route tools.
 struct LineToolsView: View {
     @EnvironmentObject private var model: AppModel
-    @State private var running: Kind?
-    @State private var task: Task<Void, Never>?
-    @State private var download: Double?
-    @State private var upload: Double?
-    @State private var line: LatencySummary?
-    @State private var nat: LineTools.NATResult?
-    @State private var host = ""
-    @State private var certificate: LineTools.Certificate?
-    @State private var hops: [String] = []
-    @State private var problem = ""
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject var run: LineToolsRun
 
-    private enum Kind { case speed, line, nat, certificate, trace }
+    private var unnamed: Bool { run.host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
         Text(L(model.core.state.isConnected ? "检测经过当前连接" : "未连接，检测的是本机直接出网"))
             .font(.system(size: 13))
             .foregroundStyle(Color.weaveMuted)
         WeaveGroup(title: "带宽测速") {
-            WeaveRow("speedometer", "下载与上传", subtitle: "会用掉最多 400 MB 流量") { button(.speed, run: speed) }
-            if let download { value("下载", String(format: "%.1f Mbps", download)) }
-            if let upload { value("上传", String(format: "%.1f Mbps", upload)) }
+            WeaveRow("speedometer", "下载与上传", subtitle: "会用掉最多 400 MB 流量") { button(.speed, action: run.speed) }
+            if let download = run.download { value("下载", String(format: "%.1f Mbps", download)) }
+            if let upload = run.upload { value("上传", String(format: "%.1f Mbps", upload)) }
         }
+        .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: [run.download != nil, run.upload != nil])
         WeaveGroup(title: "线路与网络") {
-            WeaveRow("waveform.path.ecg", "线路质量", subtitle: "20 次请求的延迟、抖动和丢失") { button(.line, run: measureLine) }
-            if let line {
-                value("延迟", "\(line.median) ms（\(line.best)–\(line.worst)）")
+            WeaveRow("waveform.path.ecg", "线路质量", subtitle: "20 次请求的延迟、抖动和丢失") { button(.line, action: run.measureLine) }
+            if let line = run.line {
+                value("延迟", "\(line.median) ms · \(line.best)–\(line.worst)")
                 value("抖动", "\(line.jitter) ms")
                 value("丢失", "\(line.lost) / \(line.total)")
             }
             WeaveRow("point.3.connected.trianglepath.dotted", "NAT 类型", subtitle: "用 STUN 查看出口的映射方式") {
-                button(.nat, run: detectNAT)
+                button(.nat, action: run.detectNAT)
             }
-            if let nat { Text(describeNAT(nat)).font(.system(size: 13)).foregroundStyle(Color.weaveInk).textSelection(.enabled) }
+            if let nat = run.nat {
+                Text(describeNAT(nat)).font(.system(size: 13)).foregroundStyle(Color.weaveInk).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, 39)
+                    .padding(.bottom, 8)
+            }
         }
+        .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: [run.line != nil, run.nat != nil])
         WeaveGroup(title: "证书与路由") {
             HStack(spacing: 10) {
-                SheetField(prompt: L("输入域名或 IP"), text: $host, monospaced: true)
-                button(.certificate, title: "TLS 证书", run: inspect)
-                button(.trace, title: "路由追踪", run: trace)
+                SheetField(prompt: L("输入域名或 IP"), text: $run.host, monospaced: true)
+                button(.certificate, title: "TLS 证书", action: run.inspect)
+                button(.trace, title: "路由追踪", action: run.trace)
             }
             .padding(.vertical, 6)
-            if let certificate {
+            if let certificate = run.certificate {
                 value("协议", certificate.protocolName)
                 value("证书", certificate.subject)
                 value("签发者", certificate.issuer)
                 if let expires = certificate.expires { value("到期", expires.formatted(date: .long, time: .omitted)) }
                 value("系统信任", L(certificate.trusted ? "是" : "否"))
             }
-            if !hops.isEmpty {
-                Text(hops.joined(separator: "\n"))
+            if !run.hops.isEmpty {
+                Text(run.hops.joined(separator: "\n"))
                     .font(.system(size: 12, design: .monospaced))
                     .foregroundStyle(Color.weaveInk)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .textSelection(.enabled)
+                    .padding(.bottom, 8)
                 if model.core.state == .tun {
                     Text(L("TUN 模式下只能看到代理链路上的跳点"))
                         .font(.system(size: 12)).foregroundStyle(Color.weaveMuted)
                 }
             }
         }
-        if !problem.isEmpty { Text(problem).font(.system(size: 12)).foregroundStyle(Color.weaveError) }
-        Color.clear.frame(height: 0).onDisappear { cancel() }
+        .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: run.certificate != nil)
+        if !run.problem.isEmpty { SheetNote(text: run.problem, failed: true) }
+        // A test nobody looks at stops; what it found stays.
+        Color.clear.frame(height: 0).onDisappear { run.stop() }
     }
 
     private func value(_ title: String, _ text: String) -> some View {
@@ -77,55 +79,19 @@ struct LineToolsView: View {
             Spacer()
             Text(text).font(.system(size: 13)).monospacedDigit().foregroundStyle(Color.weaveInk).textSelection(.enabled)
         }
+        .padding(.leading, 39)
         .frame(minHeight: 26)
+        .transition(.opacity)
     }
 
-    @ViewBuilder private func button(_ kind: Kind, title: String = "开始", run: @escaping () -> Void) -> some View {
-        if running == kind {
+    @ViewBuilder private func button(_ kind: LineToolsRun.Kind, title: String = "开始", action: @escaping () -> Void) -> some View {
+        if run.running == kind {
             ProgressView().controlSize(.small)
-            Button(L("停止")) { cancel() }
+            Button(L("停止")) { run.stop() }
         } else {
-            Button(L(title), action: run).disabled(running != nil)
+            Button(L(title), action: action)
+                .disabled(run.running != nil || (unnamed && (kind == .certificate || kind == .trace)))
         }
-    }
-
-    private func cancel() {
-        task?.cancel()
-        task = nil
-        running = nil
-    }
-
-    private func start(_ kind: Kind, _ work: @escaping @MainActor () async throws -> Void) {
-        cancel()
-        running = kind
-        problem = ""
-        task = Task {
-            do { try await work() }
-            catch {
-                if !Task.isCancelled { problem = describe(error) }
-            }
-            if !Task.isCancelled { running = nil }
-        }
-    }
-
-    private func speed() {
-        download = nil
-        upload = nil
-        start(.speed) {
-            download = try await LineTools.speed(upload: false) { download = $0 }
-            try Task.checkCancellation()
-            upload = try await LineTools.speed(upload: true) { upload = $0 }
-        }
-    }
-
-    private func measureLine() {
-        line = nil
-        start(.line) { line = await LineTools.line { line = $0 } }
-    }
-
-    private func detectNAT() {
-        nat = nil
-        start(.nat) { nat = await LineTools.nat() }
     }
 
     private func describeNAT(_ result: LineTools.NATResult) -> String {
@@ -135,18 +101,6 @@ struct LineToolsView: View {
         case let .single(address): L("只有一台服务器回应 · %@", address)
         case .blocked: L("没有收到回应：UDP 可能被阻止（分流页的 STUN 拦截会导致这个结果）")
         }
-    }
-
-    private func inspect() {
-        certificate = nil
-        hops = []
-        start(.certificate) { certificate = try await LineTools.certificate(host: host) }
-    }
-
-    private func trace() {
-        certificate = nil
-        hops = []
-        start(.trace) { try await LineTools.trace(host: host) { hops.append($0) } }
     }
 }
 

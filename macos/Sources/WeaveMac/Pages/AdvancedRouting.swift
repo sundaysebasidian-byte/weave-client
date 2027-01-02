@@ -132,6 +132,7 @@ private struct PolicyReviewSheet: View {
                     } catch { problem = describe(error) }
                 }
                 .buttonStyle(.weavePrimary)
+                .keyboardShortcut(.defaultAction)
             }
         }
         .foregroundStyle(Color.weaveInk)
@@ -263,10 +264,19 @@ private struct ConfigOverrideSheet: View {
 
 // MARK: Sharing one node
 
-struct SharedNode: Identifiable {
+struct SharedNode: Identifiable, Sendable {
     let id = UUID()
+    /// The link carries the name the user sees.
     let name: String
-    let link: String?
+    let node: String
+    let content: PackedText
+
+    /// Nil when a link would lose or add a setting. Reads the whole subscription, so off the main thread.
+    func link() -> String? {
+        guard var fields = try? OverrideDocument.node(named: node, in: content.text) else { return nil }
+        fields["name"] = .string(name)
+        return NodeShareLink.export(fields)
+    }
 }
 
 /// The link holds the node's password, so it is shown only after a warning.
@@ -274,11 +284,15 @@ struct NodeShareSheet: View {
     @Environment(\.dismiss) private var dismiss
     let node: SharedNode
     @State private var revealed = false
+    @State private var link: String?
+    @State private var read = false
 
     var body: some View {
         SheetFrame(title: "分享", width: 420) {
             Text(node.name).font(.system(size: 14, weight: .medium)).foregroundStyle(Color.weaveInk).lineLimit(1)
-            if let link = node.link {
+            if !read {
+                ProgressView().controlSize(.small).frame(maxWidth: .infinity, minHeight: 60)
+            } else if let link {
                 if revealed {
                     QRCodeView(value: link, label: "节点二维码")
                         .frame(width: 220, height: 220)
@@ -301,6 +315,11 @@ struct NodeShareSheet: View {
                 Text(L("这个节点有链接无法表达的设置，分享出去会走样，所以不提供链接"))
                     .font(.system(size: 13)).foregroundStyle(Color.weaveMuted)
             }
+        }
+        .task {
+            let node = node
+            link = await Task.detached(priority: .userInitiated) { node.link() }.value
+            read = true
         }
     }
 }

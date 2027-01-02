@@ -1,23 +1,100 @@
 import Foundation
 import WeaveImport
 
+/// Text that is read only now and then, held compressed. A provider's content runs to megabytes and
+/// stays in the library for as long as the app runs. Equal means the same bytes, which a String does
+/// not promise: canonically equivalent characters can spell two different passwords.
+struct PackedText: Codable, Hashable, Sendable {
+    private let bytes: Data
+    private let packed: Bool
+    /// The length of the text itself.
+    let utf8Count: Int
+
+    init(_ text: String) {
+        let plain = Data(text.utf8)
+        utf8Count = plain.count
+        if plain.count > 4096, let smaller = try? (plain as NSData).compressed(using: .lzfse) as Data, smaller.count < plain.count {
+            bytes = smaller
+            packed = true
+        } else {
+            bytes = plain
+            packed = false
+        }
+    }
+
+    var text: String {
+        guard packed else { return String(decoding: bytes, as: UTF8.self) }
+        // Written by this process moments ago, so it always reads back.
+        return String(decoding: try! (bytes as NSData).decompressed(using: .lzfse) as Data, as: UTF8.self)
+    }
+
+    init(from decoder: Decoder) throws { self.init(try decoder.singleValueContainer().decode(String.self)) }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(text)
+    }
+}
+
 struct MacSubscription: Codable, Identifiable, Hashable, Sendable {
     var id: UUID
     var name: String
     var source: String
-    var payload: String
+    private(set) var content: PackedText
     var nodeCount: Int
     var updatedAt: Date
     // Optional so libraries written before these existed still open.
     var options: SubscriptionOptions?
     var usage: SubscriptionUsage?
     /// The content before the last update, kept for going back.
-    var previous: String?
+    private(set) var earlier: PackedText?
     var checkedAt: Date?
     /// The update interval the provider asks for.
     var serverHours: Int?
     /// Why the last automatic update was not applied.
     var updateNote: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, source, content = "payload", nodeCount, updatedAt, options, usage, earlier = "previous"
+        case checkedAt, serverHours, updateNote
+    }
+
+    init(id: UUID, name: String, source: String, payload: String, nodeCount: Int, updatedAt: Date,
+         options: SubscriptionOptions? = nil, usage: SubscriptionUsage? = nil, previous: String? = nil,
+         checkedAt: Date? = nil, serverHours: Int? = nil, updateNote: String? = nil) {
+        self.id = id
+        self.name = name
+        self.source = source
+        content = PackedText(payload)
+        self.nodeCount = nodeCount
+        self.updatedAt = updatedAt
+        self.options = options
+        self.usage = usage
+        earlier = previous.map(PackedText.init)
+        self.checkedAt = checkedAt
+        self.serverHours = serverHours
+        self.updateNote = updateNote
+    }
+
+    /// Unpacked on every read; take it once where it is used more than once.
+    var payload: String {
+        get { content.text }
+        set { content = PackedText(newValue) }
+    }
+
+    var previous: String? {
+        get { earlier?.text }
+        set { earlier = newValue.map(PackedText.init) }
+    }
+
+    var canGoBack: Bool { earlier != nil }
+
+    /// New content; what was there becomes the version to go back to.
+    mutating func replaceContent(_ payload: String, nodeCount: Int) {
+        earlier = content
+        content = PackedText(payload)
+        self.nodeCount = nodeCount
+    }
 
     var settings: SubscriptionOptions { options ?? SubscriptionOptions() }
     var isRemote: Bool { source.lowercased().hasPrefix("https://") }

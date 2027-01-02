@@ -29,7 +29,7 @@ struct AutomaticRefresh: Sendable {
         } else {
             offered = document.names
         }
-        if protected.isEmpty || self.payload.utf8.elementsEqual(original.payload.utf8) {
+        if protected.isEmpty || PackedText(self.payload) == original.content {
             protectedChanged = false
         } else {
             protectedChanged = try !document.preserves(protected, from: ClashProviderDocument(original.payload))

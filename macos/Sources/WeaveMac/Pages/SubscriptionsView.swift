@@ -4,6 +4,7 @@ import WeaveImport
 
 struct SubscriptionsView: View {
     @EnvironmentObject private var model: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let addSubscription: () -> Void
     @State private var editing: MacSubscription?
     @State private var browsing: MacSubscription?
@@ -24,6 +25,8 @@ struct SubscriptionsView: View {
                     Button(action: addSubscription) { Label(L("添加"), systemImage: "plus") }
                         .buttonStyle(.weavePrimary)
                 }
+                // Above the cards: below them it would be out of sight in a long list.
+                importNote
                 LazyVStack(spacing: 12) {
                     ForEach(model.subscriptions) { card($0) }
                 }
@@ -36,8 +39,10 @@ struct SubscriptionsView: View {
                     }
                 }
             }
-            if !model.directImportMessage.isEmpty { SheetNote(text: L(model.directImportMessage)) }
+            if model.subscriptions.isEmpty { importNote }
         }
+        .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: model.subscriptions.map(\.id))
+        .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: model.directImportMessage)
         .sheet(item: $editing) { SubscriptionEditorSheet(subscription: $0).environmentObject(model) }
         .sheet(item: $browsing) { NodeSheet(subscription: $0).environmentObject(model) }
         .sheet(item: $configuring) { SubscriptionOptionsSheet(subscription: $0).environmentObject(model) }
@@ -49,13 +54,27 @@ struct SubscriptionsView: View {
         }
     }
 
+    /// News leaves by itself; something that went wrong, or a list of skipped nodes, waits to be read.
+    @ViewBuilder private var importNote: some View {
+        let message = model.directImportMessage
+        if !message.isEmpty {
+            SheetNote(text: L(message), failed: model.directImportOutcome == .failed, done: model.directImportOutcome == .done)
+                .transition(.opacity)
+                .task(id: message) {
+                    guard model.directImportOutcome == .done, !message.contains("\n"),
+                          (try? await Task.sleep(for: .seconds(6))) != nil, model.directImportMessage == message else { return }
+                    model.resetDirectImportMessage()
+                }
+        }
+    }
+
     private func card(_ subscription: MacSubscription) -> some View {
         let chosen = model.selectedSubscriptionID == subscription.id
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 14) {
                 Button { model.selectSubscription(subscription.id) } label: {
                     Image(systemName: chosen ? "checkmark" : "square.stack.3d.up")
-                        .contentTransition(.symbolEffect(.replace))
+                        .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                         .font(.system(size: 15, weight: chosen ? .semibold : .regular))
                         .foregroundStyle(chosen ? Color.weaveAccent : .weaveMuted)
                         .frame(width: 38, height: 38)
@@ -87,12 +106,14 @@ struct SubscriptionsView: View {
                     }
                 }
             }
-            if let usage = subscription.usage { usageLine(usage) }
+            if let usage = subscription.usage, usage.total > 0 || usage.used > 0 || usage.expire != nil { usageLine(usage) }
             if let note = subscription.updateNote { SheetNote(text: L(note), failed: true) }
         }
         .padding(16)
         .contentShape(Rectangle())
         .onTapGesture { browsing = subscription }
+        // The whole card opens its nodes, so it answers the pointer like everything else that can be pressed.
+        .weaveHover(radius: 16)
         .weaveRaised(radius: 16)
     }
 
@@ -179,7 +200,7 @@ struct SubscriptionOptionsSheet: View {
             }
             if !problem.isEmpty { Text(L(problem)).font(.system(size: 12)).foregroundStyle(Color.weaveError) }
             HStack {
-                if current.previous != nil {
+                if current.canGoBack {
                     Button(L("回退到更新前")) {
                         do {
                             try model.vault.rollback(subscription.id)
@@ -304,6 +325,8 @@ struct NodeSheet: View {
             HStack(spacing: 8) {
                 if model.testingNodes, model.testedSubscriptionID == subscription.id {
                     ProgressView().controlSize(.small)
+                    Text("\(model.nodeDelays.count) / \(model.nodes(of: subscription.id).count)")
+                        .font(.system(size: 12)).monospacedDigit().foregroundStyle(Color.weaveMuted)
                     Button(L("停止")) { model.cancelNodeTest() }
                 } else {
                     if model.testedSubscriptionID == subscription.id, model.nodeDelays.values.contains(0) {
@@ -381,17 +404,9 @@ struct NodeSheet: View {
                     renaming = name
                 }
                 Button(L("隐藏这个节点")) { change { $0.hidden.insert(name) } }
-                Button(L("分享")) { sharing = SharedNode(name: label(name), link: link(name)) }
+                Button(L("分享")) { sharing = SharedNode(name: label(name), node: name, content: current.content) }
             }
         }
-    }
-
-    /// Nil when a link would lose or add a setting.
-    private func link(_ name: String) -> String? {
-        guard var node = try? OverrideDocument.node(named: name, in: current.payload) else { return nil }
-        // The link carries the name the user sees.
-        node["name"] = .string(label(name))
-        return NodeShareLink.export(node)
     }
 
     private func change(_ edit: (inout SubscriptionOptions) -> Void) {

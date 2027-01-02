@@ -96,6 +96,7 @@ private struct RailRow: View {
     let item: MacDestination
     let selected: Bool
     let selection: Namespace.ID
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
 
     var body: some View {
@@ -116,8 +117,9 @@ private struct RailRow: View {
             let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
             if selected {
                 shape.fill(Color.weaveSelection).matchedGeometryEffect(id: "rail", in: selection)
-            } else if hovering {
-                shape.fill(Color.weaveInk.opacity(0.05))
+            } else {
+                shape.fill(Color.weaveInk.opacity(hovering ? 0.05 : 0))
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovering)
             }
         }
         .contentShape(Rectangle())

@@ -130,10 +130,8 @@ final class SubscriptionVault: ObservableObject {
         var updated = subscriptions
         updated[index].name = String(trimmedName.prefix(80))
         updated[index].source = String(source.trimmingCharacters(in: .whitespacesAndNewlines).prefix(8_192))
-        if !prepared.0.utf8.elementsEqual(original.payload.utf8) {
-            updated[index].previous = original.payload
-            updated[index].payload = prepared.0
-            updated[index].nodeCount = prepared.1
+        if PackedText(prepared.0) != original.content {
+            updated[index].replaceContent(prepared.0, nodeCount: prepared.1)
         }
         updated[index].updatedAt = Date()
         updated[index].updateNote = nil
@@ -145,16 +143,14 @@ final class SubscriptionVault: ObservableObject {
         try requireWritable()
         guard let index = subscriptions.firstIndex(where: { $0.id == refresh.original.id }),
               subscriptions[index] == refresh.original,
-              subscriptions[index].payload.utf8.elementsEqual(refresh.original.payload.utf8),
+              subscriptions[index].content == refresh.original.content,
               subscriptions[index].source.utf8.elementsEqual(refresh.original.source.utf8) else {
             throw WeaveMacError.message("校验期间订阅已被修改或移除，请返回订阅列表后重试")
         }
         var values = subscriptions
         let now = Date()
-        if !refresh.payload.utf8.elementsEqual(refresh.original.payload.utf8) {
-            values[index].previous = refresh.original.payload
-            values[index].payload = refresh.payload
-            values[index].nodeCount = refresh.count
+        if PackedText(refresh.payload) != refresh.original.content {
+            values[index].replaceContent(refresh.payload, nodeCount: refresh.count)
             values[index].updatedAt = now
         }
         values[index].checkedAt = now
@@ -177,9 +173,7 @@ final class SubscriptionVault: ObservableObject {
     func rollback(_ id: UUID) throws {
         try modify(id) { value in
             guard let previous = value.previous else { return }
-            value.previous = value.payload
-            value.payload = previous
-            value.nodeCount = ClashNodeNames.parse(previous).count
+            value.replaceContent(previous, nodeCount: ClashNodeNames.parse(previous).count)
             value.updatedAt = Date()
         }
     }

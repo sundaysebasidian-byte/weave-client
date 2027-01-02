@@ -39,8 +39,11 @@ enum LineTools {
                         let (_, response) = try await session.upload(for: request, from: body)
                         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw failed }
                     } else {
-                        let (data, response) = try await session.data(from: URL(string: "\(speedDownURL)?bytes=\(size)")!)
-                        guard (response as? HTTPURLResponse)?.statusCode == 200, data.count == size else { throw failed }
+                        // To a file: four of these held in memory would be forty megabytes.
+                        let (file, response) = try await session.download(from: URL(string: "\(speedDownURL)?bytes=\(size)")!)
+                        defer { try? FileManager.default.removeItem(at: file) }
+                        let received = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize
+                        guard (response as? HTTPURLResponse)?.statusCode == 200, received == size else { throw failed }
                     }
                     return size
                 }
@@ -212,13 +215,19 @@ enum LineTools {
         process.arguments = ["-n", "-q", "1", "-w", "2", "-m", "20", name]
         let pipe = Pipe()
         process.standardOutput = pipe
-        process.standardError = Pipe()
+        process.standardError = FileHandle.nullDevice
         try process.run()
+        var answered = false
         try await withTaskCancellationHandler {
-            for try await text in pipe.fileHandleForReading.bytes.lines { await line(text) }
+            for try await text in pipe.fileHandleForReading.bytes.lines {
+                answered = true
+                await line(text)
+            }
         } onCancel: {
             process.terminate()
         }
         if process.isRunning { process.terminate() }
+        // It explains itself on the error stream only, which would leave the page without a word.
+        if !answered, !Task.isCancelled { throw WeaveMacError.message("没有得到路由结果，请检查地址后重试") }
     }
 }

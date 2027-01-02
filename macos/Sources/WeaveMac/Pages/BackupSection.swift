@@ -6,6 +6,7 @@ import WeaveCoreRuntime
 /// Backups use Android's encrypted format, as files or in a WebDAV folder.
 struct BackupSection: View {
     @EnvironmentObject private var model: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var exporting = false
     @State private var opening: OpenedBackup?
     @State private var configuring = false
@@ -33,15 +34,21 @@ struct BackupSection: View {
                 Button(L("设置")) { configuring = true }
             }
             if !message.isEmpty {
-                Text(message).font(.system(size: 12)).foregroundStyle(failed ? Color.weaveError : Color.weaveMuted)
+                SheetNote(text: message, failed: failed, done: !failed).padding(.bottom, 8).transition(.opacity)
             }
         }
-        .sheet(isPresented: $exporting) { ExportSheet().environmentObject(model) }
-        .sheet(item: $opening) { RestoreSheet(opened: $0).environmentObject(model) }
+        .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: message)
+        .sheet(isPresented: $exporting) { ExportSheet { note("备份已导出") }.environmentObject(model) }
+        .sheet(item: $opening) { RestoreSheet(opened: $0) { note("备份已还原") }.environmentObject(model) }
         .sheet(isPresented: $configuring) { WebDAVSheet().environmentObject(model) }
         .sheet(isPresented: $choosingRemote) {
             RemoteBackupSheet { data in opening = OpenedBackup(data: data) }.environmentObject(model)
         }
+    }
+
+    private func note(_ done: String) {
+        failed = false
+        message = L(done)
     }
 
     private var webDAVStatus: String {
@@ -73,8 +80,7 @@ struct BackupSection: View {
             defer { busy = false }
             do {
                 try await model.uploadWebDAVBackup(force: true)
-                failed = false
-                message = L("已备份到 WebDAV")
+                note("已备份到 WebDAV")
             } catch {
                 failed = true
                 message = describe(error)
@@ -101,13 +107,14 @@ private struct PassphraseField: View {
 private struct ExportSheet: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    let exported: () -> Void
     @State private var passphrase = ""
     @State private var again = ""
     @State private var problem: String?
     @State private var busy = false
 
     var body: some View {
-        SheetFrame(title: "导出备份") {
+        SheetFrame(title: "导出备份", busy: busy) {
             PassphraseField(prompt: L("备份密码（至少 8 个字符）"), text: $passphrase)
             PassphraseField(prompt: L("再输入一次"), text: $again)
             Text(L("密码无法找回。在手机上还原会替换分流设置，手机里的应用分流会被清空。"))
@@ -118,6 +125,7 @@ private struct ExportSheet: View {
                 Spacer()
                 Button(L("导出"), action: export)
                     .buttonStyle(.weavePrimary)
+                    .keyboardShortcut(.defaultAction)
                     .disabled(busy || passphrase.count < BackupCodec.minimumPassphrase)
             }
         }
@@ -140,6 +148,7 @@ private struct ExportSheet: View {
             do {
                 let data = try await model.exportBackup(passphrase: passphrase)
                 try data.write(to: url, options: .atomic)
+                exported()
                 dismiss()
             } catch {
                 problem = describe(error)
@@ -152,6 +161,7 @@ private struct RestoreSheet: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     let opened: OpenedBackup
+    let restored: () -> Void
     @State private var passphrase = ""
     @State private var content: BackupContent?
     @State private var problem: String?
@@ -162,7 +172,7 @@ private struct RestoreSheet: View {
             if let content {
                 summary(content)
             } else {
-                PassphraseField(prompt: L("备份密码"), text: $passphrase).onSubmit(open)
+                PassphraseField(prompt: L("备份密码"), text: $passphrase)
             }
             if let problem { Text(problem).font(.system(size: 12)).foregroundStyle(Color.weaveError) }
             footer
@@ -192,6 +202,7 @@ private struct RestoreSheet: View {
             if content == nil {
                 Button(L("继续"), action: open)
                     .buttonStyle(.weavePrimary)
+                    .keyboardShortcut(.defaultAction)
                     .disabled(busy || passphrase.isEmpty)
             } else {
                 Button(L("还原"), action: restore)
@@ -215,6 +226,7 @@ private struct RestoreSheet: View {
         guard let content else { return }
         do {
             try model.restoreBackup(content)
+            restored()
             dismiss()
         } catch {
             problem = describe(error)
@@ -247,6 +259,7 @@ private struct WebDAVSheet: View {
                 Spacer()
                 Button(L("保存"), action: save)
                     .buttonStyle(.weavePrimary)
+                    .keyboardShortcut(.defaultAction)
                     .disabled(settings.address.isEmpty)
             }
         }
@@ -283,6 +296,7 @@ private struct RemoteBackupSheet: View {
     @State private var names: [String]?
     @State private var problem: String?
     @State private var busy = false
+    @State private var downloading: Task<Void, Never>?
 
     var body: some View {
         SheetFrame(title: "从 WebDAV 还原") {
@@ -317,6 +331,8 @@ private struct RemoteBackupSheet: View {
             do { names = try await model.webDAVClient().list() }
             catch { problem = describe(error) }
         }
+        // Closed while it downloads means never mind; the next sheet must not open by itself.
+        .onDisappear { downloading?.cancel() }
     }
 
     /// The time is the middle part of the file name.
@@ -328,16 +344,20 @@ private struct RemoteBackupSheet: View {
     private func download(_ name: String) {
         busy = true
         problem = nil
-        Task {
+        downloading = Task {
             defer { busy = false }
             do {
                 let data = try await model.webDAVClient().download(name)
+                try Task.checkCancellation()
+                let open = open
                 dismiss()
-                // Let this sheet close before the next one opens.
-                try? await Task.sleep(for: .milliseconds(400))
-                open(data)
+                Task {
+                    // Let this sheet close before the next one opens.
+                    try? await Task.sleep(for: .milliseconds(400))
+                    open(data)
+                }
             } catch {
-                problem = describe(error)
+                if !Task.isCancelled { problem = describe(error) }
             }
         }
     }

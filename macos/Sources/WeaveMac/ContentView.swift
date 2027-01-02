@@ -159,7 +159,9 @@ private struct MainView: View {
     @State private var showUpdate = false
     /// Short-lived pages keep their place for 45 seconds of their own absence.
     @State private var residence = PageResidence<MacDestination>(
-        pinned: [.connection, .diagnostics], interval: .seconds(45))
+        pinned: [.connection], interval: .seconds(45))
+    /// Outlives the check page, which is retired like the others.
+    @StateObject private var diagnostics = DiagnosticsSession()
     @State private var reliefGeneration = 0
     @State private var lastRelievedGeneration = 0
 
@@ -180,7 +182,7 @@ private struct MainView: View {
                 retainedPage(RoutesView(active: destination == .routes), for: .routes)
                 retainedPage(SubscriptionsView(addSubscription: add), for: .subscriptions)
                 retainedPage(TransferView(), for: .transfer)
-                retainedPage(DiagnosticsView(active: destination == .diagnostics), for: .diagnostics)
+                retainedPage(DiagnosticsView(active: destination == .diagnostics, session: diagnostics), for: .diagnostics)
                 retainedPage(SettingsView(active: destination == .settings, tab: $navigation.settingsTab), for: .settings)
             }
         }
@@ -515,7 +517,7 @@ struct SubscriptionEditorSheet: View {
                 .background(Color.weaveHover, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             HStack {
                 SheetNote(text: L(message.isEmpty ? "保存前会再次剥离 Clash 控制面字段并校验节点" : message),
-                          failed: !message.isEmpty && message != "订阅已更新")
+                          failed: !message.isEmpty)
                 Spacer()
                 Button(L("保存")) {
                     Task {
@@ -526,6 +528,7 @@ struct SubscriptionEditorSheet: View {
                     }
                 }
                 .buttonStyle(.weavePrimary)
+                .keyboardShortcut("s", modifiers: .command)
                 .disabled(model.directImportBusy)
             }
         }
@@ -534,6 +537,7 @@ struct SubscriptionEditorSheet: View {
 
 struct DirectSubscriptionImportSheet: View {
     @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
     @State private var subscriptionName = ""
     @State private var subscriptionLink = ""
     @State private var userAgent = ""
@@ -546,7 +550,6 @@ struct DirectSubscriptionImportSheet: View {
     var body: some View {
         SheetFrame(title: "添加订阅", width: 480, busy: model.directImportBusy) {
             SheetField(prompt: L("粘贴链接或配置内容"), text: $subscriptionLink, monospaced: !subscriptionLink.isEmpty)
-                .onSubmit(load)
             SheetField(prompt: L("名称，可留空"), text: $subscriptionName)
             HStack(spacing: 12) {
                 option("qrcode.viewfinder", "二维码图片") { model.importSubscriptionQRCode(name: subscriptionName) }
@@ -562,7 +565,7 @@ struct DirectSubscriptionImportSheet: View {
                 if model.directImportMessage.isEmpty {
                     SheetNote(text: L("导入前会校验节点"))
                 } else {
-                    SheetNote(text: L(model.directImportMessage), failed: !model.directImportBusy && !model.directImportSucceeded,
+                    SheetNote(text: L(model.directImportMessage), failed: model.directImportOutcome == .failed,
                               done: model.directImportSucceeded)
                 }
                 Spacer(minLength: 8)
@@ -575,6 +578,16 @@ struct DirectSubscriptionImportSheet: View {
         }
         .sheet(item: $model.accountRequest) { _ in
             ProfileAccountSheet().environmentObject(model)
+        }
+        // Done is done: the tick shows for a moment and the new card is behind the sheet. What was
+        // skipped has to be read first.
+        .task(id: model.directImportSucceeded) {
+            guard model.directImportSucceeded else { return }
+            subscriptionLink = ""
+            subscriptionName = ""
+            guard !model.directImportMessage.contains("\n"), (try? await Task.sleep(for: .seconds(0.9))) != nil,
+                  model.directImportSucceeded, subscriptionLink.isEmpty else { return }
+            dismiss()
         }
     }
 

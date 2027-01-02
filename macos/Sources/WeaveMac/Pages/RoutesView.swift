@@ -7,6 +7,7 @@ import WeaveImport
 /// Android's routing page: mode, per-app exits, overseas services, local rules, mainland direct.
 struct RoutesView: View {
     @EnvironmentObject private var model: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var addingRule = false
     @StateObject private var appIcons = ApplicationRuleIconCache()
     var active = true
@@ -33,12 +34,24 @@ struct RoutesView: View {
             builtIn
             advanced
         }
+        .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: entries)
+        .overlay(alignment: .bottom) {
+            ZStack { if let removal = model.removal { UndoBar(removal: removal).id(removal.id) } }
+                .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: model.removal)
+        }
         .sheet(isPresented: $addingRule) { LocalRuleSheet().environmentObject(model) }
         .onChange(of: active) { _, visible in if !visible { appIcons.clear() } }
         .onDisappear { appIcons.clear() }
     }
 
     private var ruled: Bool { model.routing.mode == .rule }
+
+    /// Changes when a row comes or goes, and not when one is edited.
+    private var entries: [Int] {
+        let routing = model.routing
+        return [routing.apps.count, routing.rules.count, routing.groups.count, routing.ruleSets.count,
+                routing.hosts.count, routing.dnsRules.count, model.policyPacks.count, routing.mode == .rule ? 1 : 0]
+    }
 
     /// Each part is one row until the user adds something to it.
     private var advanced: some View {
@@ -119,7 +132,7 @@ struct RoutesView: View {
                 }
             }
             WeaveIconButton(symbol: "trash", label: "删除", destructive: true) {
-                model.updateRouting { $0.apps.removeAll { $0.path == rule.path } }
+                model.removeFromRouting(rule.name) { $0.apps.removeAll { $0.path == rule.path } }
             }
         }
     }
@@ -134,7 +147,7 @@ struct RoutesView: View {
                 .controlSize(.mini)
                 .labelsHidden()
             WeaveIconButton(symbol: "trash", label: "删除", destructive: true) {
-                model.updateRouting { $0.rules.removeAll { $0.id == rule.id } }
+                model.removeFromRouting(rule.value) { $0.rules.removeAll { $0.id == rule.id } }
             }
         }
     }
@@ -176,8 +189,38 @@ struct RoutesView: View {
     }
 }
 
-/// A small page-owned cache. Never persist filesystem paths/images; discard
-/// all entries when the route page is hidden or the main window is retired.
+/// Something just left the page. It lies over the content, so it is the one dark sheet on it.
+struct UndoBar: View {
+    @EnvironmentObject private var model: AppModel
+    let removal: RoutingRemoval
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Text(L("已删除“%@”", removal.name)).font(.system(size: 13)).lineLimit(1).truncationMode(.middle)
+            Button { model.undoRemoval() } label: {
+                Text(L("撤销")).font(.system(size: 13, weight: .semibold))
+                    .padding(.horizontal, 12)
+                    .frame(height: 26)
+                    .background(Color.weavePaper.opacity(0.16), in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(WeaveTapFeedback())
+            .keyboardShortcut("z", modifiers: .command)
+        }
+        .foregroundStyle(Color.weavePaper)
+        .padding(.leading, 18)
+        .padding(.trailing, 7)
+        .frame(height: 40)
+        .background(Color.weaveInk, in: Capsule())
+        .frame(maxWidth: 460)
+        .padding(.bottom, 20)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// A small page-owned cache of program icons, for the rules and for the list of connections, which is
+/// drawn anew every second. Discarded when the page is hidden or the main window is retired.
 @MainActor
 final class ApplicationRuleIconCache: ObservableObject {
     private static let capacity = 32
@@ -185,8 +228,28 @@ final class ApplicationRuleIconCache: ObservableObject {
     private var images: [String: NSImage] = [:]
     private var recency: [String] = []
 
-    init(load: @escaping @MainActor (String) -> NSImage = { NSWorkspace.shared.icon(forFile: $0) }) {
+    init(load: @escaping @MainActor (String) -> NSImage = ApplicationRuleIconCache.small) {
         self.load = load
+    }
+
+    /// The system hands out every size of an icon up to the largest; a row shows 26 points of it.
+    static func small(_ path: String) -> NSImage {
+        let size = NSSize(width: 26, height: 26)
+        return autoreleasepool {
+            let icon = NSWorkspace.shared.icon(forFile: path)
+            guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 52, pixelsHigh: 52, bitsPerSample: 8,
+                                                samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                                bytesPerRow: 0, bitsPerPixel: 0),
+                  let context = NSGraphicsContext(bitmapImageRep: bitmap) else { return icon }
+            bitmap.size = size
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = context
+            icon.draw(in: NSRect(origin: .zero, size: size))
+            NSGraphicsContext.restoreGraphicsState()
+            let image = NSImage(size: size)
+            image.addRepresentation(bitmap)
+            return image
+        }
     }
 
     var count: Int { images.count }
@@ -247,7 +310,6 @@ private struct LocalRuleSheet: View {
                 }
             }
             SheetField(prompt: example, text: $value, monospaced: true)
-                .onSubmit(save)
             if kind == .expression {
                 Text(L("用 | 表示“或”、& 表示“且”、! 表示“非”，可加括号；支持域名、*.域名、tcp、udp、port:443"))
                     .font(.system(size: 12))
@@ -272,6 +334,7 @@ private struct LocalRuleSheet: View {
                 Spacer()
                 Button(L("添加"), action: save)
                     .buttonStyle(.weavePrimary)
+                    .keyboardShortcut(.defaultAction)
                     .disabled(value.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
@@ -315,7 +378,7 @@ struct HostsSection: View {
                 Image(systemName: "pin")
             } trailing: {
                 WeaveIconButton(symbol: "trash", label: "删除", destructive: true) {
-                    model.updateRouting { $0.hosts.removeAll { $0.id == item.id } }
+                    model.removeFromRouting(item.domain) { $0.hosts.removeAll { $0.id == item.id } }
                 }
             }
         }
@@ -324,7 +387,7 @@ struct HostsSection: View {
                 Image(systemName: "magnifyingglass")
             } trailing: {
                 WeaveIconButton(symbol: "trash", label: "删除", destructive: true) {
-                    model.updateRouting { $0.dnsRules.removeAll { $0.id == item.id } }
+                    model.removeFromRouting(item.domain) { $0.dnsRules.removeAll { $0.id == item.id } }
                 }
             }
         }
@@ -347,12 +410,12 @@ private struct OverrideSheet: View {
             }
             SheetField(prompt: "example.com / +.example.com", text: $domain, monospaced: true)
             SheetField(prompt: server ? "https://dns.example/dns-query / 192.0.2.53" : "192.0.2.1", text: $value, monospaced: true)
-                .onSubmit(save)
             if let problem { Text(problem).font(.system(size: 12)).foregroundStyle(Color.weaveError) }
             HStack {
                 Spacer()
                 Button(L("添加"), action: save)
                     .buttonStyle(.weavePrimary)
+                    .keyboardShortcut(.defaultAction)
                     .disabled(domain.isEmpty || value.isEmpty)
             }
         }
@@ -382,8 +445,16 @@ private struct OverrideSheet: View {
 /// Android's route check: what a name or address would match, read from the current settings.
 struct RouteTestSection: View {
     @EnvironmentObject private var model: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var query = ""
     @State private var result: RouteExplanation?
+    @State private var asked: Question?
+
+    /// What is being looked up, with the settings it was asked under.
+    private struct Question: Equatable {
+        let id = UUID()
+        let host: String
+    }
 
     var body: some View {
         WeaveGroup {
@@ -394,6 +465,7 @@ struct RouteTestSection: View {
                     .font(.system(size: 13))
                     .frame(height: 40)
                     .onSubmit(run)
+                if asked != nil { ProgressView().controlSize(.small) }
                 Button(L("测试"), action: run).disabled(query.trimmingCharacters(in: .whitespaces).isEmpty)
             }
             if let result {
@@ -405,20 +477,36 @@ struct RouteTestSection: View {
                 .font(.system(size: 13))
                 .foregroundStyle(Color.weaveInk)
                 .frame(minHeight: 34)
+                .transition(.opacity)
             }
         }
-        .onChange(of: model.routing) { result = nil }
+        .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: result)
+        .onChange(of: model.routing) {
+            result = nil
+            asked = nil
+        }
+        .onChange(of: query) { _, text in if text.isEmpty { result = nil } }
+        .task(id: asked) {
+            guard let question = asked else { return }
+            // Rule sets and the built-in lists are read from disk, tens of thousands of lines of them.
+            let settings = model.routing, packs = model.policyPacks, override = model.configOverride.active
+            let store = model.ruleStore
+            let found = await Task.detached(priority: .userInitiated) {
+                var entries: [UUID: [String]] = [:]
+                for set in settings.ruleSets where set.enabled { entries[set.id] = store.load(set.id) }
+                return RouteExplanation.explain(question.host, settings: settings, ruleEntries: entries, catalog: ServiceCatalog.bundled,
+                                                lists: .bundled, policy: PolicyPack.activeRules(packs),
+                                                configOverride: override.flatMap { try? OverrideDocument.read($0) })
+            }.value
+            guard !Task.isCancelled, asked == question else { return }
+            result = found
+            asked = nil
+        }
     }
 
     private func run() {
         let host = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !host.isEmpty else { return }
-        let settings = model.routing
-        var entries: [UUID: [String]] = [:]
-        for set in settings.ruleSets where set.enabled { entries[set.id] = model.ruleEntries(set.id) }
-        result = RouteExplanation.explain(host, settings: settings, ruleEntries: entries, catalog: ServiceCatalog.bundled,
-                                          lists: .bundled,
-                                          policy: PolicyPack.activeRules(model.policyPacks),
-                                          configOverride: model.configOverride.active.flatMap { try? OverrideDocument.read($0) })
+        asked = Question(host: host)
     }
 }

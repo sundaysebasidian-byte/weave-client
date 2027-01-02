@@ -277,6 +277,7 @@ struct HomeScreen: View {
             }
             .lineLimit(1)
             .contentTransition(.opacity)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: name)
             Spacer(minLength: 0)
         }
         .padding(.leading, 9)
@@ -342,6 +343,8 @@ struct HomeScreen: View {
         .buttonStyle(WeaveTapFeedback())
         .disabled(!display.canToggle)
         .keyboardShortcut(.return, modifiers: .command)
+        // Felt through the trackpad when the connection really changes, not when the button is pressed.
+        .sensoryFeedback(.levelChange, trigger: display.state.isConnected) { _, _ in active }
         .accessibilityLabel(L(display.state == .starting ? "取消连接" : display.canStop ? "断开" : "连接"))
         .accessibilityHint(L(display.disabledReason ?? ""))
         .help(L(display.disabledReason ?? (display.state == .starting ? "取消连接" : display.canStop ? "断开" : "连接")))
@@ -496,10 +499,13 @@ private struct ExitPopover: View {
     let display: HomeDisplay
     let actions: HomeActions
     @State private var query = ""
+    @FocusState private var searching: Bool
 
     var body: some View {
         let subscription = display.subscription
         let aliases = display.library.selectedAliases
+        let matches = HomeNodeSearch.matching(display.nodes, aliases: aliases, query: query)
+        let all = query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         VStack(alignment: .leading, spacing: 10) {
             Picker(L("订阅"), selection: Binding(get: { display.selectedSubscriptionID }, set: { actions.selectSubscription($0) })) {
                 if subscription == nil { Text(L("请选择")).tag(display.selectedSubscriptionID) }
@@ -507,19 +513,35 @@ private struct ExitPopover: View {
             }
             TextField(L("搜索节点"), text: $query)
                 .textFieldStyle(.plain)
+                .focused($searching)
+                // Return takes the first match, so a node is a few letters away.
+                .onSubmit {
+                    guard !all, let first = matches.first else { return }
+                    actions.selectNode(first)
+                    dismiss()
+                }
                 .padding(.horizontal, 11)
                 .frame(height: 34)
-                .background(Color.weaveCanvas, in: RoundedRectangle(cornerRadius: 10))
-            ScrollView {
-                LazyVStack(spacing: 5) {
-                    if !display.groups.isEmpty {
-                        ForEach(display.groups) { group($0) }
-                        Divider().padding(.vertical, 3)
+                .background(Color.weaveHover, in: RoundedRectangle(cornerRadius: 10))
+            ScrollViewReader { scroll in
+                ScrollView {
+                    LazyVStack(spacing: 5) {
+                        if all {
+                            if !display.groups.isEmpty {
+                                ForEach(display.groups) { group($0) }
+                                Divider().padding(.vertical, 3)
+                            }
+                            option(L("自动选择"), L("按延迟自动测试"), node: nil)
+                        } else if matches.isEmpty {
+                            Text(L("没有匹配的节点")).font(.system(size: 13)).foregroundStyle(Color.weaveMuted)
+                                .frame(maxWidth: .infinity, minHeight: 60)
+                        }
+                        ForEach(matches, id: \.self) { option(HomeNodeSearch.label($0, aliases: aliases), nil, node: $0) }
                     }
-                    option(L("自动选择"), L("按延迟自动测试"), node: nil)
-                    let matches = HomeNodeSearch.matching(display.nodes, aliases: aliases, query: query)
-                    if matches.isEmpty, !query.isEmpty { Text(L("没有匹配的节点")).foregroundStyle(Color.weaveMuted) }
-                    ForEach(matches, id: \.self) { option(HomeNodeSearch.label($0, aliases: aliases), nil, node: $0) }
+                }
+                .onAppear {
+                    searching = true
+                    if display.mainGroup == nil, let node = display.selectedNode { scroll.scrollTo(node, anchor: .center) }
                 }
             }
             .frame(height: 300)
@@ -556,5 +578,6 @@ private struct ExitPopover: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(WeaveTapFeedback())
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

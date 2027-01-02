@@ -76,7 +76,7 @@ private final class RowItem: NSMenuItem {
 extension NSMenu {
     /// Changes the rows in place while their kinds stay the same, so an open menu neither jumps nor
     /// loses the row under the pointer.
-    func show(_ rows: [MenuRow]) {
+    @MainActor func show(_ rows: [MenuRow]) {
         let same = items.count == rows.count && zip(items, rows).allSatisfy { item, row in
             if case .separator = row { return item.isSeparatorItem }
             return (item as? RowItem)?.rowKind == row.kind

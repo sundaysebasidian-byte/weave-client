@@ -123,8 +123,9 @@ extension AppModel {
     /// Every six hours at most, and only when something the backup holds has changed.
     func backUpIfDue() async {
         guard webDAVSettings.automatic, !vault.isReadOnly,
-              Date().timeIntervalSince(lastWebDAVBackup ?? .distantPast) >= 6 * 3600 else { return }
-        _ = try? await uploadWebDAVBackup(force: false)
+              Date().timeIntervalSince(max(lastWebDAVBackup ?? .distantPast, backupCompared ?? .distantPast)) >= 6 * 3600 else { return }
+        // Telling whether anything changed reads every subscription again, so it is not asked every ten minutes.
+        if (try? await uploadWebDAVBackup(force: false)) != nil { backupCompared = Date() }
     }
 
     /// Leaves out the manifest and check times, which change without anything worth keeping changing.

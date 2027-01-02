@@ -547,7 +547,7 @@ struct HomeScreenTests {
             let pages: [(MacDestination, AnyView)] = [
                 (.routes, AnyView(RoutesView())),
                 (.subscriptions, AnyView(SubscriptionsView(addSubscription: {}))),
-                (.diagnostics, AnyView(DiagnosticsView(active: false))),
+                (.diagnostics, AnyView(DiagnosticsView(active: false, session: DiagnosticsSession()))),
                 (.transfer, AnyView(TransferView())),
                 (.settings, AnyView(SettingsView())),
             ]
@@ -582,7 +582,7 @@ struct HomeScreenTests {
             try await render(WeaveShell(destination: .constant(.diagnostics)) {
                 WeavePage {
                     PageHeader(title: "检测")
-                    NetworkCheckView(exit: found, names: true, sites: answers)
+                    NetworkCheckView(run: NetworkCheckRun(exit: found, names: true, sites: answers))
                 }.padding(.top, 52)
             }.environmentObject(model), size: NSSize(width: 1080, height: 720), appearance: appearance,
                 to: directory.appendingPathComponent("checked-\(appearance == .aqua ? "light" : "dark").png"))

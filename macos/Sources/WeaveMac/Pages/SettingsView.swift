@@ -286,8 +286,8 @@ private struct CustomDNSField: View {
     var body: some View {
         HStack(spacing: 10) {
             SheetField(prompt: "https://dns.example.com/dns-query", text: $value, monospaced: true)
-                .onSubmit(save)
-            Button(L("保存"), action: save)
+                .onSubmit { _ = save() }
+            ConfirmingButton(title: "保存", action: save)
         }
         .padding(.vertical, 6)
         .onAppear { value = model.routing.customDNS }
@@ -296,10 +296,11 @@ private struct CustomDNSField: View {
         }
     }
 
-    private func save() {
+    private func save() -> Bool {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         problem = !RoutingBuilder.validDNS(trimmed)
         if !problem { model.updateRouting { $0.customDNS = trimmed } }
+        return !problem
     }
 }
 
@@ -320,8 +321,8 @@ private struct PortField: View {
             }
             SheetField(prompt: L("自动"), text: $value, monospaced: true)
                 .frame(width: 118)
-                .onSubmit(save)
-            Button(L("保存"), action: save)
+                .onSubmit { _ = save() }
+            ConfirmingButton(title: "保存", action: save)
         }
         .onAppear { value = model.routing.fixedPort.map(String.init) ?? "" }
         if problem {
@@ -333,11 +334,12 @@ private struct PortField: View {
         "export https_proxy=http://127.0.0.1:\(port) http_proxy=http://127.0.0.1:\(port) all_proxy=socks5://127.0.0.1:\(port)"
     }
 
-    private func save() {
+    private func save() -> Bool {
         let text = value.trimmingCharacters(in: .whitespaces)
         let port = UInt16(text)
         problem = !text.isEmpty && (port ?? 0) < 1024
         if !problem { model.updateRouting { $0.fixedPort = text.isEmpty ? nil : port } }
+        return !problem
     }
 }
 
@@ -348,10 +350,10 @@ private struct ExclusionsField: View {
 
     var body: some View {
         WeaveRow("arrow.uturn.right", "TUN 排除网段", subtitle: "这些网段不进入 TUN，适合公司内网或 Tailscale；用逗号分隔") {
-            Button(L("保存"), action: save)
+            ConfirmingButton(title: "保存", action: save)
         }
         SheetField(prompt: "10.0.0.0/8, 100.64.0.0/10", text: $value, monospaced: true)
-            .onSubmit(save)
+            .onSubmit { _ = save() }
             .padding(.bottom, 6)
             .onAppear { value = model.routing.tunExclusions.joined(separator: ", ") }
         if let problem {
@@ -359,7 +361,7 @@ private struct ExclusionsField: View {
         }
     }
 
-    private func save() {
+    private func save() -> Bool {
         do {
             var networks: [String] = []
             for part in value.split(whereSeparator: { ",，;； \n\t".contains($0) }) {
@@ -370,7 +372,11 @@ private struct ExclusionsField: View {
             value = networks.joined(separator: ", ")
             problem = nil
             model.updateRouting { $0.tunExclusions = networks }
-        } catch { problem = describe(error) }
+            return true
+        } catch {
+            problem = describe(error)
+            return false
+        }
     }
 }
 

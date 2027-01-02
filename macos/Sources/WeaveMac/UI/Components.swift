@@ -596,8 +596,38 @@ struct WeaveIconMenu<Items: View>: View {
     }
 }
 
+/// A tick in place of the word for a moment, in the word's own width. `action` says whether it worked.
+struct ConfirmingButton: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let title: String
+    let action: () -> Bool
+    @State private var times = 0
+    @State private var ticked = false
+
+    var body: some View {
+        Button { if action() { times += 1 } } label: {
+            Text(L(title))
+                .opacity(ticked ? 0 : 1)
+                .overlay {
+                    Image(systemName: "checkmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.weaveGood)
+                        .opacity(ticked ? 1 : 0)
+                        .scaleEffect(ticked || reduceMotion ? 1 : 0.6)
+                }
+                .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: ticked)
+        }
+        .accessibilityLabel(L(title))
+        .task(id: times) {
+            guard times > 0 else { return }
+            ticked = true
+            try? await Task.sleep(for: .seconds(1.4))
+            if !Task.isCancelled { ticked = false }
+        }
+    }
+}
+
 /// Says that the copy happened, where nothing else on screen changes.
 struct CopyButton: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let title: String
     let copy: () -> Void
     @State private var copies = 0
@@ -610,7 +640,7 @@ struct CopyButton: View {
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                    .contentTransition(.symbolEffect(.replace))
+                    .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                     .foregroundStyle(copied ? Color.weaveGood : .weaveMuted)
                 Text(L(title))
             }

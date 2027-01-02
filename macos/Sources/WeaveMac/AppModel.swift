@@ -7,6 +7,16 @@ import CryptoKit
 import Foundation
 import Security
 
+struct RoutingRemoval: Identifiable, Equatable {
+    let id = UUID()
+    let name: String
+    let before: RoutingSettings
+    let after: RoutingSettings
+}
+
+/// How the message about an import or update is meant.
+enum ImportOutcome { case none, working, done, failed }
+
 struct AccountRequest: Identifiable {
     let id = UUID()
     let fetched: FetchedSubscription
@@ -36,8 +46,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var selectedNodeName: String?
     @Published var tunEnabled: Bool
     @Published var directImportBusy = false
-    @Published var directImportMessage = "" { didSet { directImportSucceeded = false } }
-    @Published private(set) var directImportSucceeded = false
+    @Published private(set) var directImportMessage = ""
+    @Published private(set) var directImportOutcome = ImportOutcome.none
+    var directImportSucceeded: Bool { directImportOutcome == .done }
     @Published var editingSubscriptionID: UUID?
     @Published private(set) var refreshingSubscriptionID: UUID?
     @Published private(set) var subscriptions: [MacSubscription] = []
@@ -52,6 +63,8 @@ final class AppModel: ObservableObject {
     private let policyStore: PolicyStore
     /// The running session could not take a changed setting while it runs.
     @Published private(set) var reconnectNeeded = false
+    /// When an automatic backup last found nothing to do.
+    var backupCompared: Date?
     private var changes = 0
     private var applyTask: Task<Void, Never>?
     /// A temporary rule ended, so what it let through is closed once the core knows.
@@ -99,11 +112,15 @@ final class AppModel: ObservableObject {
     /// Content that needs an OpenVPN sign-in before it can be read.
     @Published var accountRequest: AccountRequest?
     private var autoUpdate: Task<Void, Never>?
-    private let ruleStore: RuleSetStore
+    let ruleStore: RuleSetStore
     let traffic: TrafficStore
     /// When the running session will be ended, if the user set a timer.
     @Published private(set) var disconnectAt: Date?
     private var disconnectTimer: Task<Void, Never>?
+    /// The last thing taken off the routing page, while it can still be put back.
+    @Published private(set) var removal: RoutingRemoval?
+    private var removalTimer: Task<Void, Never>?
+    var removalGrace = Duration.seconds(6)
     private var ruleExpiry: Task<Void, Never>?
     private var recentRetries: [Date] = []
     @Published private(set) var refreshingRuleSets: Set<UUID> = []
@@ -214,7 +231,7 @@ final class AppModel: ObservableObject {
     }
 
     private static func sessionContent(_ value: MacSubscription) -> [AnyHashable] {
-        [value.id, value.payload, value.settings]
+        [value.id, value.content, value.settings]
     }
 
     var selectedSubscription: MacSubscription? {
@@ -548,8 +565,39 @@ final class AppModel: ObservableObject {
         change(&next)
         guard next != routing else { return }
         routing = next
+        // Going back would also undo what was just changed.
+        if removal != nil { settleRemoval() }
         if let data = try? JSONEncoder().encode(next) { defaults.set(data, forKey: Self.routingKey) }
         noteChange()
+    }
+
+    /// Takes something off the routing page at once and keeps the way back open for a moment.
+    func removeFromRouting(_ name: String, _ change: (inout RoutingSettings) -> Void) {
+        let before = routing
+        updateRouting(change)
+        guard routing != before else { return }
+        let taken = RoutingRemoval(name: name, before: before, after: routing)
+        removal = taken
+        removalTimer = Task { [weak self, removalGrace] in
+            guard (try? await Task.sleep(for: removalGrace)) != nil, let self, self.removal?.id == taken.id else { return }
+            self.settleRemoval()
+        }
+    }
+
+    func undoRemoval() {
+        guard let removal, routing == removal.after else { return }
+        removalTimer?.cancel()
+        self.removal = nil
+        updateRouting { $0 = removal.before }
+    }
+
+    /// The chance to go back has passed, so what only the removed entry needed goes too.
+    private func settleRemoval() {
+        guard let taken = removal else { return }
+        removalTimer?.cancel()
+        removal = nil
+        let kept = Set(routing.ruleSets.map(\.id))
+        for set in taken.before.ruleSets where !kept.contains(set.id) { ruleStore.remove(set.id) }
     }
 
     func saveOverride(_ value: OverrideSettings) throws {
@@ -619,10 +667,8 @@ final class AppModel: ObservableObject {
     }
 
     func removeGroup(_ id: UUID) {
-        guard !routing.groupInUse(id) else { return }
-        updateRouting { settings in
-            settings.groups.removeAll { $0.id == id }
-        }
+        guard !routing.groupInUse(id), let group = routing.groups.first(where: { $0.id == id }) else { return }
+        removeFromRouting(group.name) { $0.groups.removeAll { $0.id == id } }
     }
 
     func setMainGroup(_ id: UUID?) {
@@ -639,7 +685,7 @@ final class AppModel: ObservableObject {
         defer { refreshingRuleSets.remove(set.id) }
         do {
             var added = set
-            added.count = try await downloadRules(set)
+            added.count = try await downloadRules(set).count
             added.updatedAt = Date()
             updateRouting { $0.ruleSets.append(added) }
             ruleSetMessage = ""
@@ -655,36 +701,37 @@ final class AppModel: ObservableObject {
         refreshingRuleSets.insert(id)
         defer { refreshingRuleSets.remove(id) }
         do {
-            let before = ruleStore.load(id)
-            let count = try await downloadRules(set)
+            let (count, changed) = try await downloadRules(set)
             updateRouting { settings in
                 guard let index = settings.ruleSets.firstIndex(where: { $0.id == id }) else { return }
                 settings.ruleSets[index].count = count
                 settings.ruleSets[index].updatedAt = Date()
             }
-            if before != ruleStore.load(id) { noteChange() }
+            if changed { noteChange() }
             ruleSetMessage = ""
         } catch {
             ruleSetMessage = "\(set.name)：\(describe(error))"
         }
     }
 
+    /// The downloaded list stays until the removal can no longer be undone.
     func removeRuleSet(_ id: UUID) {
-        updateRouting { $0.ruleSets.removeAll { $0.id == id } }
-        ruleStore.remove(id)
+        guard let set = routing.ruleSets.first(where: { $0.id == id }) else { return }
+        removeFromRouting(set.name) { $0.ruleSets.removeAll { $0.id == id } }
     }
 
     func ruleEntries(_ id: UUID) -> [String] { ruleStore.load(id) ?? [] }
 
     func restoreRuleEntries(_ entries: [String], for id: UUID) throws { try ruleStore.save(entries, for: id) }
 
-    private func downloadRules(_ set: RemoteRuleSet) async throws -> Int {
+    private func downloadRules(_ set: RemoteRuleSet) async throws -> (count: Int, changed: Bool) {
         let fetched = try await DirectSubscriptionImporter.fetch(set.url, hostResolver: core.subscriptionHostResolver)
         let store = ruleStore
         return try await Task.detached(priority: .userInitiated) {
             let entries = try RuleSets.parse(fetched.text, behavior: set.behavior)
-            try store.save(entries, for: set.id)
-            return entries.count
+            let changed = store.load(set.id) != entries
+            if changed { try store.save(entries, for: set.id) }
+            return (entries.count, changed)
         }.value
     }
 
@@ -847,23 +894,23 @@ final class AppModel: ObservableObject {
                            _ fetch: @escaping @MainActor () async throws -> FetchedSubscription?) {
         guard !directImportBusy else { return }
         guard SubscriptionOptions.validUserAgent(userAgent) else {
-            directImportMessage = "User-Agent 只能包含可打印的英文字符"
+            noteImport("User-Agent 只能包含可打印的英文字符", .failed)
             return
         }
         directImportBusy = true
-        directImportMessage = "正在导入订阅"
+        noteImport("正在导入订阅", .working)
         Task {
             defer { directImportBusy = false }
             do {
                 guard let fetched = try await fetch() else {
-                    directImportMessage = ""
+                    resetDirectImportMessage()
                     return
                 }
                 var options = SubscriptionOptions()
                 options.userAgent = userAgent
                 try await store(fetched, preferredName: name, options: options)
             } catch {
-                directImportMessage = describe(error)
+                noteImport(describe(error), .failed)
             }
         }
     }
@@ -876,14 +923,13 @@ final class AppModel: ObservableObject {
                                                                  userAgent: options.userAgent, hostResolver: core.subscriptionHostResolver)
         } catch is OpenVPNAccountNeeded {
             accountRequest = AccountRequest(fetched: fetched, name: preferredName, options: options)
-            directImportMessage = ""
+            resetDirectImportMessage()
             return
         }
         let trimmedName = preferredName.trimmingCharacters(in: .whitespacesAndNewlines)
         let name = trimmedName.isEmpty ? imported.suggestedName : String(trimmedName.prefix(80))
         try await vault.add(imported, name: name, options: options)
-        directImportMessage = L("已安全导入“%@”", name) + Self.skippedSummary(imported.skipped)
-        directImportSucceeded = true
+        noteImport(L("已安全导入“%@”", name) + Self.skippedSummary(imported.skipped), .done)
     }
 
     static func skippedSummary(_ skipped: [(name: String, reason: String)]) -> String {
@@ -901,12 +947,15 @@ final class AppModel: ObservableObject {
         Task {
             defer { directImportBusy = false }
             do { try await store(request.fetched, preferredName: request.name, options: options) }
-            catch { directImportMessage = describe(error) }
+            catch { noteImport(describe(error), .failed) }
         }
     }
 
-    func resetDirectImportMessage() {
-        directImportMessage = ""
+    func resetDirectImportMessage() { noteImport("", .none) }
+
+    private func noteImport(_ message: String, _ outcome: ImportOutcome) {
+        directImportOutcome = outcome
+        directImportMessage = message
     }
 
     func updateSubscription(
@@ -920,10 +969,10 @@ final class AppModel: ObservableObject {
         defer { directImportBusy = false }
         do {
             try await vault.update(original: original, name: name, source: source, payload: payload)
-            directImportMessage = core.state.isActive ? "订阅已更新，新连接会使用新内容；当前连接保持不变" : "订阅已更新"
+            noteImport(core.state.isActive ? "订阅已更新，新连接会使用新内容；当前连接保持不变" : "订阅已更新", .done)
             return true
         } catch {
-            directImportMessage = describe(error)
+            noteImport(describe(error), .failed)
             return false
         }
     }
@@ -931,7 +980,7 @@ final class AppModel: ObservableObject {
     func refreshSubscription(_ subscription: MacSubscription) {
         guard refreshingSubscriptionID == nil, pendingSubscriptionUpdate == nil else { return }
         guard subscription.isRemote else {
-            directImportMessage = "本地文件订阅不能自动刷新，请在编辑页替换文件内容"
+            noteImport("本地文件订阅不能自动刷新，请在编辑页替换文件内容", .failed)
             return
         }
         // The download asks the service to resolve its host, which needs a free request slot.
@@ -947,9 +996,9 @@ final class AppModel: ObservableObject {
                 try noteCheck(subscription.id, fetched: fetched, note: nil)
                 guard let current = vault.subscriptions.first(where: { $0.id == subscription.id }) else { return }
                 try await stageSubscriptionUpdate(current, imported: imported)
-                directImportMessage += Self.skippedSummary(imported.skipped)
+                noteImport(directImportMessage + Self.skippedSummary(imported.skipped), directImportOutcome)
             } catch {
-                directImportMessage = describe(error)
+                noteImport(describe(error), .failed)
             }
         }
     }
@@ -1088,12 +1137,12 @@ final class AppModel: ObservableObject {
         }
         // Compare stored bytes because canonically equivalent Swift strings can encode different credentials.
         if prepared.source.utf8.elementsEqual(original.source.utf8),
-           prepared.payload.utf8.elementsEqual(original.payload.utf8) {
-            directImportMessage = "订阅内容没有变化"
+           PackedText(prepared.payload) == original.content {
+            noteImport("订阅内容没有变化", .done)
             return
         }
         pendingSubscriptionUpdate = prepared
-        directImportMessage = "更新已下载，请检查变化后保存"
+        noteImport("更新已下载，请检查变化后保存", .none)
     }
 
     func applyPendingSubscriptionUpdate() async {
@@ -1104,10 +1153,10 @@ final class AppModel: ObservableObject {
             try await vault.update(
                 original: pending.original, name: pending.original.name, source: pending.source, payload: pending.payload)
             pendingSubscriptionUpdate = nil
-            directImportMessage = core.state.isActive ? "更新已保存，新连接会使用新内容；当前连接保持不变" : "更新已保存"
+            noteImport(core.state.isActive ? "更新已保存，新连接会使用新内容；当前连接保持不变" : "更新已保存", .done)
         } catch {
             pendingSubscriptionUpdate = nil
-            directImportMessage = describe(error)
+            noteImport(describe(error), .failed)
         }
     }
 
@@ -1276,6 +1325,7 @@ final class AppModel: ObservableObject {
         connectTask = nil
         autoUpdate?.cancel()
         cancelNodeTest()
+        settleRemoval()
         stopExport()
         await core.stop()
         await releaseBlockIfNeeded()

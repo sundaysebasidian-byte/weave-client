@@ -3,6 +3,7 @@ import SwiftUI
 /// Two devices on one thread: this Mac sends or receives its subscriptions over the local network.
 struct TransferView: View {
     @EnvironmentObject private var model: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         WeavePage {
@@ -31,6 +32,7 @@ struct TransferView: View {
                 .font(.system(size: 12))
                 .foregroundStyle(Color.weaveMuted)
         }
+        .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: [model.exportLink != nil, model.transferMessage.isEmpty])
     }
 
     private func device(_ symbol: String, _ title: String) -> some View {
@@ -96,15 +98,23 @@ struct TransferView: View {
         }
     }
 
+    private var ready: Bool { !model.importLink.isEmpty && model.importConfirmationCode.count == 6 && !model.transferBusy }
+
     private var receive: some View {
         card("接收", L("粘贴链接，或识别二维码图片")) {
             SheetField(prompt: "weave://lan/…", text: $model.importLink, monospaced: true)
             SheetField(prompt: L("发送设备显示的 6 位短码"), text: $model.importConfirmationCode, monospaced: !model.importConfirmationCode.isEmpty)
+                // A pasted code may come with spaces around or inside it.
+                .onChange(of: model.importConfirmationCode) { _, code in
+                    let digits = String(code.filter { $0.isASCII && $0.isNumber }.prefix(6))
+                    if digits != code { model.importConfirmationCode = digits }
+                }
+                .onSubmit { if ready { model.importFromCurrentLink() } }
             Spacer(minLength: 0)
             HStack(spacing: 8) {
                 Button(L("导入")) { model.importFromCurrentLink() }
                     .buttonStyle(.weavePrimary)
-                    .disabled(model.importLink.isEmpty || model.importConfirmationCode.count != 6 || model.transferBusy)
+                    .disabled(!ready)
                 Button(L("二维码图片")) { model.importQRCodeImage() }
                 if model.transferBusy { ProgressView().controlSize(.small) }
             }
