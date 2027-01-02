@@ -194,13 +194,17 @@ fn measure(program: &str, dir: &Path, rust: bool, round: usize, dest: SocketAddr
     let mut sockets: Vec<_> = (0..32).map(|_| tunnel(addr, dest)).collect();
     sleep(SETTLE);
     let loaded = rss(pid);
+    const STREAMS: usize = 8;
+    const BLOCK: usize = 64 * 1024;
+    const BLOCKS: usize = 1024;
     let start = Instant::now();
     thread::scope(|scope| {
-        for (i, mut s) in sockets.drain(..8).enumerate() {
+        for (i, mut s) in sockets.drain(..STREAMS).enumerate() {
             scope.spawn(move || {
-                let buf: Vec<_> = (0..65536).map(|j| (j + i) as u8).collect();
+                let mut buf: Vec<_> = (0..BLOCK).map(|j| (j + i) as u8).collect();
                 let mut reply = vec![0; buf.len()];
-                for _ in 0..128 {
+                for seq in 0..BLOCKS {
+                    buf[..8].copy_from_slice(&(seq as u64).to_be_bytes());
                     s.write_all(&buf).unwrap();
                     s.read_exact(&mut reply).unwrap();
                     assert!(reply == buf, "data mismatch");
@@ -208,7 +212,7 @@ fn measure(program: &str, dir: &Path, rust: bool, round: usize, dest: SocketAddr
             });
         }
     });
-    let rate = 64.0 / start.elapsed().as_secs_f64();
+    let rate = (STREAMS * BLOCK * BLOCKS) as f64 / 1048576.0 / start.elapsed().as_secs_f64();
     drop(sockets);
     sleep(SETTLE);
     let after = rss(pid);

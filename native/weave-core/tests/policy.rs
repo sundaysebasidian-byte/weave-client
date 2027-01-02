@@ -93,3 +93,23 @@ fn large_table_matches_sequential_oracle() {
         assert_eq!(p.route(&format!("a.n{n}.test"), 443), Some(expected));
     }
 }
+
+#[test]
+fn three_thousand_named_nodes_keep_their_rules() {
+    let mut text = String::new();
+    for i in 1..=3000 {
+        text.push_str(&format!("SOCKS5,节点{i},127.0.0.1:{}\n", 10000 + i));
+    }
+    for i in 1..=3000 {
+        text.push_str(&format!("DOMAIN,n{i}.invalid,节点{i}\n"));
+    }
+    text.push_str("MATCH,REJECT");
+    let p = Policy::compile(&text).unwrap();
+    for i in 1..=3000 {
+        let expected = format!("节点{i}");
+        assert_eq!(
+            p.route(&format!("n{i}.invalid"), 443),
+            Some(expected.as_str())
+        );
+    }
+}

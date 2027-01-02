@@ -272,3 +272,39 @@ fn concurrent_binary_round_trip_through_two_cores() {
     assert_eq!(outer.stats().uploaded, 16 * 131_073);
     assert_eq!(outer.stats().downloaded, direct.stats().uploaded);
 }
+
+#[test]
+fn full_capacity_survives_idle_reload_then_drains() {
+    let c = Core::bind(0, Policy::compile("MATCH,DIRECT").unwrap(), 128).unwrap();
+    let server = listener();
+    let dest = server.local_addr().unwrap();
+    let mut tunnels = Vec::new();
+    for _ in 0..128 {
+        let mut client = open(&c);
+        write!(client, "CONNECT {dest} HTTP/1.1\r\n\r\n").unwrap();
+        expect(&client, OK);
+        tunnels.push((client, stream(server.accept().unwrap().0)));
+    }
+    assert_eq!(c.stats().active, 128);
+    for i in 0..20 {
+        c.reload(&format!("DST-PORT,{},DIRECT\nMATCH,REJECT", i + 1))
+            .unwrap();
+    }
+    // Cross the Windows cancellation tick and exercise both buffer sizes.
+    thread::sleep(Duration::from_millis(1200));
+    for (id, (client, peer)) in tunnels.iter_mut().enumerate() {
+        let bytes = vec![id as u8; [1, 2047, 2048, 2049, 32768, 32769][id % 6]];
+        client.write_all(&bytes).unwrap();
+        expect(&*peer, &bytes);
+        peer.write_all(&bytes).unwrap();
+        expect(&*client, &bytes);
+    }
+    drop(tunnels);
+    until(|| c.stats().active == 0);
+    assert_eq!(c.stats().completed, 128);
+    assert_eq!(c.stats().failed, 0);
+    let mut client = open(&c);
+    write!(client, "CONNECT {dest} HTTP/1.1\r\n\r\n").unwrap();
+    expect(&client, b"HTTP/1.1 403 ");
+    c.stop().unwrap();
+}

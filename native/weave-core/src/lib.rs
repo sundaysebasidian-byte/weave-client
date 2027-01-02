@@ -248,7 +248,9 @@ fn session(shared: &Shared, id: u64, mut client: &TcpStream) -> io::Result<Optio
 
 fn copy(mut source: &TcpStream, mut sink: &TcpStream, shared: &Shared) -> io::Result<u64> {
     let result = (|| {
-        let mut buf = [0; 32 * 1024];
+        // Grow on the first full read instead of touching 64 KiB per idle tunnel.
+        const SMALL: usize = 2048;
+        let mut buf = vec![0; SMALL];
         let mut count = 0;
         loop {
             let n = match source.read(&mut buf) {
@@ -260,6 +262,9 @@ fn copy(mut source: &TcpStream, mut sink: &TcpStream, shared: &Shared) -> io::Re
             }
             sink.write_all(&buf[..n])?;
             count += n as u64;
+            if n == SMALL && buf.len() == SMALL {
+                buf.resize(32 * 1024, 0);
+            }
         }
     })();
     if result.is_err() {
