@@ -199,7 +199,6 @@ if __name__ == "__main__":
         root = Path("target/vpn-test")
         (root / "assets").mkdir(exist_ok=True)
         (root / "assets/tun-template").write_text(config("@PORT@", "@STACK@", "WeaveRef", 3))
-        compare.fetch(root, "Android").rename(root / "lib/x86_64/libmihomoref.so")
     elif sys.argv[1:] == ["--prepare"]:
         reference_dir = Path("target/tun-reference")
         reference_dir.mkdir(exist_ok=True)

@@ -65,8 +65,8 @@ pub fn run(lib: &str, files: &str, network: &str) {
         .read_line(&mut line)
         .unwrap();
     let port = line.trim().strip_prefix("FIXTURE ").unwrap();
-    let mut modes = ["weave", "mixed", "gvisor"];
-    for index in 1..=3 {
+    let mut modes = ["weave", "system", "mixed", "gvisor"];
+    for index in 1..=modes.len() {
         for mode in modes {
             let weave = mode == "weave";
             let path = root.join(format!("{mode}-{index}"));
@@ -108,9 +108,16 @@ pub fn run(lib: &str, files: &str, network: &str) {
                 "Tun adapter listening at"
             };
             let deadline = Instant::now() + Duration::from_secs(30);
-            while !fs::read_to_string(&log).unwrap().contains(marker) {
-                if engine.try_wait().unwrap().is_some() || Instant::now() > deadline {
-                    panic!("adapter {tag} failed: {}", fs::read_to_string(log).unwrap());
+            loop {
+                let output = fs::read_to_string(&log).unwrap();
+                if output.contains(marker) {
+                    break;
+                }
+                if engine.try_wait().unwrap().is_some()
+                    || output.contains("Start TUN listening error")
+                    || Instant::now() > deadline
+                {
+                    panic!("adapter {tag} failed: {output}");
                 }
                 thread::sleep(Duration::from_millis(50));
             }

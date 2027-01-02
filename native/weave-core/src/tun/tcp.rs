@@ -12,6 +12,8 @@ use std::net::{Shutdown, TcpStream};
 use std::time::{Duration, Instant};
 
 const WINDOW: usize = u16::MAX as usize;
+const WRITE_BATCH: usize = 16 * 1024;
+const MAX_BURST: usize = 32 * 1024;
 const IDLE: Duration = Duration::from_secs(2 * 3600);
 const RECLAIM: Duration = Duration::from_secs(2);
 const CLOSING: Duration = Duration::from_secs(120);
@@ -31,6 +33,7 @@ pub(super) struct Session {
     oldest: u32,
     peer_window: usize,
     duplicate_acks: u8,
+    ack_pending: bool,
     burst: usize,
     local_mss: u16,
     mss: usize,
@@ -62,6 +65,7 @@ impl Session {
             .mss
             .unwrap_or(if flow.client.is_ipv4() { 536 } else { 1220 })
             .min(local_mss);
+        let mss = usize::from(mss);
         let (remote, download) = match backend {
             Backend::Remote(socket, prefix) => (Some(socket), VecDeque::from(prefix)),
             Backend::Dns => (None, VecDeque::new()),
@@ -76,9 +80,10 @@ impl Session {
             oldest: u32::from_be_bytes(crate::random::bytes()?),
             peer_window: usize::from(syn.window),
             duplicate_acks: 0,
-            burst: 10 * usize::from(mss),
+            ack_pending: false,
+            burst: (10 * mss).min(14600.max(2 * mss)),
             local_mss,
-            mss: usize::from(mss),
+            mss,
             upload: VecDeque::new(),
             download,
             sent: 0,
@@ -126,7 +131,8 @@ impl Session {
     fn syn_ack(&self, out: &mut Output<'_>) {
         self.send(self.oldest.wrapping_sub(1), SYN, &[], out);
     }
-    fn ack(&self, out: &mut Output<'_>) {
+    fn ack(&mut self, out: &mut Output<'_>) {
+        self.ack_pending = false;
         self.send(self.next_out(), 0, &[], out);
     }
 
@@ -150,7 +156,11 @@ impl Session {
         let n = data.len().min(self.mss).min(limit);
         self.send(
             self.oldest.wrapping_add(offset as u32),
-            PSH,
+            if offset + n == self.download.len() {
+                PSH
+            } else {
+                0
+            },
             &data[..n],
             out,
         );
@@ -163,6 +173,9 @@ impl Session {
             self.reclaim = Some(now + RECLAIM);
         }
         let end = self.download.len().min(self.peer_window).min(self.burst);
+        if self.sent < end {
+            self.ack_pending = false;
+        }
         while self.sent < end {
             self.sent += self.segment(self.sent, end - self.sent, out);
         }
@@ -173,6 +186,7 @@ impl Session {
             && self.peer_window > self.sent
         {
             self.send(self.next_out(), FIN, &[], out);
+            self.ack_pending = false;
             self.fin_sent = true;
         }
         if self.in_flight() > 0 || self.peer_window == 0 && !self.fin_acked {
@@ -285,7 +299,7 @@ impl Session {
         }
         self.duplicate_acks = 0;
         let bytes = n.min(self.sent);
-        self.burst = (self.burst + bytes.min(self.mss)).min(self.mss * 10);
+        self.burst = (self.burst + bytes.min(self.mss)).min((self.mss * 32).min(MAX_BURST));
         self.download.drain(..bytes);
         self.sent -= bytes;
         self.oldest = seg.ack;
@@ -348,15 +362,24 @@ impl Session {
             &seg.data[skipped..]
         };
         let n = data.len().min(usize::from(self.window()));
+        let full = seg.flags == ACK
+            && skipped == 0
+            && n == usize::from(self.local_mss)
+            && n == data.len()
+            && !self.input_fin;
+        // Coalesce bulk writes only until the next poll, PSH or partial frame.
+        let batch = full && self.remote.is_some() && self.upload.len() + n < WRITE_BATCH;
         if !self.input_fin {
             if n > 0 {
                 let written = match &mut self.remote {
-                    Some(socket) if self.upload.is_empty() => match socket.write(&data[..n]) {
-                        Ok(0) => return Err(ErrorKind::WriteZero.into()),
-                        Ok(size) => size,
-                        Err(e) if e.kind() == ErrorKind::WouldBlock => 0,
-                        Err(e) => return Err(e),
-                    },
+                    Some(socket) if self.upload.is_empty() && !batch => {
+                        match socket.write(&data[..n]) {
+                            Ok(0) => return Err(ErrorKind::WriteZero.into()),
+                            Ok(size) => size,
+                            Err(e) if e.kind() == ErrorKind::WouldBlock => 0,
+                            Err(e) => return Err(e),
+                        }
+                    }
                     _ => 0,
                 };
                 if written < n {
@@ -370,7 +393,9 @@ impl Session {
                 self.next_in = self.next_in.wrapping_add(1);
             }
         }
-        self.flush(names, now, out)?;
+        if !batch {
+            self.flush(names, now, out)?;
+        }
         self.idle = now
             + if self.input_fin || self.eof {
                 CLOSING
@@ -380,7 +405,13 @@ impl Session {
         let seq = self.next_out();
         self.transmit(now, out);
         if self.next_out() == seq && (!seg.data.is_empty() || seg.flags & FIN != 0) {
-            self.ack(out);
+            // Pair full in-order segments within this input batch only. The
+            // owner flushes a lone ACK before sleeping, even with no socket I/O.
+            if !self.ack_pending && full && self.window() >= self.local_mss {
+                self.ack_pending = true;
+            } else {
+                self.ack(out);
+            }
         }
         Ok(!(self.fin_acked && self.upload_closed))
     }
@@ -401,6 +432,9 @@ impl Session {
                 self.interest =
                     ready.interest(socket, self.read_budget() > 0, !self.upload.is_empty());
             }
+        }
+        if self.ack_pending {
+            return Instant::now();
         }
         self.idle
             .min(self.retry.unwrap_or(self.idle))
@@ -430,6 +464,12 @@ impl Session {
                         self.idle = now + CLOSING;
                     }
                     Ok(n) => {
+                        if self.download.len() + n > self.download.capacity()
+                            && self.download.capacity() > MAX_BURST / 2
+                        {
+                            // Avoid growing a nearly full burst to twice its bound.
+                            self.download.reserve_exact(MAX_BURST - self.download.len());
+                        }
                         self.download.extend(&buf[..n]);
                         read = n;
                         out.stats.tcp_downloaded += n as u64;
@@ -439,10 +479,16 @@ impl Session {
                     Err(e) => return Err(e),
                 }
             }
-            if read == 0 && self.window() > before {
+            if read == 0
+                && self.window() > before
+                && (usize::from(before) < WINDOW / 2 || self.ack_pending)
+            {
                 self.ack(out);
             }
             self.transmit(now, out);
+        }
+        if self.ack_pending {
+            self.ack(out);
         }
         if self.reclaim.is_some_and(|t| now >= t) {
             self.reclaim = None;

@@ -16,6 +16,23 @@ timeout=60
 if [[ "${1:-}" == --compare ]]; then
     timeout=240
     python3 validation/tun_compare.py --android-prepare
+    # The standalone Android release wants the system package database. Build
+    # the same pinned upstream with Weave's VpnService tags and no app patches.
+    property() { awk -F= -v key="$1" '$1 == key {print $2}' ../../core-lock.properties; }
+    commit=$(property mihomo.commit)
+    tags=$(property build.tags)
+    export GOTOOLCHAIN="go$(property go.version)"
+    echo "TUN_REFERENCE commit=$commit tags=$tags toolchain=$GOTOOLCHAIN"
+    archive="$RUNNER_TEMP/mihomo.tar.gz"
+    curl -fsSL "https://codeload.github.com/MetaCubeX/mihomo/tar.gz/$commit" -o "$archive"
+    echo "$(property mihomo.commit.archive.sha256)  $archive" | sha256sum -c -
+    mkdir "$RUNNER_TEMP/ref"
+    tar xzf "$archive" --strip-components=1 -C "$RUNNER_TEMP/ref"
+    (
+        cd "$RUNNER_TEMP/ref"
+        CC="$TEST_CC" GOOS=android GOARCH=amd64 CGO_ENABLED=1 go build -trimpath -mod=readonly \
+            -tags "$tags" -ldflags "-s -w" -o "$dst/lib/x86_64/libmihomoref.so" .
+    )
     "$TEST_CC" -shared -fPIC -Wall -Werror -Wl,-z,defs validation/vpn/driver.c -o "$dst/lib/x86_64/libdriver.so"
     for binary in tun_bench tun_device; do
         cp "target/x86_64-linux-android/release/examples/$binary" "$dst/lib/x86_64/lib$binary.so"

@@ -203,7 +203,7 @@ def windows():
         if not adapter:
             raise c.WinError(c.get_last_error())
         stack.callback(api("CloseAdapter", None, PTR), adapter)
-        session = start(adapter, 4 * 1024 * 1024)
+        session = start(adapter, 1024 * 1024)
         if not session:
             raise c.WinError(c.get_last_error())
         stack.callback(api("EndSession", None, PTR), session)

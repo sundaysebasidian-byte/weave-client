@@ -561,3 +561,53 @@ fn expired_udp_address_is_rechecked_off_thread_without_changing_the_source_port(
     assert_eq!(tun.dns_stats().unwrap().udp_queries, 2);
     assert_eq!(tun.stats().udp_dropped, 0);
 }
+
+#[test]
+fn bulk_segments_share_acks_and_flush_on_poll_or_push() {
+    use std::io::Read;
+    let server = std::net::TcpListener::bind((LOCAL, 0)).unwrap();
+    let key = from_client(server.local_addr().unwrap());
+    let mut tun = Tun::new(Policy::compile("MATCH,DIRECT").unwrap(), 1500, 1).unwrap();
+    assert!(send(&mut tun, key, hello()).is_empty());
+    let reply = pump(&mut tun);
+    let syn = segment(&reply);
+    let (mut upstream, _) = server.accept().unwrap();
+    upstream.set_read_timeout(Some(WAIT)).unwrap();
+    let mut bulk = Segment {
+        seq: syn.ack,
+        ack: syn.seq.wrapping_add(1),
+        flags: ACK,
+        window: 65535,
+        mss: None,
+        data: &[1; 1460],
+    };
+    assert!(send(&mut tun, key, bulk).is_empty());
+    bulk.seq = bulk.seq.wrapping_add(1460);
+    bulk.data = &[2; 1460];
+    let ack = send(&mut tun, key, bulk);
+    assert_eq!(ack.len(), 1);
+    assert_eq!(segment(&ack[0]).ack, bulk.seq + 1460);
+    bulk.seq += 1460;
+    bulk.data = &[3; 1460];
+    assert!(send(&mut tun, key, bulk).is_empty());
+    let mut replies = Vec::new();
+    tun.poll(Duration::ZERO, |frame| replies.push(frame.to_vec()))
+        .unwrap();
+    assert_eq!(replies.len(), 1);
+    assert_eq!(segment(&replies[0]).ack, bulk.seq + 1460);
+    bulk.seq += 1460;
+    bulk.data = &[4; 1460];
+    assert!(send(&mut tun, key, bulk).is_empty());
+    bulk.seq += 1460;
+    bulk.flags |= PSH;
+    bulk.data = &[5; 1460];
+    let push = send(&mut tun, key, bulk);
+    assert_eq!(push.len(), 1);
+    assert_eq!(segment(&push[0]).ack, bulk.seq + 1460);
+    for byte in 1..=5 {
+        let mut data = [0; 1460];
+        upstream.read_exact(&mut data).unwrap();
+        assert_eq!(data, [byte; 1460]);
+    }
+    assert_eq!(tun.stats().tcp_uploaded, 7300);
+}

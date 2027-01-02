@@ -50,7 +50,7 @@ pub(super) fn run(tun: &mut Tun, stop: &AtomicBool) -> io::Result<()> {
     })?);
     // SAFETY: ring borrows a live adapter. The event belongs to the ring.
     let ring = Ring(checked(unsafe {
-        WintunStartSession(adapter.0, 4 * 1024 * 1024)
+        WintunStartSession(adapter.0, 1024 * 1024)
     })?);
     let event = checked(unsafe { WintunGetReadWaitEvent(ring.0) })? as usize;
     let mut send = |packet: &[u8]| {
