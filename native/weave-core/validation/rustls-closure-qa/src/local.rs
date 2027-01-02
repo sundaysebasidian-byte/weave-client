@@ -248,7 +248,9 @@ mod tls {
                 .expect_err("peer closure was not abortive");
             assert!(matches!(
                 terminal.kind(),
-                ErrorKind::UnexpectedEof | ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted
+                ErrorKind::UnexpectedEof
+                    | ErrorKind::ConnectionReset
+                    | ErrorKind::ConnectionAborted
             ));
             Ok(())
         });
@@ -259,7 +261,9 @@ mod tls {
         // The Windows owned-socket clone shutdown did not reliably wake a
         // blocking read. Keep one stream owner and observe a bounded polling
         // timeout plus explicit cancellation; do not mistake peer EOF for it.
-        stream.sock.set_read_timeout(Some(Duration::from_millis(25)))?;
+        stream
+            .sock
+            .set_read_timeout(Some(Duration::from_millis(25)))?;
         let pending = stream
             .read(&mut [0u8])
             .expect_err("held peer delivered data or EOF");
