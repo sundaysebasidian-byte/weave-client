@@ -308,12 +308,6 @@ pub fn build() -> (gtk::Box, Harness) {
                 };
                 controls.summary.set_text(notice.text);
                 eprintln!("WEAVE_CORE_UI_EVENT {:?} graceful={:?}", notice.kind, notice.graceful);
-                if notice.kind==Kind::Cancelled {
-                    let view=state.borrow().view.expect("cancelled fixture presentation");
-                    assert!(view.phase==Phase::Idle && view.active.is_none() && view.failure.is_none());
-                    assert!(controls.start.is_sensitive()&&!controls.cancel.is_sensitive()&&!controls.verify.is_sensitive());
-                    eprintln!("WEAVE_CORE_UI_START_CANCELLED no-ready-published idle restart-enabled");
-                }
                 if notice.kind == Kind::Stopped {
                     eprintln!("WEAVE_CORE_UI_STOP_OK graceful={}", notice.graceful == Some(true));
                 }
@@ -321,6 +315,12 @@ pub fn build() -> (gtk::Box, Harness) {
                     eprintln!("WEAVE_CORE_UI_CLOSED graceful={}", notice.graceful == Some(true));
                 }
                 display(&state, &controls);
+                if notice.kind==Kind::Cancelled {
+                    let view=state.borrow().view.expect("cancelled fixture presentation");
+                    assert!(view.phase==Phase::Idle && view.active.is_none() && view.failure.is_none());
+                    assert!(controls.start.is_sensitive()&&!controls.cancel.is_sensitive()&&!controls.verify.is_sensitive());
+                    eprintln!("WEAVE_CORE_UI_START_CANCELLED no-ready-published idle restart-enabled");
+                }
                 if notice.kind == Kind::Selected {
                     let view=state.borrow().view.expect("selected fixed fixture view");
                     assert!(view.active.is_none() && view.phase==Phase::Idle && controls.start.is_sensitive() && !controls.verify.is_sensitive());
