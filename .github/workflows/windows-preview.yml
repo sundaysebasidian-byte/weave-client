@@ -272,7 +272,7 @@ jobs:
         env:
           WEAVE_ISOLATED_SERVICE_TEST: '1'
           WEAVE_TEST_TUN: '1'
-          WEAVE_TEST_PUBLIC_NETWORK: ${{ (inputs.public_network || (github.event_name == 'pull_request' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.id == '292981763' && github.head_ref == 'windows/connection-recovery-0.5.18-prior-20270102')) && '1' || '0' }}
+          WEAVE_TEST_PUBLIC_NETWORK: ${{ (inputs.public_network || (github.event_name == 'pull_request' && github.repository_id == '1335945585' && github.repository_owner_id == '292981763' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.id == '292981763' && github.head_ref == 'windows/connection-recovery-0.5.18-v2-proof-20270102')) && '1' || '0' }}
         run: ./windows/tests/Test-Service.ps1
       - name: Capture isolated service failure reproduction
         if: failure() && steps.service.outcome == 'failure' && !(hashFiles('windows/artifacts/service-tests/public-path-failed.txt') != '' && hashFiles('windows/artifacts/service-tests/acceptance.txt') != '')
