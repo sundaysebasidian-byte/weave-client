@@ -662,3 +662,48 @@ fn selecting_an_exit_changes_new_dials_and_keeps_established_tcp() {
     worker.join().unwrap();
     c.stop().unwrap();
 }
+
+#[test]
+fn connect_response_sequence_interoperates_with_fixed_local_peer() {
+    let (addr, worker) = fixture(listener(), |mut s| {
+        expect(&s, CONNECT);
+        s.write_all(b"HTTP/1.1 103 Hint\r\n\r\nHTTP/1.1 204 No Content\r\n\r\nfirst")
+            .unwrap();
+        expect(&s, b"ping");
+        s.write_all(b"pong").unwrap();
+    });
+    let c = core(&format!("HTTP,fixture,{addr}\nMATCH,fixture"));
+    let mut client = open(&c);
+    client.write_all(&[CONNECT, b"ping"].concat()).unwrap();
+    expect(&client, OK);
+    expect(&client, b"firstpong");
+    drop(client);
+    worker.join().unwrap();
+    until(|| c.stats().completed == 1);
+    assert_eq!((c.stats().uploaded, c.stats().downloaded), (4, 9));
+    c.stop().unwrap();
+}
+
+#[test]
+fn connect_interim_then_refusal_does_not_connect_directly() {
+    let decoy = listener();
+    let authority = decoy.local_addr().unwrap();
+    let request = format!("CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\n\r\n");
+    let expected = request.clone();
+    let (addr, worker) = fixture(listener(), move |mut s| {
+        expect(&s, expected.as_bytes());
+        s.write_all(b"HTTP/1.1 103 Hint\r\n\r\nHTTP/1.1 407 Refused\r\n\r\n")
+            .unwrap();
+    });
+    let c = core(&format!("HTTP,fixture,{addr}\nMATCH,fixture"));
+    let mut client = open(&c);
+    client.write_all(request.as_bytes()).unwrap();
+    expect(&client, b"HTTP/1.1 502 ");
+    worker.join().unwrap();
+    decoy.set_nonblocking(true).unwrap();
+    assert_eq!(
+        decoy.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+    c.stop().unwrap();
+}

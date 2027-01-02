@@ -99,9 +99,9 @@ pub(crate) fn address(r: &mut impl Read, kind: u8) -> io::Result<Target> {
 
 const HEADER_LIMIT: usize = 8192;
 
-fn header(input: &mut impl BufRead) -> io::Result<String> {
+fn header(input: &mut impl BufRead, limit: usize) -> io::Result<String> {
     let mut buf = Vec::with_capacity(256);
-    let mut input = input.take(HEADER_LIMIT as u64);
+    let mut input = input.take(limit as u64);
     while !buf.ends_with(b"\r\n\r\n") {
         if input.read_until(b'\n', &mut buf)? == 0 || !buf.ends_with(b"\r\n") {
             return Err(invalid());
@@ -111,6 +111,33 @@ fn header(input: &mut impl BufRead) -> io::Result<String> {
         return Err(invalid());
     }
     String::from_utf8(buf).map_err(|_| invalid())
+}
+
+// RFC 9110 CONNECT: interim responses do not establish a tunnel; any final
+// 2xx does. All headers share the previous aggregate byte and read deadline.
+fn connect_response(input: &mut impl BufRead) -> io::Result<()> {
+    let mut remaining = HEADER_LIMIT;
+    let mut interim = 0;
+    loop {
+        let response = header(input, remaining)?;
+        remaining -= response.len();
+        let mut words = response.lines().next().ok_or_else(invalid)?.split(' ');
+        let version = words.next().ok_or_else(invalid)?;
+        let code = words.next().ok_or_else(invalid)?.as_bytes();
+        if !matches!(version, "HTTP/1.1" | "HTTP/1.0")
+            || code.len() != 3
+            || !code.iter().all(u8::is_ascii_digit)
+        {
+            return Err(invalid());
+        }
+        match code[0] {
+            b'2' => return Ok(()),
+            b'1' if version == "HTTP/1.1" && code != b"101" && interim < 8 => {
+                interim += 1;
+            }
+            _ => return Err(invalid()),
+        }
+    }
 }
 
 fn connect_request(input: &[u8]) -> io::Result<Target> {
@@ -258,12 +285,7 @@ pub(crate) fn upstream(
             };
             let request = format!("CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\n\r\n");
             stream.write_all(request.as_bytes())?;
-            let header = header(&mut input)?;
-            let mut words = header.lines().next().ok_or_else(invalid)?.split(' ');
-            if !matches!(words.next(), Some("HTTP/1.1" | "HTTP/1.0")) || words.next() != Some("200")
-            {
-                return Err(invalid());
-            }
+            connect_response(&mut input)?;
         }
         _ => unreachable!(),
     }
@@ -300,4 +322,64 @@ pub(crate) fn socks_request(
         return Err(invalid());
     };
     address(input, kind)
+}
+
+#[cfg(test)]
+mod response_tests {
+    use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn connect_status_sequence_preserves_buffered_payload() {
+        for response in [
+            &b"HTTP/1.1 200 OK\r\n\r\nopaque"[..],
+            &b"HTTP/1.0 201 Established\r\n\r\nopaque"[..],
+            &b"HTTP/1.1 204 No Content\r\n\r\nopaque"[..],
+            &b"HTTP/1.1 103 Early Hints\r\n\r\nHTTP/1.1 200 OK\r\n\r\nopaque"[..],
+        ] {
+            // Exercise several read boundaries including a one-byte source.
+            for capacity in [1, 16, 512] {
+                let mut reader = BufReader::with_capacity(capacity, Cursor::new(response));
+                connect_response(&mut reader).unwrap();
+                let mut tail = Vec::new();
+                reader.read_to_end(&mut tail).unwrap();
+                assert_eq!(tail, b"opaque");
+            }
+        }
+    }
+
+    #[test]
+    fn connect_status_rejects_invalid_or_excessive_response() {
+        for response in [
+            &b"HTTP/1.1 101 Switching Protocols\r\n\r\n"[..],
+            &b"HTTP/1.1 103 Early Hints\r\n\r\n"[..],
+            &b"HTTP/1.1 407 Proxy Authentication Required\r\n\r\n"[..],
+            &b"HTTP/1.1 302 Found\r\n\r\n"[..],
+            &b"HTTP/1.1 20 OK\r\n\r\n"[..],
+            &b"HTTP/1.1 2000 OK\r\n\r\n"[..],
+            &b"HTTP/1.1 2x0 OK\r\n\r\n"[..],
+            &b"HTTP/2 200 OK\r\n\r\n"[..],
+            &b"HTTP/1.1 200 OK\n\n"[..],
+            &b"HTTP/1.1 200 OK\r\nX: \0\r\n\r\n"[..],
+        ] {
+            assert!(connect_response(&mut Cursor::new(response)).is_err());
+        }
+        let mut response = b"HTTP/1.1 103 Hint\r\n\r\n".repeat(9);
+        response.extend(b"HTTP/1.1 200 OK\r\n\r\n");
+        assert!(connect_response(&mut Cursor::new(response)).is_err());
+        for extra in [0, 1] {
+            let mut response = b"HTTP/1.1 103 Hint\r\nX: ".to_vec();
+            let final_header = b"\r\n\r\nHTTP/1.1 200 OK\r\n\r\n";
+            response.resize(HEADER_LIMIT + extra - final_header.len(), b'x');
+            response.extend(final_header);
+            response.extend(b"opaque");
+            let mut r = Cursor::new(response);
+            assert_eq!(connect_response(&mut r).is_err(), extra == 1);
+            if extra == 0 {
+                let mut tail = Vec::new();
+                r.read_to_end(&mut tail).unwrap();
+                assert_eq!(tail, b"opaque");
+            }
+        }
+    }
 }

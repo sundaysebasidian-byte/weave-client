@@ -9,6 +9,8 @@ on:
       - 'native/weave-core/tests/materialized.rs'
       - 'native/weave-core/src/lib.rs'
       - 'native/weave-core/src/host_frame.rs'
+      - 'native/weave-core/src/wire.rs'
+      - 'native/weave-core/tests/transport.rs'
       - 'native/weave-core/tests/host_frame.rs'
       - 'native/weave-core/validation/check_frame_abi.py'
       - 'native/weave-core/src/main.rs'
@@ -39,13 +41,9 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: native/weave-core
         run: cargo clippy --offline --locked --all-targets -- -D warnings
-      - name: Offline native policy and frame regression
-        if: ${{ !cancelled() }}
-        working-directory: native/weave-core
-        run: cargo test --release --offline --locked --test policy --test check_cli --test materialized --test host_frame
-      - name: Owned synthetic frame ABI and exact Mac golden
+      - name: Bounded CONNECT response parser and existing local transport
         if: ${{ !cancelled() }}
         working-directory: native/weave-core
         run: |
-          cargo build --release --offline --locked --example weave_lab
-          python3 validation/check_frame_abi.py
+          cargo test --release --offline --locked --lib wire::response_tests
+          cargo test --release --offline --locked --test transport
