@@ -14,6 +14,7 @@ mod memory;
 #[cfg(feature = "device-test")]
 #[path = "../tun_bench/timing.rs"]
 mod timing;
+const STANDARD: u32 = 2 * 1024 * 1024;
 type Handle = *mut c_void;
 #[link(name = "wintun", kind = "raw-dylib")]
 unsafe extern "system" {
@@ -177,15 +178,17 @@ pub(super) fn run(tun: &mut Tun, control: &Control) -> io::Result<()> {
         WintunCreateAdapter(name.as_ptr(), name.as_ptr(), ptr::null())
     })?);
     // SAFETY: ring borrows a live adapter. The event belongs to the ring.
-    let ring = Ring(checked(unsafe {
-        WintunStartSession(adapter.0, 2 * 1024 * 1024)
-    })?);
+    let ring = Ring(checked(unsafe { WintunStartSession(adapter.0, STANDARD) })?);
     let handle = checked(unsafe { WintunGetReadWaitEvent(ring.0) })?;
     // SAFETY: Wintun owns the event for the lifetime of this ring.
     let event = unsafe { BorrowedHandle::borrow_raw(handle) };
-    drive(tun, control, event, Input::<0>::Native(&ring), |packet| {
-        ring.send(packet)
-    })
+    drive(
+        tun,
+        control,
+        event,
+        Input::<{ STANDARD as usize + 65536 }>::Native(&ring),
+        |packet| ring.send(packet),
+    )
 }
 
 fn drive<const N: usize>(
