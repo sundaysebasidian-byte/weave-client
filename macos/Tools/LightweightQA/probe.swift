@@ -5,6 +5,7 @@ import ApplicationServices
 import CoreGraphics
 import CryptoKit
 import Foundation
+import Security
 import Darwin
 
 let env = ProcessInfo.processInfo.environment
@@ -72,8 +73,25 @@ if action == "capabilities" {
     emit(["ok": ax && cg, "axTrusted": ax, "cgAllowed": cg])
     exit(ax && cg ? 0 : 1)
 }
-if action == "watch-cold" {
-    guard wanted == 0, AXIsProcessTrusted(), CGPreflightScreenCaptureAccess(),
+if action == "keychain-status" {
+    guard wanted == 0 else { fail("invalid capability scope") }
+    // Read only the current default status, not an item or a secret. This
+    // observer never unlocks or changes any keychain.
+    var keychain: SecKeychain?
+    let copied = SecKeychainCopyDefault(&keychain)
+    guard copied == errSecSuccess, let keychain else {
+        emit(["ok": false, "keychainStatus": copied]); exit(1)
+    }
+    var status: SecKeychainStatus = 0
+    let result = SecKeychainGetStatus(keychain, &status)
+    emit(["ok": result == errSecSuccess, "keychainStatus": result,
+          "defaultUnlocked": status & kSecUnlockStateStatus != 0,
+          "defaultReadable": status & kSecReadPermStatus != 0])
+    exit(result == errSecSuccess ? 0 : 1)
+}
+if action == "watch-cold" || action == "watch-ordinary" {
+    let cold = action == "watch-cold"
+    guard wanted == 0, (!cold || AXIsProcessTrusted()), CGPreflightScreenCaptureAccess(),
           NSRunningApplication.runningApplications(withBundleIdentifier: "io.weave.client.macos").isEmpty
     else { fail("not a fresh observable cold launch") }
     print("READY"); fflush(stdout)
@@ -84,7 +102,28 @@ if action == "watch-cold" {
         Thread.sleep(forTimeInterval: 0.025)
     }
     guard let app else { fail("cold app not found") }
-    let pid = app.processIdentifier, root = AXUIElementCreateApplication(pid)
+    let pid = app.processIdentifier
+    if !cold {
+        // Capture an actual ordinary main window before a system-owned
+        // authentication sheet could obscure it. Do not census or interact
+        // with the authentication process; only the exact owned app.
+        let end = Date().addingTimeInterval(18)
+        var samples = 0
+        while Date() < end {
+            guard ownedApp()?.processIdentifier == pid, let windows = ownedWindows(pid)
+            else { fail("lost exact owned app or CG census") }
+            samples += 1
+            let visible = windows.filter { kind($0) == "main" && ($0["visible"] as? Bool) == true }.count
+            if visible > 0 {
+                emit(["ok": true, "pid": pid, "samples": samples, "visibleMain": visible])
+                exit(0)
+            }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        emit(["ok": false, "pid": pid, "samples": samples, "visibleMain": 0])
+        exit(1)
+    }
+    let root = AXUIElementCreateApplication(pid)
     AXUIElementSetMessagingTimeout(root, 0.4)
     let end = Date().addingTimeInterval(10)
     var samples = 0, knownAX = 0, peakAX = 0, peakMain = 0, peakMini = 0

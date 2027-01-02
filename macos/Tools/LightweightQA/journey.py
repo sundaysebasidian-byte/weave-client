@@ -12,6 +12,7 @@ import selectors
 import shlex
 import shutil
 import subprocess
+import statistics
 import sys
 import tempfile
 import time
@@ -95,17 +96,19 @@ def idle_product():
 # Only newly observed, fixed categorical statuses and bounded booleans/integers
 # are emitted to ordinary job logs. Never replay an artifact, native stdout/stderr,
 # subprocess arguments, fixture paths, user preferences, or arbitrary exception text.
-SAFE_PHASES = frozenset(['actual-status-menu-mini', 'actual-status-menu-open', 'all-native-journeys', 'different-executable-first-ordinary', 'empty-vault-exit', 'empty-vault-ordinary-library-ready', 'empty-vault-seed', 'failure-retirement', 'initial', 'launch-services-reopen-main', 'locked-fixture-ordinary-window', 'locked-fixture-retirement', 'locked-keychain', 'malformed-override-exit', 'malformed-override-ordinary-fallback', 'malformed-override-ordinary-library-ready', 'malformed-override-remove', 'malformed-override-seed', 'ordinary-ui-opt-in', 'package-identity', 'preview-cold-before-any-menu', 'preview-cold-idle', 'preview-first-exit', 'preview-ordinary', 'preview-ordinary-idle', 'preview-ordinary-library-ready', 'preview-restored-main-mini-exit', 'real-preview-qualification', 'requalified-by-real-ordinary-launch', 'restored-main-same-pid', 'restored-mini-same-pid', 'restored-readable-fixture-cold', 'restored-readable-fixture-exit', 'restored-vault', 'retire-files', 'retire-keychain', 'retire-owned', 'retire-preferences', 'retire-proxy', 'settings-rail', 'setup-fresh-baseline', 'setup-keychain-create', 'setup-keychain-fixture', 'setup-observer-build', 'setup-observer-capability', 'setup-package-identity', 'setup-prefs', 'setup-seed', 'setup-support', 'synthetic-fixture', 'trial-cold-idle', 'trial-cold-with-prior-window-restoration', 'trial-first-exit', 'trial-ordinary-idle', 'trial-reopen-exit', 'trial-reopen-request', 'valid-empty-vault-ordinary-fallback', 'verify-vault'])
+SAFE_PHASES = frozenset(['actual-status-menu-mini', 'actual-status-menu-open', 'all-native-journeys', 'different-executable-first-ordinary', 'empty-vault-exit', 'empty-vault-ordinary-library-ready', 'empty-vault-seed', 'failure-retirement', 'initial', 'launch-services-reopen-main', 'locked-fixture-ordinary-window', 'locked-fixture-retirement', 'locked-keychain', 'locked-keychain-status-before', 'locked-keychain-status-after', 'malformed-override-exit', 'malformed-override-ordinary-fallback', 'malformed-override-ordinary-library-ready', 'malformed-override-remove', 'malformed-override-seed', 'ordinary-ui-opt-in', 'package-identity', 'preview-cold-before-any-menu', 'preview-cold-idle', 'preview-first-exit', 'preview-ordinary', 'preview-ordinary-idle', 'preview-ordinary-library-ready', 'preview-restored-main-mini-exit', 'real-preview-qualification', 'requalified-by-real-ordinary-launch', 'restored-main-same-pid', 'restored-mini-same-pid', 'restored-readable-fixture-cold', 'restored-readable-fixture-exit', 'restored-vault', 'retire-files', 'retire-keychain', 'retire-owned', 'retire-preferences', 'retire-proxy', 'settings-rail', 'setup-fresh-baseline', 'setup-keychain-create', 'setup-keychain-fixture', 'setup-observer-build', 'setup-observer-capability', 'setup-package-identity', 'setup-prefs', 'setup-seed', 'setup-support', 'synthetic-fixture', 'trial-cold-idle', 'trial-cold-with-prior-window-restoration', 'trial-first-exit', 'trial-ordinary-idle', 'trial-reopen-exit', 'trial-reopen-request', 'valid-empty-vault-ordinary-fallback', 'verify-vault'])
 SAFE_NATIVE_REASONS = frozenset(['AX or CG observation unavailable', 'CG census unavailable', 'cold app not found', 'force requires exact PID', 'lightweight setting not unique/visible', 'lost exact owned app or CG census', 'main readiness not observable', 'no status scope', 'no unique main window', 'not a fresh observable cold launch', 'preexisting open menu', 'settings rail not unique/visible', 'settings scroll not unique', 'settings scroll refused', 'status item not unique', 'status open refused', 'unique exact owned app missing', 'unknown action', 'unowned scroll', 'unowned status scope', 'visible exact menu action not unique', 'no native JSON', 'invalid native response'])
 SAFE_NATIVE_ACTIONS = frozenset(("preferences-verify", "capabilities", "pid", "state", "cg-state", "ready-main",
                                  "settings", "enable", "menu-open-main", "menu-open-mini",
-                                 "watch-cold", "quit", "force-quit"))
+                                 "watch-cold", "watch-ordinary", "keychain-status", "quit", "force-quit"))
 SAFE_NUMBERS = ("nativeExit", "axStatus", "visibleMain", "visibleMini", "readyMain",
                 "settingsRailMatches", "samples", "knownAX", "peakMain", "peakMini",
                 "peakAX", "finalAXStatus", "finalAXWindows", "axResult", "menuOpen",
                 "actionResult", "visibleMatches", "visibleMenuCount", "visibleItemCount",
-                "missingPreferenceKeys", "extraPreferenceKeys", "changedPreferenceValues")
-SAFE_BOOLEANS = ("ok", "axTrusted", "cgAllowed", "axObserved", "singlePress")
+                "missingPreferenceKeys", "extraPreferenceKeys", "changedPreferenceValues",
+                "keychainStatus")
+SAFE_BOOLEANS = ("ok", "axTrusted", "cgAllowed", "axObserved", "singlePress",
+                 "defaultUnlocked", "defaultReadable")
 CLEANUP_FIELDS = ("ownedProcessRetired", "preferencesRestored", "keychainRestored",
                   "fixtureFilesRetired", "proxyBaselineUnchanged")
 
@@ -150,6 +153,8 @@ def safe_error_code(error):
             "unknown keychain configuration": "keychain-config-unknown",
             "cleanup not established": "cleanup-not-established",
             "cold native window census failed": "cold-census",
+            "ordinary native window census failed": "ordinary-census",
+            "default fixture keychain status not established": "fixture-keychain-status",
             "cold observer was not armed": "cold-observer-not-armed",
             "cold observer rejected preflight": "cold-observer-refused",
             "owned process never appeared": "owned-process-missing",
@@ -252,9 +257,12 @@ class Journey:
         self.begin(stage)
         idle_product()
         self.current, self.pid = app, None
-        if cold:
-            # Observer is armed before the one actual LaunchServices launch.
-            with subprocess.Popen([str(self.probe), "watch-cold", str(app), "0"],
+        if cold or cg_only:
+            # Arm before actual LaunchServices, including the locked ordinary
+            # fallback. A legitimate system auth prompt may obscure a window
+            # after it appears; prove actual native visibility as it happens.
+            watch_action = "watch-cold" if cold else "watch-ordinary"
+            with subprocess.Popen([str(self.probe), watch_action, str(app), "0"],
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as watch:
                 try:
                     with selectors.DefaultSelector() as sel:
@@ -262,14 +270,18 @@ class Journey:
                         check(bool(sel.select(timeout=10)), "cold observer was not armed")
                     check(watch.stdout.readline().strip() == "READY", "cold observer rejected preflight")
                     command(["open", "-n", app])
-                    raw, _ = watch.communicate(timeout=38)
+                    raw, _ = watch.communicate(timeout=45 if cg_only else 38)
                     row = json.loads(raw)
                     check(isinstance(row, dict), "invalid native response")
                     row["nativeExit"] = watch.returncode
-                    self.last_native = safe_native("watch-cold", row)
+                    self.last_native = safe_native(watch_action, row)
                     self.pid = row.get("pid")
                     self.event(stage, **row)
-                    check(native_pass(row), "cold native window census failed")
+                    if cold:
+                        check(native_pass(row), "cold native window census failed")
+                    else:
+                        check(native_pass(row) and type(row.get("visibleMain")) is int and row["visibleMain"] >= 1,
+                              "ordinary native window census failed")
                 finally:
                     if watch.poll() is None:
                         watch.terminate()
@@ -376,6 +388,19 @@ class Journey:
                                 "ownedCoreAndHostCount": 0})
             self.save()
             time.sleep(.5)
+        # Newly measured synthetic-fixture aggregates only, no PID, file path,
+        # preference, arbitrary stdout, key or subscription contents.
+        rows = [r for r in self.memory if r["stage"] == stage]
+        rss = [r["appRSSKiB"] for r in rows]
+        footprints = [r["appPhysicalFootprintMiB"] for r in rows
+                      if r["appPhysicalFootprintMiB"] is not None]
+        if stage in SAFE_PHASES and len(rss) == 4 and all(r["ownedCoreAndHostCount"] == 0 for r in rows):
+            print("WeaveLightweightResource " + json.dumps({
+                "stage": stage, "samples": len(rss), "ownedCoreAndHostCount": 0,
+                "appRSSKiBMedian": statistics.median(rss),
+                "appPhysicalFootprintSamples": len(footprints),
+                "appPhysicalFootprintMiBMedian": statistics.median(footprints) if footprints else None
+            },sort_keys=True),flush=True)
 
     def seed(self, mode="full"):
         command([self.probe, "seed", self.work / "fixture.key", self.vault, mode])
@@ -545,13 +570,24 @@ class Journey:
         # route. Observe the actual ordinary window without interacting with
         # SecurityAgent, then retire our own fixture (forced cleanup is distinct).
         check((prefs() or {}).get(QUAL) == self.trial_sha, "protected fixture not qualified")
+        self.check_fixture_keychain_status("locked-keychain-status-before", unlocked=True)
         self.begin("locked-keychain")
         command(["security", "lock-keychain", self.keychain])
+        self.check_fixture_keychain_status("locked-keychain-status-after", unlocked=False)
         self.launch(self.trial, "locked-fixture-ordinary-window", cg_only=True)
         self.verify_vault(self.good_sha)
         self.quit("locked-fixture-retirement", cleanup=True)
         # Locked fixture is the last case. Do not answer or unlock a prompt.
         self.event("all-native-journeys", ok=True)
+
+    def check_fixture_keychain_status(self, stage, *, unlocked):
+        self.begin(stage)
+        check(self.key_state() == self.fixture_key_state, "unknown keychain configuration")
+        row = self.native("keychain-status", self.trial, allowed_failure=True)
+        self.event(stage, **row)
+        check(native_pass(row) and row.get("defaultUnlocked") is unlocked and
+              type(row.get("defaultReadable")) is bool and
+              (not unlocked or row["defaultReadable"]), "default fixture keychain status not established")
 
     def restore_preferences(self):
         # Exactly one scoped write when needed, only after process retirement.

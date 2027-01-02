@@ -163,6 +163,24 @@ class Diagnostics(unittest.TestCase):
                 self.assertEqual(j.last_native["extraPreferenceKeys"],1)
                 self.assertNotIn("unexpected", str(j.last_native))
 
+    def test_fixture_status_must_match_exact_observed_keychain_and_lock_bit(self):
+        j = self.fresh()
+        j.trial = Path("fixture")
+        j.fixture_key_state = ("default", ["default"])
+        for row in ({"ok":True,"nativeExit":0,"defaultUnlocked":True,"defaultReadable":True},
+                    {"ok":True,"nativeExit":0,"defaultUnlocked":False},
+                    {"ok":True,"nativeExit":2,"defaultUnlocked":False,"defaultReadable":True}):
+            with patch.object(j, "key_state", return_value=j.fixture_key_state), patch.object(j, "native", return_value=row):
+                with self.assertRaisesRegex(RuntimeError, "default fixture keychain status not established"):
+                    j.check_fixture_keychain_status("locked-keychain-status-after", unlocked=False)
+        with patch.object(j, "key_state", return_value=("different",["different"])), patch.object(j,"native") as native:
+            with self.assertRaisesRegex(RuntimeError,"unknown keychain configuration"):
+                j.check_fixture_keychain_status("locked-keychain-status-after", unlocked=False)
+            native.assert_not_called()
+        locked = {"ok":True,"nativeExit":0,"defaultUnlocked":False,"defaultReadable":True}
+        with patch.object(j,"key_state",return_value=j.fixture_key_state), patch.object(j,"native",return_value=locked):
+            j.check_fixture_keychain_status("locked-keychain-status-after",unlocked=False)
+
     def test_safe_diagnostics_only_fixed_fields(self):
         secret = "fake-secret/value-from-subprocess"
         j = self.fresh()

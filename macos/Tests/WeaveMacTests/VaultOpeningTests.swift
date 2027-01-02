@@ -141,10 +141,29 @@ import Testing
         #expect(try Data(contentsOf: directory.appendingPathComponent("subscriptions.enc")) == bytes)
     }
 
+    @Test func lockedOrUnknownDefaultKeychainRefusesBeforeAnyItemRequest() {
+        let usable = kSecUnlockStateStatus | kSecReadPermStatus
+        #expect(ColdKeychainRead.readyForColdRead(result: errSecSuccess, flags: usable))
+        #expect(!ColdKeychainRead.readyForColdRead(result: errSecSuccess, flags: kSecReadPermStatus))
+        #expect(!ColdKeychainRead.readyForColdRead(result: errSecSuccess, flags: kSecUnlockStateStatus))
+        #expect(!ColdKeychainRead.readyForColdRead(result: errSecAuthFailed, flags: usable))
+        #expect(!ColdKeychainRead.readyForColdRead(result: errSecNotAvailable, flags: 0))
+        var itemRequests = 0
+        for state in [(errSecSuccess, kSecReadPermStatus), (errSecAuthFailed, usable)] {
+            let reply = ColdKeychainRead.copy([kSecClass as String: kSecClassGenericPassword],
+                                             defaultReady: { ColdKeychainRead.readyForColdRead(result: state.0, flags: state.1) }) { _ in
+                itemRequests += 1
+                return (errSecSuccess, Data(repeating: 7, count: 32))
+            }
+            #expect(reply.0 == errSecInteractionNotAllowed && reply.1 == nil)
+        }
+        #expect(itemRequests == 0)
+    }
+
     @Test func noInteractionContextAndExactSecretStatusContract() {
-        let identity: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: "synthetic-fixture"]
+        let identity = [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: "synthetic-fixture"]
         var calls = 0
-        let (status, _) = ColdKeychainRead.copy(identity) { query in
+        let (status, _) = ColdKeychainRead.copy(identity, defaultReady: { true }) { query in
             calls += 1
             #expect((query[kSecUseAuthenticationContext as String] as? LAContext)?.interactionNotAllowed == true)
             #expect((query[kSecUseAuthenticationUI as String] as? String) == (kSecUseAuthenticationUIFail as String))
@@ -162,11 +181,10 @@ import Testing
         #expect(secrets.readForColdStartup("config", reader: { _ in (errSecSuccess, nil) }) == nil)
         #expect(secrets.readForColdStartup("config", reader: { _ in (errSecSuccess, Data()) }) == nil)
         #expect(secrets.readForColdStartup("config", reader: { _ in (errSecSuccess, Data([0xff, 0xfe])) }) == nil)
-        let readFixture = secrets.readForColdStartup("config", reader: { query in
+        #expect(secrets.readForColdStartup("config", reader: { query in
             #expect(query[kSecAttrService as String] as? String == "synthetic.cold-admission")
             #expect(query[kSecAttrAccount as String] as? String == "config")
             return (errSecSuccess, Data("fixture".utf8))
-        })
-        #expect(readFixture == "fixture")
+        }) == "fixture")
     }
 }

@@ -12,11 +12,33 @@ protocol SubscriptionKeyStore {
 /// not grant access or alter the stored ACL. Unsupported/denied reads are failures,
 /// never retried here with interactive authentication.
 enum ColdKeychainRead {
-    static func copy(_ identity: [String: Any], perform: ([String: Any]) -> (OSStatus, Data?) = { query in
+    // The existing SecItem queries use the file-based macOS login keychain.
+    // Read its default status before any cold secret query. A known locked
+    // or unobservable keychain must enter the ordinary visible UI instead;
+    // a legacy framework must never be asked for an item before its default
+    // chain is confirmed unlocked and readable. This is not access approval:
+    // the actual noninteracting SecItem query still enforces its original ACL.
+    static func readyForColdRead(result: OSStatus, flags: SecKeychainStatus) -> Bool {
+        result == errSecSuccess && flags & kSecUnlockStateStatus != 0 &&
+            flags & kSecReadPermStatus != 0
+    }
+
+    static func defaultFileKeychainReady() -> Bool {
+        var keychain: SecKeychain?
+        guard SecKeychainCopyDefault(&keychain) == errSecSuccess, let keychain else { return false }
+        var flags: SecKeychainStatus = 0
+        let result = SecKeychainGetStatus(keychain, &flags)
+        return readyForColdRead(result: result, flags: flags)
+    }
+
+    static func copy(_ identity: [String: Any],
+                     defaultReady: () -> Bool = { ColdKeychainRead.defaultFileKeychainReady() },
+                     perform: ([String: Any]) -> (OSStatus, Data?) = { query in
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
         return (status, item as? Data)
     }) -> (OSStatus, Data?) {
+        guard defaultReady() else { return (errSecInteractionNotAllowed, nil) }
         var query = identity
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
