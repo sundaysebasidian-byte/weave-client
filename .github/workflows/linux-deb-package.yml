@@ -3,9 +3,9 @@ name: Linux development Debian package integrity
 on:
   push:
     branches: ['feat/linux-foundation-20270101']
-    paths: ['linux/deb/**', 'linux/core-custody/**', 'linux/core-ui/run-ui.sh', 'linux/core-runtime/Cargo.toml', 'linux/core-runtime/Cargo.lock', 'linux/core-runtime/src/lib.rs', 'linux/core-runtime/src/bin/installed-validation.rs', 'linux/core-fixture/upstream-lock.json', 'linux/core-fixture/prepare.py', 'linux/ui/Cargo.toml', 'linux/ui/Cargo.lock', 'linux/ui/src/**', 'linux/ui/prototype-icon.svg', 'linux/src/**', '.github/workflows/linux-deb-package.yml']
+    paths: ['linux/deb/**', 'linux/core-custody/**', 'linux/core-ui/run-ui.sh', 'linux/core-runtime/Cargo.toml', 'linux/core-runtime/Cargo.lock', 'linux/core-runtime/src/lib.rs', 'linux/core-runtime/src/relay_acceptance.rs', 'linux/core-runtime/src/bin/installed-validation.rs', 'linux/core-fixture/upstream-lock.json', 'linux/core-fixture/prepare.py', 'linux/ui/Cargo.toml', 'linux/ui/Cargo.lock', 'linux/ui/src/**', 'linux/ui/prototype-icon.svg', 'linux/src/**', '.github/workflows/linux-deb-package.yml']
   pull_request:
-    paths: ['linux/deb/**', 'linux/core-custody/**', 'linux/core-ui/run-ui.sh', 'linux/core-runtime/Cargo.toml', 'linux/core-runtime/Cargo.lock', 'linux/core-runtime/src/lib.rs', 'linux/core-runtime/src/bin/installed-validation.rs', 'linux/core-fixture/upstream-lock.json', 'linux/core-fixture/prepare.py', 'linux/ui/Cargo.toml', 'linux/ui/Cargo.lock', 'linux/ui/src/**', 'linux/ui/prototype-icon.svg', 'linux/src/**', '.github/workflows/linux-deb-package.yml']
+    paths: ['linux/deb/**', 'linux/core-custody/**', 'linux/core-ui/run-ui.sh', 'linux/core-runtime/Cargo.toml', 'linux/core-runtime/Cargo.lock', 'linux/core-runtime/src/lib.rs', 'linux/core-runtime/src/relay_acceptance.rs', 'linux/core-runtime/src/bin/installed-validation.rs', 'linux/core-fixture/upstream-lock.json', 'linux/core-fixture/prepare.py', 'linux/ui/Cargo.toml', 'linux/ui/Cargo.lock', 'linux/ui/src/**', 'linux/ui/prototype-icon.svg', 'linux/src/**', '.github/workflows/linux-deb-package.yml']
 
 permissions:
   contents: read

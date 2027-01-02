@@ -16,6 +16,9 @@ use std::{
 };
 use weave_linux_foundation::{Attempt, DesktopState, Effect, Event, Failure, Phase, Presentation, ProfileId, Request};
 
+#[cfg(feature="installed-validation")]
+mod relay_acceptance;
+
 const BINARY: &str = "/fixture/mihomo";
 const RESPONSE: &[u8] = b"weave-native-rust-loopback";
 const REQUEST_PATH: &str = "/weave-rust-fixture";
@@ -139,7 +142,7 @@ impl VerifiedCore {
         #[cfg(feature="installed-validation")]
         let executable=if let Some(handle)=&self.installed{
             if configuration.parent()!=Some(workspace)
-                || !matches!(configuration.file_name().and_then(|n|n.to_str()),Some("fixture-a.yaml"|"fixture-b.yaml"|"invalid.yaml")){
+                || !matches!(configuration.file_name().and_then(|n|n.to_str()),Some("fixture-a.yaml"|"fixture-b.yaml"|"invalid.yaml"|"relay.yaml")){
                 return Err("installed lifecycle input outside private fixture");
             }
             handle.checked_descriptor_path().map_err(|_|"installed custody changed")?
@@ -1051,6 +1054,7 @@ pub fn run_installed_validation_acceptance(mode:&str)->FixtureResult<()> {
     use std::os::unix::fs::MetadataExt;
     let _isolation=Isolation::verify()?;
     let root=installed_test_root()?;
+    if mode=="relay"{return relay_acceptance::run();}
     if mode=="lifecycle"{
         let (mut session,store,saved)=FixtureSession::new_installed()?;
         println!("WEAVE_INSTALLED_LIFECYCLE_SOURCE_OK exact-saved-two-typed-profiles descriptor-custody");
