@@ -199,8 +199,36 @@ jobs:
           cmdline-tools-version: '15859902'
       - name: Build ARM64 and exercise Android x86_64 on the emulator
         run: bash validation/android.sh
+  tun-compare:
+    if: contains(github.event.head_commit.message, '[tun-compare]')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-26, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: native/weave-core
+      - name: Compare standalone TUN processes on the same isolated routes
+        run: |
+          cargo build --offline --locked --release --example tun_bench --example tun_device
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python validation/tun_compare.py --prepare
+            WEAVE_TEST_MIHOMO="target/tun-reference/mihomo.exe" python validation/tun_compare.py
+          else
+            python3 validation/tun_compare.py --prepare
+            args=(env GITHUB_ACTIONS=true WEAVE_TEST_MIHOMO="$PWD/target/tun-reference/mihomo" "$(command -v python3)" validation/tun_compare.py)
+            if [[ "$RUNNER_OS" == macOS ]]; then
+              sudo -n "${args[@]}"
+            else
+              sudo -n unshare --net "${args[@]}"
+            fi
+          fi
   tun:
-    if: contains(github.event.head_commit.message, '[tun]') || contains(github.event.head_commit.message, '[tun-only]')
+    if: contains(github.event.head_commit.message, '[tun]') || (contains(github.event.head_commit.message, '[tun-only]') && !contains(github.event.head_commit.message, '[tun-compare]'))
     strategy:
       fail-fast: false
       matrix:

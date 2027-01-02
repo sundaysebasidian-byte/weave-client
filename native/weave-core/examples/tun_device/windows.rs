@@ -1,0 +1,131 @@
+//! Only the disposable test runner supplies the pinned Wintun 0.14.1 library.
+use super::*;
+use std::{ffi::c_void, ptr, sync::mpsc};
+
+type Handle = *mut c_void;
+#[link(name = "wintun", kind = "raw-dylib")]
+unsafe extern "system" {
+    fn WintunCreateAdapter(name: *const u16, kind: *const u16, guid: *const c_void) -> Handle;
+    fn WintunStartSession(adapter: Handle, capacity: u32) -> Handle;
+    fn WintunReceivePacket(session: Handle, size: *mut u32) -> *mut u8;
+    fn WintunReleaseReceivePacket(session: Handle, packet: *mut u8);
+    fn WintunAllocateSendPacket(session: Handle, size: u32) -> *mut u8;
+    fn WintunSendPacket(session: Handle, packet: *mut u8);
+    fn WintunGetReadWaitEvent(session: Handle) -> Handle;
+    fn WintunEndSession(session: Handle);
+    fn WintunCloseAdapter(adapter: Handle);
+}
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn WaitForSingleObject(handle: Handle, millis: u32) -> u32;
+}
+
+struct Adapter(Handle);
+impl Drop for Adapter {
+    fn drop(&mut self) {
+        // SAFETY: the created session has already been released.
+        unsafe { WintunCloseAdapter(self.0) }
+    }
+}
+struct Ring(Handle);
+impl Drop for Ring {
+    fn drop(&mut self) {
+        // SAFETY: no packet or waiting thread survives the scoped loop.
+        unsafe { WintunEndSession(self.0) }
+    }
+}
+fn checked(handle: Handle) -> io::Result<Handle> {
+    if handle.is_null() {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(handle)
+    }
+}
+
+pub(super) fn run(tun: &mut Tun, stop: &AtomicBool) -> io::Result<()> {
+    let name: Vec<u16> = "WeaveBench\0".encode_utf16().collect();
+    // SAFETY: the two nul-terminated name pointers are valid during creation.
+    let adapter = Adapter(checked(unsafe {
+        WintunCreateAdapter(name.as_ptr(), name.as_ptr(), ptr::null())
+    })?);
+    // SAFETY: ring borrows a live adapter. The event belongs to the ring.
+    let ring = Ring(checked(unsafe {
+        WintunStartSession(adapter.0, 4 * 1024 * 1024)
+    })?);
+    let event = checked(unsafe { WintunGetReadWaitEvent(ring.0) })? as usize;
+    let mut send = |packet: &[u8]| {
+        // SAFETY: one owner, exact-length copy before releasing to the driver.
+        unsafe {
+            let buf = WintunAllocateSendPacket(ring.0, packet.len() as u32);
+            assert!(
+                !buf.is_null(),
+                "Wintun send: {}",
+                io::Error::last_os_error()
+            );
+            ptr::copy_nonoverlapping(packet.as_ptr(), buf, packet.len());
+            WintunSendPacket(ring.0, buf);
+        }
+    };
+    let wake = tun.waker();
+    let (tx, rx) = mpsc::sync_channel(1);
+    std::thread::scope(|scope| {
+        let finished = Arc::new(AtomicBool::new(false));
+        let done = finished.clone();
+        let waiter = scope.spawn(move || -> io::Result<()> {
+            while !done.load(Ordering::Relaxed) {
+                // SAFETY: the ring outlives this thread, which never closes the event.
+                match unsafe { WaitForSingleObject(event as Handle, 100) } {
+                    0 => {
+                        wake.wake()?;
+                        if rx.recv().is_err() {
+                            break;
+                        }
+                    }
+                    258 => (),
+                    _ => return Err(io::Error::last_os_error()),
+                }
+            }
+            Ok(())
+        });
+        println!("DEVICE_READY");
+        let result = (|| -> io::Result<()> {
+            while !stop.load(Ordering::Relaxed) && !waiter.is_finished() {
+                let mut drained = false;
+                for _ in 0..32 {
+                    let mut n = 0;
+                    // SAFETY: borrowed packet remains live through input, then
+                    // is returned exactly once, including on an I/O error.
+                    let packet = unsafe { WintunReceivePacket(ring.0, &mut n) };
+                    if packet.is_null() {
+                        let e = io::Error::last_os_error();
+                        if e.raw_os_error() != Some(259) {
+                            return Err(e);
+                        }
+                        let _ = tx.try_send(());
+                        drained = true;
+                        break;
+                    }
+                    let result = tun.input(
+                        unsafe { std::slice::from_raw_parts(packet, n as usize) },
+                        &mut send,
+                    );
+                    unsafe { WintunReleaseReceivePacket(ring.0, packet) };
+                    result?;
+                }
+                tun.poll(
+                    if drained {
+                        Duration::from_millis(250)
+                    } else {
+                        Duration::ZERO
+                    },
+                    &mut send,
+                )?;
+            }
+            Ok(())
+        })();
+        finished.store(true, Ordering::Relaxed);
+        drop(tx);
+        waiter.join().unwrap()?;
+        result
+    })
+}

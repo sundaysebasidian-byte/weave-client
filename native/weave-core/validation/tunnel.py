@@ -130,7 +130,7 @@ def linux():
 
 
 @contextmanager
-def macos():
+def macos(extra=()):
     # PF_SYSTEM kernel control. Closing the socket also removes the utun.
     with socket.socket(socket.PF_SYSTEM, socket.SOCK_DGRAM, socket.SYSPROTO_CONTROL) as dev:
         dev.connect("com.apple.net.utun_control")
@@ -139,7 +139,7 @@ def macos():
         subprocess.run(["ifconfig", name, "inet", "198.18.0.1", V4, "mtu", "1500", "up"], check=True)
         subprocess.run(["ifconfig", name, "inet6", "fdfe:dcba:9876:1::1", "prefixlen", "112", "alias"], check=True)
         # No default route, resolver changes or access to other interfaces.
-        for family, dest in [("-inet", "198.18.0.4"), ("-inet6", V6), ("-inet6", "fdfe:dcba:9876:1::4")]:
+        for family, dest in [("-inet", "198.18.0.4"), ("-inet6", V6), ("-inet6", "fdfe:dcba:9876:1::4"), *extra]:
             query = ["route", "-n", "get", family, dest]
             current = subprocess.run(query, text=True, capture_output=True)
             if "interface: " + name not in current.stdout:
@@ -164,8 +164,7 @@ def macos():
         yield read, write, dev.fileno()
 
 
-@contextmanager
-def windows():
+def wintun(path):
     # Disposable Windows runner fixture only. The Rust library does not link or
     # distribute a driver. The pinned archive is the official signed build.
     import hashlib
@@ -177,9 +176,14 @@ def windows():
         archive = src.read()
     if hashlib.sha256(archive).hexdigest() != "07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51":
         raise ValueError("unexpected Wintun fixture digest")
-    path = Path(os.environ["RUNNER_TEMP"], "wintun.dll")
     with zipfile.ZipFile(io.BytesIO(archive)) as src:
         path.write_bytes(src.read("wintun/bin/amd64/wintun.dll"))
+
+
+@contextmanager
+def windows():
+    path = Path(os.environ["RUNNER_TEMP"], "wintun.dll")
+    wintun(path)
     lib = c.WinDLL(str(path), use_last_error=True)
 
     def api(name, result, *args):

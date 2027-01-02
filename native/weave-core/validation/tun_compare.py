@@ -1,0 +1,202 @@
+"""Compare standalone engines using a disposable layer-3 adapter and one echo-only SOCKS fixture."""
+import os
+import platform
+import shutil
+import socket
+import sys
+import subprocess
+import tempfile
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+import compare
+import tunnel
+
+
+SYSTEM = platform.system()
+SUFFIX = ".exe" if SYSTEM == "Windows" else ""
+BIN = Path("target/release/examples").resolve()
+V4, V6 = "192.0.2.7", "2001:db8:4::7"
+# Only the parent needs permission to configure routes. Neither proxy needs it.
+CHILD = {}
+if SYSTEM != "Windows" and os.geteuid() == 0 and "SUDO_UID" in os.environ:
+    CHILD = dict(user=int(os.environ["SUDO_UID"]), group=int(os.environ["SUDO_GID"]), extra_groups=[])
+
+
+def owned(path):
+    if CHILD:
+        os.chown(path, CHILD["user"], CHILD["group"])
+    return path
+
+
+def config(port, stack, name, fd):
+    return f"""mode: rule
+ipv6: true
+log-level: info
+find-process-mode: off
+tun:
+  enable: true
+  device: {name}
+  stack: {stack}
+  file-descriptor: {fd}
+  mtu: 1500
+  auto-route: false
+  auto-redirect: false
+  auto-detect-interface: false
+  dns-mode: disabled
+  dns-hijack: []
+  inet6-address: ['fdfe:dcba:9876:1::1/112']
+dns:
+  enable: false
+proxies:
+  - {{name: lab, type: socks5, server: 127.0.0.1, port: {port}, udp: true}}
+rules:
+  - IP-CIDR,{V4}/32,lab,no-resolve
+  - IP-CIDR6,{V6}/128,lab,no-resolve
+  - MATCH,REJECT
+"""
+
+
+@contextmanager
+def adapter():
+    if SYSTEM == "Linux":
+        with tunnel.linux() as (_, _, fd):
+            for ip in (V4, V6):
+                subprocess.run(["ip", "route", "add", ip, "dev", "weave-lab"], check=True)
+                assert "dev weave-lab" in subprocess.check_output(["ip", "route", "get", ip], text=True)
+            yield fd
+    elif SYSTEM == "Darwin":
+        with tunnel.macos([("-inet", V4), ("-inet6", V6)]) as (_, _, fd):
+            yield fd
+    else:
+        yield 0
+
+
+def powershell(script):
+    return subprocess.check_output(["powershell.exe", "-NoProfile", "-NonInteractive",
+                                    "-Command", "$ErrorActionPreference='Stop';" + script],
+                                   text=True, timeout=45)
+
+
+def windows_routes(name, weave):
+    start = f"$index=(Get-NetAdapter -Name '{name}').ifIndex;"
+    if weave:
+        start += """
+        foreach ($family in 'IPv4','IPv6') {
+            Set-NetIPInterface -InterfaceIndex $index -AddressFamily $family -NlMtuBytes 1500 -DadTransmits 0 -PolicyStore ActiveStore
+        }
+        New-NetIPAddress -InterfaceIndex $index -IPAddress '198.18.0.1' -PrefixLength 30 -PolicyStore ActiveStore | Out-Null
+        New-NetIPAddress -InterfaceIndex $index -IPAddress 'fdfe:dcba:9876:1::1' -PrefixLength 112 -PolicyStore ActiveStore | Out-Null
+        """
+    powershell(start + f"""
+        foreach ($prefix in '{V4}/32', '{V6}/128') {{
+            New-NetRoute -DestinationPrefix $prefix -InterfaceIndex $index -PolicyStore ActiveStore | Out-Null
+            $routes=@(Get-NetRoute -DestinationPrefix $prefix -PolicyStore ActiveStore)
+            if ($routes.Length -ne 1 -or $routes[0].InterfaceIndex -ne $index) {{throw 'Unexpected synthetic route'}}
+        }}
+    """)
+
+
+def memory(pid):
+    if SYSTEM == "Windows":
+        return int(powershell(f"(Get-Process -Id {pid}).WorkingSet64")) // 1024
+    return int(subprocess.check_output(["ps", "-o", "rss=", "-p", str(pid)]))
+
+
+def measure(engine, tag, version):
+    args = [BIN / ("tun_bench" + SUFFIX), "measure", str(version)]
+    with subprocess.Popen(args, text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE, **CHILD) as client:
+        try:
+            for line in client.stdout:
+                if line.strip() == "TUN_SAMPLE":
+                    usage = memory(engine.pid)
+                    print(f"TUN_MEMORY {tag} ip={version} open_tcp=32 open_udp=8 rss_kib={usage}", flush=True)
+                    break
+                key, row = line.strip().split(" ", 1)
+                print(f"{key} {tag} {row}", flush=True)
+            else:
+                raise RuntimeError(f"client exited early: {client.wait()}")
+            client.communicate("\n", timeout=10)
+            assert client.returncode == 0 and engine.poll() is None
+        finally:
+            if client.poll() is None:
+                client.terminate()
+
+
+def run_engine(directory, reference, weave, port, mode, index):
+    label = "weave" if mode == "weave" else f"mihomo-{mode}"
+    tag = f"round={index} engine={label}"
+    path = directory / f"{mode}-{index}"
+    path.mkdir()
+    owned(path)
+    log = path / "engine.log"
+    name = "WeaveBench" if mode == "weave" else f"Ref{mode}{index}"
+    with adapter() as fd, log.open("wb") as stream:
+        args = [weave, str(port), str(fd)]
+        if mode != "weave":
+            (path / "config.yaml").write_text(config(port, mode, name, fd))
+            owned(path / "config.yaml")
+            args = [reference, "-d", path]
+        with subprocess.Popen(args, cwd=path, text=True, stdin=subprocess.PIPE, stdout=stream,
+                              stderr=stream, pass_fds=(fd,) if fd else (),
+                              env=dict(os.environ, GOGC="50", HOME=str(path)), **CHILD) as engine:
+            try:
+                marker = b"DEVICE_READY" if mode == "weave" else b"Tun adapter listening at"
+                deadline = time.monotonic() + 30
+                while marker not in log.read_bytes():
+                    if engine.poll() is not None or time.monotonic() > deadline:
+                        raise RuntimeError(f"{label} adapter failed to start")
+                    time.sleep(0.05)
+                if SYSTEM == "Windows":
+                    windows_routes(name, mode == "weave")
+                time.sleep(0.75)
+                print("TUN_BEGIN", tag, "idle_kib=" + str(memory(engine.pid)), flush=True)
+                for v in (4, 6):
+                    measure(engine, tag, v)
+                if mode == "weave":
+                    engine.communicate("stop\n", timeout=10)
+                    assert engine.returncode == 0
+                print("TUN_FINISHED", tag, flush=True)
+            finally:
+                if engine.poll() is None:
+                    engine.terminate()
+                    engine.wait(timeout=8)
+                for line in log.read_text(errors="replace").splitlines():
+                    if line.startswith("DEVICE_STATS") or "Tun adapter listening" in line or "level=info" not in line:
+                        print(line[:420], flush=True)
+
+
+def main(directory):
+    if SYSTEM != "Linux" and os.environ.get("GITHUB_ACTIONS") != "true":
+        raise RuntimeError("requires an isolated test runner")
+    if SYSTEM == "Linux" and [name for _, name in socket.if_nameindex()] != ["lo"]:
+        raise RuntimeError("start in a fresh network namespace")
+    reference = Path(os.environ["WEAVE_TEST_MIHOMO"]).resolve()
+    weave = BIN / ("tun_device" + SUFFIX)
+    if SYSTEM == "Windows":
+        tunnel.wintun(directory / "wintun.dll")
+        weave = Path(shutil.copy2(weave, directory))
+        reference = Path(shutil.copy2(reference, directory))
+    with subprocess.Popen([BIN / ("tun_bench" + SUFFIX), "echo"], text=True, stdout=subprocess.PIPE, **CHILD) as echo:
+        try:
+            ready, number = echo.stdout.readline().split()
+            assert ready == "FIXTURE"
+            engines = ["weave", "mixed", "gvisor"]
+            for index in range(1, 4):
+                for mode in engines:
+                    run_engine(directory, reference, weave, int(number), mode, index)
+                engines = engines[1:] + engines[:1]
+        finally:
+            echo.terminate()
+            echo.wait(timeout=8)
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--prepare"]:
+        reference_dir = Path("target/tun-reference")
+        reference_dir.mkdir(exist_ok=True)
+        compare.fetch(reference_dir, SYSTEM)
+    else:
+        with tempfile.TemporaryDirectory(dir=BIN) as root:
+            main(owned(Path(root)))
