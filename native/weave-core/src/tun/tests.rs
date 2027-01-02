@@ -718,3 +718,67 @@ fn tcp_dns_reordered_tail_waits_for_the_missing_length_and_body() {
     assert_eq!(segment(&response[0]).data.len(), 45);
     assert_eq!(tun.stats().dns_questions, 1);
 }
+
+#[test]
+fn remote_receive_credit_tracks_pressure_without_retracting_accepted_bytes() {
+    use std::io::Read;
+    let server = std::net::TcpListener::bind((LOCAL, 0)).unwrap();
+    let key = from_client(server.local_addr().unwrap());
+    let mut tun = Tun::new(Policy::compile("MATCH,DIRECT").unwrap(), 1500, 128).unwrap();
+    assert!(send(&mut tun, key, hello()).is_empty());
+    let reply = pump(&mut tun);
+    let syn = segment(&reply);
+    let (mut remote, _) = server.accept().unwrap();
+    remote.set_read_timeout(Some(WAIT)).unwrap();
+    assert_eq!(syn.window, 2 * 1460);
+    let mut data = Segment {
+        seq: syn.ack,
+        ack: syn.seq.wrapping_add(1),
+        flags: ACK | PSH,
+        window: 65535,
+        mss: None,
+        data: &[9; 1460],
+    };
+    let reply = send(&mut tun, key, data);
+    let mut old = segment(&reply[0]).window;
+    assert_eq!(old, u16::MAX);
+    data.seq = data.seq.wrapping_add(1460);
+    let mut sessions = Vec::new();
+    for i in 0..127 {
+        let mut dns = from_client("198.18.0.2:53".parse().unwrap());
+        dns.remote.set_port(14000 + i);
+        let reply = send(&mut tun, dns, hello());
+        let tcp = segment(&reply[0]);
+        // Framed DNS needs room for a complete question before consuming it.
+        assert_eq!(tcp.window, u16::MAX);
+        sessions.push((dns, tcp.ack));
+    }
+    assert_eq!(tun.stats().active_tcp, 128);
+    for _ in 0..48 {
+        let reply = send(&mut tun, key, data);
+        let ack = segment(&reply[0]);
+        data.seq = data.seq.wrapping_add(1460);
+        assert_eq!(ack.ack, data.seq);
+        assert!(u32::from(ack.window) + 1460 >= u32::from(old));
+        old = ack.window;
+        let mut buf = [0; 1460];
+        remote.read_exact(&mut buf).unwrap();
+        assert_eq!(buf, [9; 1460]);
+    }
+    assert_eq!(old, 2 * 1460);
+    for (dns, seq) in sessions {
+        assert!(send(
+            &mut tun,
+            dns,
+            Segment {
+                seq,
+                flags: RST,
+                ..hello()
+            }
+        )
+        .is_empty());
+    }
+    let reply = send(&mut tun, key, data);
+    assert_eq!(segment(&reply[0]).window, u16::MAX);
+    assert_eq!(tun.stats().active_tcp, 1);
+}

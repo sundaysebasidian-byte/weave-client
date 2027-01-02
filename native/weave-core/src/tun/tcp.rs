@@ -37,6 +37,8 @@ pub(super) struct Session {
     ack_pending: bool,
     burst: usize,
     local_mss: u16,
+    credit: u16,
+    target: u16,
     mss: usize,
     ahead: Option<Box<Ahead>>,
     upload: VecDeque<u8>,
@@ -72,6 +74,13 @@ impl Session {
             Backend::Remote(socket, prefix) => (Some(socket), VecDeque::from(prefix)),
             Backend::Dns => (None, VecDeque::new()),
         };
+        // Start small so a burst across many idle streams fits the adapter.
+        // DNS framing needs the whole request before any bytes can drain.
+        let credit = if remote.is_some() {
+            2 * local_mss
+        } else {
+            u16::MAX
+        };
         let mut session = Self {
             flow,
             remote,
@@ -85,6 +94,8 @@ impl Session {
             ack_pending: false,
             burst: (10 * mss).min(14600.max(2 * mss)),
             local_mss,
+            credit,
+            target: credit,
             mss,
             ahead: None,
             upload: VecDeque::new(),
@@ -118,7 +129,7 @@ impl Session {
         self.oldest.wrapping_add(self.in_flight() as u32)
     }
     fn window(&self) -> u16 {
-        (WINDOW - self.upload.len()) as u16
+        self.credit - self.upload.len() as u16
     }
     fn send(&self, seq: u32, flags: u8, data: &[u8], out: &mut Output<'_>) {
         out.tcp(
@@ -211,6 +222,7 @@ impl Session {
                     Ok(0) => return Err(ErrorKind::WriteZero.into()),
                     Ok(n) => {
                         self.upload.drain(..n);
+                        self.credit = (self.credit - n as u16).max(self.target);
                     }
                     Err(e) if e.kind() == ErrorKind::WouldBlock => break,
                     Err(e) => return Err(e),
@@ -319,6 +331,7 @@ impl Session {
     pub fn input(
         &mut self,
         seg: Segment<'_>,
+        streams: usize,
         names: &mut Dns<'_>,
         now: Instant,
         out: &mut Output<'_>,
@@ -412,6 +425,20 @@ impl Session {
                 };
                 if written < n {
                     self.upload.extend(&data[written..n]);
+                }
+                if self.remote.is_some() {
+                    if n >= usize::from(self.local_mss / 2) {
+                        // Share a 256-packet upload budget under pressure. Leave
+                        // headroom on the input queue for ACKs and datagrams.
+                        self.target = if streams > 32 {
+                            self.local_mss.saturating_mul((256 / streams).max(2) as u16)
+                        } else {
+                            u16::MAX
+                        };
+                    }
+                    // Only retire credit for bytes already forwarded. The right
+                    // edge advertised to the sender must never move backwards.
+                    self.credit = (self.credit - written as u16).max(self.target);
                 }
                 self.next_in = self.next_in.wrapping_add(n as u32);
                 out.stats.tcp_uploaded += n as u64;
@@ -518,9 +545,7 @@ impl Session {
                     Err(e) => return Err(e),
                 }
             }
-            if read == 0
-                && self.window() > before
-                && (usize::from(before) < WINDOW / 2 || self.ack_pending)
+            if read == 0 && self.window() > before && (before < self.credit / 2 || self.ack_pending)
             {
                 self.ack(out);
             }

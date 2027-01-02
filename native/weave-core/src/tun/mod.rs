@@ -486,13 +486,14 @@ impl Engine {
         now: Instant,
         out: &mut Output<'_>,
     ) -> io::Result<()> {
+        let streams = self.tcp.len();
         if let Some(tcp) = self.tcp.get_mut(&key) {
             let mut dns = Dns {
                 names: &mut self.names,
                 shared: &self.shared,
                 workers: &mut self.dialers,
             };
-            match tcp.input(seg, &mut dns, now, out) {
+            match tcp.input(seg, streams, &mut dns, now, out) {
                 Ok(true) => return Ok(()),
                 Ok(false) => (),
                 Err(_) => {

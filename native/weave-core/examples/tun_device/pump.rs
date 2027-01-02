@@ -59,7 +59,7 @@ fn run(
     println!("DEVICE_READY");
     while !stop.load(Ordering::Relaxed) {
         let mut drained = false;
-        for _ in 0..32 {
+        for _ in 0..128 {
             match (&device).read(&mut buffer) {
                 Ok(n) if n > offset => tun.input(&buffer[offset..n], &mut send)?,
                 Ok(_) => return Err(io::ErrorKind::UnexpectedEof.into()),
