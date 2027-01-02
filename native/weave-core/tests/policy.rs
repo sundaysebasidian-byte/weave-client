@@ -673,10 +673,7 @@ fn product_port_and_transport_repeated_base_conditions() {
             "AND,((NETWORK,UDP),(DST-PORT,1/443/65535),(NETWORK,UDP)),REJECT",
             "AND,((NETWORK,UDP),(DST-PORT,1/443/65535)),REJECT",
         ),
-        (
-            "AND,((DST-PORT,1-2),(DST-PORT,65535)),REJECT",
-            "",
-        ),
+        ("AND,((DST-PORT,1-2),(DST-PORT,65535)),REJECT", ""),
         (
             "AND,((NETWORK,TCP),(DST-PORT,443),(NETWORK,UDP)),REJECT",
             "",

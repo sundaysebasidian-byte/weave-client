@@ -577,7 +577,9 @@ impl Policy {
                     line: i,
                     exit: *labels.get(parts.last().ok_or(bad)?).ok_or(bad)?,
                 };
-                policy.ports.extend(port_conjunction(&parts, hit).ok_or(bad)?);
+                policy
+                    .ports
+                    .extend(port_conjunction(&parts, hit).ok_or(bad)?);
                 continue;
             }
             let (kind, value, label) = match parts.as_slice() {
