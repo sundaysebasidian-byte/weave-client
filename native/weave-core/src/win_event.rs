@@ -95,6 +95,19 @@ impl Network {
             let code =
                 unsafe { WaitForMultipleObjects(tail.len() as u32, tail.as_ptr(), 0, millis) };
             if code == 258 {
+                if millis != 0 {
+                    // A notification is a hint. At an actual deadline verify the
+                    // socket levels once before returning an empty wait.
+                    super::poll_entries(entries, 0)?;
+                    #[cfg(feature = "device-test")]
+                    if entries.iter().any(|e| e.returned != 0) {
+                        eprintln!(
+                            "DEVICE_AT_DEADLINE wait_ms={millis} signaled={}",
+                            entries.iter().filter(|e| e.returned != 0).count()
+                        );
+                    }
+                    return Ok(());
+                }
                 break;
             }
             if code == u32::MAX {
@@ -144,5 +157,43 @@ impl Network {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::windows::io::AsHandle;
+
+    #[test]
+    fn deadline_catches_a_datagram_after_notification_was_consumed() {
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let peer = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let mut network = Network::new(&socket).unwrap();
+        let fd = socket.as_raw_socket();
+        let slot = group(fd);
+        let handle = network.events[slot].as_raw_handle();
+        peer.send_to(b"x", socket.local_addr().unwrap()).unwrap();
+        // SAFETY: the event and socket belong to this fixture throughout.
+        assert_eq!(unsafe { WaitForMultipleObjects(1, &handle, 0, 2000) }, 0);
+        let mut flags = [0; 11];
+        assert_eq!(unsafe { WSAEnumNetworkEvents(fd, handle, &mut flags) }, 0);
+        assert_eq!(flags[0] & FD_READ, FD_READ);
+        network.probe = false;
+        // A distinct unsignaled event stands in for the Wintun device.
+        // SAFETY: on success this is a fresh event with a single owner.
+        let signal = unsafe { CreateEventW(ptr::null_mut(), 1, 0, ptr::null()) };
+        assert!(!signal.is_null());
+        let device = unsafe { OwnedHandle::from_raw_handle(signal) };
+        let mut entries = [Entry {
+            fd,
+            events: 0x100,
+            returned: 0,
+        }];
+        network.wait(&mut entries, device.as_handle(), 10).unwrap();
+        assert_ne!(entries[0].returned, 0);
+        let mut buf = [0];
+        assert_eq!(socket.recv_from(&mut buf).unwrap().0, 1);
+        assert_eq!(&buf, b"x");
     }
 }

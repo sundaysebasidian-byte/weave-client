@@ -43,7 +43,7 @@ jobs:
           fi
   mac-pressure:
     if: contains(github.event.head_commit.message, '[pressure]')
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -54,6 +54,7 @@ jobs:
         run: |
           result=0
           for pass in {1..8}; do
+            cargo test --offline --locked --release --test dns tcp_ -- --nocapture || result=1
             cargo test --offline --locked --release --test transport stalled_write_ -- --nocapture || result=1
           done
           exit "$result"
@@ -229,6 +230,12 @@ jobs:
         run: |
           cargo build --offline --locked --release --example tun_bench --example tun_device
           if [[ "$RUNNER_OS" == Windows ]]; then
+            cargo test --offline --locked --release --lib ready::
+            cargo test --offline --locked --release --test dns tcp_
+            if [[ "${{ contains(github.event.head_commit.message, '[udp-long]') }}" == true ]]; then
+              cargo build --offline --locked --release --features device-test --example tun_bench --example tun_device
+              export WEAVE_TUN_UDP_TRIALS=16384
+            fi
             python validation/tun_compare.py --prepare
             WEAVE_TEST_MIHOMO="target/tun-reference/mihomo.exe" python validation/tun_compare.py
           else

@@ -12,6 +12,9 @@ mod android;
 #[path = "tun_bench/darwin.rs"]
 mod darwin;
 
+#[cfg(feature = "device-test")]
+#[path = "tun_bench/timing.rs"]
+mod timing;
 use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::thread;
@@ -114,6 +117,8 @@ fn fixture() {
                 _ => continue,
             };
             if n >= end && valid(&packet[3..end]) {
+                #[cfg(feature = "device-test")]
+                timing::elapsed("fixture", &packet[end..n]);
                 udp.send_to(&packet[..n], from).unwrap();
             }
         }
@@ -152,6 +157,8 @@ fn check_udp(
     assert_eq!(socket.send(data).unwrap(), data.len());
     match socket.recv(received) {
         Ok(n) => {
+            #[cfg(feature = "device-test")]
+            timing::elapsed("client", &received[..n]);
             assert!(data == &received[..n], "UDP data mismatch stage={stage} sequence={sequence} size={n} expected={:?} received={:?}", &data[..8], &received[..n.min(8)]);
             true
         }
@@ -276,8 +283,18 @@ fn measure(version: &str, scale: bool) {
         datagrams.push(socket);
     }
     samples.clear();
+    #[cfg(feature = "device-test")]
+    let trials = match std::env::var("WEAVE_TUN_UDP_TRIALS").as_deref() {
+        Ok("16384") => 16384,
+        _ => trials,
+    };
     for n in 0..trials {
         let mut data = [0x6b; 1200];
+        #[cfg(feature = "device-test")]
+        {
+            data[4..8].copy_from_slice(b"LAB6");
+            data[8..16].copy_from_slice(&timing::millis().to_be_bytes());
+        }
         data[..4].copy_from_slice(&(n as u32).to_be_bytes());
         let now = Instant::now();
         if check_udp(&datagrams[n % 8], &data, &mut [0; 1300], "sequential", n) {
@@ -316,7 +333,7 @@ fn measure(version: &str, scale: bool) {
     let lost_parallel = lost.into_inner();
     let rate = (2048 - lost_parallel) as f64 / start.elapsed().as_secs_f64();
     let missed = lost_setup + lost_seq + lost_parallel;
-    let verified = 2568 - missed;
+    let verified = 8 + trials + 2048 - missed;
     println!("TUN_UDP ip={version} open=8 samples={} p50_us={p50} p95_us={p95} echo_per_sec={rate:.1} verified={verified} lost_setup={lost_setup} lost_seq={lost_seq} lost_parallel={lost_parallel}",samples.len());
     if missed > 0 {
         eprintln!("TUN_UDP_LOSS ip={version} missing={missed}");

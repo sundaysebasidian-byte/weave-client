@@ -2,6 +2,9 @@
 use super::*;
 use std::{ffi::c_void, os::windows::io::BorrowedHandle, ptr};
 
+#[cfg(feature = "device-test")]
+#[path = "../tun_bench/timing.rs"]
+mod timing;
 type Handle = *mut c_void;
 #[link(name = "wintun", kind = "raw-dylib")]
 unsafe extern "system" {
@@ -31,6 +34,10 @@ impl Drop for Ring {
 }
 impl Ring {
     fn send(&self, packet: &[u8], stalled: &mut usize) -> io::Result<()> {
+        #[cfg(feature = "device-test")]
+        if matches!(packet.len(), 1228 | 1248) {
+            timing::elapsed("output", &packet[packet.len() - 1200..]);
+        }
         const ERROR_BUFFER_OVERFLOW: i32 = 111;
         let mut deadline = None;
         loop {
@@ -145,6 +152,10 @@ pub(super) fn run(tun: &mut Tun, stop: &AtomicBool) -> io::Result<()> {
                 let frame = unsafe { std::slice::from_raw_parts(packet, n as usize) };
                 #[cfg(feature = "device-test")]
                 let before = tun.stats();
+                #[cfg(feature = "device-test")]
+                if matches!(frame.len(), 1228 | 1248) {
+                    timing::elapsed("input", &frame[frame.len() - 1200..]);
+                }
                 let mut sent = Ok(());
                 let result = tun.input(frame, |packet| {
                     if sent.is_ok() {

@@ -121,7 +121,8 @@ def measure(engine, tag, version, scale=False):
                 if key == "TUN_SCALE":
                     verified = "verified_mib=16" in row.split()
                 if key == "TUN_UDP":
-                    verified = "verified=2568" in row.split()
+                    trials = int(os.environ.get("WEAVE_TUN_UDP_TRIALS", "512"))
+                    verified = f"verified={8+trials+2048}" in row.split()
                 print(f"{key} {tag} {row}", flush=True)
             else:
                 raise RuntimeError(f"client exited early: {client.wait()}")
