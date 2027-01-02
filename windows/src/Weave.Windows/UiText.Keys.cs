@@ -20,6 +20,7 @@ public sealed partial class UiText
     public string NamedGroups => L.T("自定义策略组");
     public string AutomaticWindowsUpdates => L.T("自动检查更新");
     public string CheckWindowsUpdates => L.T("检查更新");
+    public string InspectWindowsInstallerStatus => L.T("检查安装状态");
     public string NavOverview => L.T("连接");
     // Explicit live XAML labels use the established catalog keys. Placement
     // stays local to the six navigation controls, while actual root keyboard

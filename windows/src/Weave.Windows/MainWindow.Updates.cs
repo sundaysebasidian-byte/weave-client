@@ -12,6 +12,8 @@ public sealed partial class MainWindow
     private PendingUpdateInstaller? _pendingUpdateInstaller;
     private UpdateInstallerHandoff<Process>? _activeUpdateInstaller;
     private sealed record PendingUpdateInstaller(UpdateInstallerHandoff<Process> Handoff, string Directory);
+    private bool _installerInspectionRequested;
+    private string? _lastExactInstallerExit;
     private bool _updatePreferenceReady;
     private CancellationTokenSource? _automaticFeedCheck;
     private readonly WindowsUpdatePreference _updatePreference =
@@ -21,6 +23,22 @@ public sealed partial class MainWindow
     private static readonly string UpdateCache = Path.Combine(AppPaths.DataRoot, "windows-updates");
     private string UpdateText(string zh, string en) => L.Language == "en" ? en : zh;
     private async void WindowsUpdate_Click(object sender, RoutedEventArgs e) => await CheckWindowsUpdatesAsync(manual:true);
+
+    private void InspectWindowsInstaller_Click(object sender, RoutedEventArgs e)
+        => RefreshWindowsInstallerStatus(userRequested: true);
+
+    // Observation only: no feed, wait, process launch, stage cleanup or lock acquisition.
+    private void RefreshWindowsInstallerStatus(bool userRequested = false)
+    {
+        if (_closed || _shuttingDown) return;
+        _installerInspectionRequested |= userRequested;
+        var owner = _activeUpdateInstaller ?? _pendingUpdateInstaller?.Handoff;
+        var state = owner?.InspectProcess(WindowsInstallActivity.ReadProcess);
+        var maintenance = WindowsInstallActivity.ReadMaintenance();
+        WindowsInstallerStatusText.Text = L.T(UpdateInstallerInspection.FeedbackKey(state, maintenance, _lastExactInstallerExit));
+        WindowsInstallerStatusText.Visibility = owner is not null || maintenance != MachineMaintenanceState.Idle ||
+            _installerInspectionRequested || _lastExactInstallerExit is not null ? Visibility.Visible : Visibility.Collapsed;
+    }
 
     private void AutomaticWindowsUpdates_Toggled(object sender, RoutedEventArgs e)
     {
@@ -38,13 +56,17 @@ public sealed partial class MainWindow
     private async void ForegroundUpdateActivated(object sender, WindowActivatedEventArgs args)
     {
         if (args.WindowActivationState != WindowActivationState.Deactivated)
+        {
+            RefreshWindowsInstallerStatus();
             await CheckWindowsUpdatesAsync(manual:false);
+        }
     }
 
     internal async Task WatchWindowsUpdatesAsync()
     {
         AutomaticWindowsUpdates.IsOn = _updatePreference.Enabled;
         _updatePreferenceReady = true;
+        RefreshWindowsInstallerStatus();
         // UI acceptance uses isolated profiles; never contact the real feed in preview/tests.
         if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WEAVE_DATA_ROOT"))) return;
         var ct = _lifetime.Token;
@@ -126,16 +148,21 @@ public sealed partial class MainWindow
                 // A different installer may have started while we downloaded.
                 if (!InstallerAvailable(notify: true)) return;
                 // Acquire the exact process before either verified staging lease can dispose.
+                _lastExactInstallerExit = null;
                 installer.Launch(() => Process.Start(new ProcessStartInfo(path, "/WEAVEUPDATE")
                     { UseShellExecute = true, WorkingDirectory = Environment.SystemDirectory }));
                 _activeUpdateInstaller = installer;
+                RefreshWindowsInstallerStatus();
             }
             // A committed update may close this app. If the old app survives,
             // report the launched process result, not a claim about the running version or rollback.
             var completion = await installer.ObserveExitAsync(WindowsInstallActivity.WaitForExitAsync,
                 process => process.ExitCode, lifetime);
             if (!_closed && !_shuttingDown && !lifetime.IsCancellationRequested && completion.FeedbackKey is { } notice)
+            {
+                _lastExactInstallerExit = notice;
                 Toast(L.T(notice), completion.IsWarning ? MessageKind.Warning : MessageKind.Info);
+            }
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
         catch (UpdateDownloadCanceledException)
@@ -174,7 +201,11 @@ public sealed partial class MainWindow
             {
                 if (ReferenceEquals(_activeUpdateInstaller, installer)) _activeUpdateInstaller = null;
                 _updateInFlight = false;
-                if (!_closed) ManualWindowsUpdateButton.IsEnabled = true;
+                if (!_closed)
+                {
+                    ManualWindowsUpdateButton.IsEnabled = true;
+                    RefreshWindowsInstallerStatus();
+                }
             }
         }
     }
@@ -187,6 +218,7 @@ public sealed partial class MainWindow
             var state = pending.Handoff.RecheckExit(WindowsInstallActivity.ReadProcess);
             if (state != InstallerProcessState.Exited)
             {
+                RefreshWindowsInstallerStatus();
                 if (notify) Toast(L.T(state == InstallerProcessState.Running
                     ? UpdateInstallerExit.RunningKey : UpdateInstallerExit.UnconfirmedKey), MessageKind.Warning);
                 return false;
@@ -195,6 +227,7 @@ public sealed partial class MainWindow
         var maintenance = WindowsInstallActivity.ReadMaintenance();
         if (maintenance != MachineMaintenanceState.Idle)
         {
+            RefreshWindowsInstallerStatus();
             if (notify) Toast(L.T(maintenance == MachineMaintenanceState.Active
                 ? UpdateInstallerExit.MaintenanceKey : UpdateInstallerExit.MaintenanceUnknownKey), MessageKind.Warning);
             return false;
@@ -206,6 +239,7 @@ public sealed partial class MainWindow
             _pendingUpdateInstaller = null;
             ReleaseInstallerHandle(pending.Handoff);
             RemoveUpdateDownload(pending.Directory);
+            RefreshWindowsInstallerStatus();
         }
         return true;
     }

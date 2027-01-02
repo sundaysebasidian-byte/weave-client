@@ -191,8 +191,31 @@ public sealed partial class MainWindow
         owner.Launch(() => child);
         var pid = child.Id;
         bool released = false, processExited = false, blockedLive = false, blockedMachine = false, cleared = false;
+        bool activeInspectable = false, retainedInspectable = false, machineInspectable = false,
+            restartBlocked = false, unknownInspectable = false, idleNoClaim = false;
+        bool InspectAs(string key)
+        {
+            InspectWindowsInstaller_Click(InspectWindowsInstallerButton, new RoutedEventArgs());
+            return InspectWindowsInstallerButton.IsEnabled && WindowsInstallerStatusText.Visibility == Visibility.Visible &&
+                WindowsInstallerStatusText.Text == L.T(key);
+        }
         try
         {
+            _activeUpdateInstaller = owner;
+            _updateInFlight = true;
+            ManualWindowsUpdateButton.IsEnabled = false;
+            try
+            {
+                activeInspectable = InspectAs(UpdateInstallerExit.RunningKey) &&
+                    !ManualWindowsUpdateButton.IsEnabled && File.Exists(marker) && !owner.ExitObserved && !child.HasExited;
+                Require(activeInspectable, "Read-only status remains accessible while update action is disabled.");
+            }
+            finally
+            {
+                _activeUpdateInstaller = null;
+                _updateInFlight = false;
+                ManualWindowsUpdateButton.IsEnabled = true;
+            }
             try
             {
                 await owner.ObserveExitAsync((_, _) => Task.FromException(new IOException("Controlled wait observation failure")), _ => 0, CancellationToken.None);
@@ -200,6 +223,9 @@ public sealed partial class MainWindow
             }
             catch (IOException) { }
             _pendingUpdateInstaller = new(owner, dir);
+            retainedInspectable = InspectAs(UpdateInstallerExit.RunningKey) &&
+                _pendingUpdateInstaller?.Handoff == owner && File.Exists(marker) && !owner.ExitObserved;
+            Require(retainedInspectable, "Read-only inspection must not reconcile or delete a retained stage.");
             await CheckWindowsUpdatesAsync(manual: true);
             blockedLive = MessageText.Text == L.T(UpdateInstallerExit.RunningKey) &&
                 _pendingUpdateInstaller?.Handoff == owner && File.Exists(marker) && InstallerRequiresWindowExit();
@@ -219,16 +245,46 @@ public sealed partial class MainWindow
                 blockedMachine = MessageText.Text == L.T(UpdateInstallerExit.MaintenanceKey) &&
                     _pendingUpdateInstaller?.Handoff == owner && owner.ExitObserved && File.Exists(marker);
                 Require(blockedMachine, "Actual exited owner cannot clear live machine maintenance.");
+                machineInspectable = InspectAs(UpdateInstallerExit.MaintenanceKey) && File.Exists(marker) &&
+                    _pendingUpdateInstaller?.Handoff == owner;
+                Require(machineInspectable, "Exited launcher must not mask live machine installation.");
+                var savedPending = _pendingUpdateInstaller;
+                _pendingUpdateInstaller = null; // restart-like loss of the exact handle, not actual setup
+                try
+                {
+                    restartBlocked = InspectAs(UpdateInstallerExit.MaintenanceKey) &&
+                        !InstallerAvailable(notify: false) && File.Exists(marker);
+                    Require(restartBlocked, "Machine lock must remain visible and block another launch without the prior handle.");
+                }
+                finally { _pendingUpdateInstaller = savedPending; }
             }
             cleared = InstallerAvailable(notify: true);
             released = _pendingUpdateInstaller is null;
             Require(cleared && released && !Directory.Exists(dir) && !InstallerRequiresWindowExit() &&
                 WindowsInstallActivity.ReadMaintenance() == MachineMaintenanceState.Idle,
                 "Closed owner plus released maintenance lock must allow another update without restart.");
+            idleNoClaim = InspectAs(UpdateInstallerInspection.IdleKey);
+            Require(idleNoClaim, "Idle after cleanup cannot claim the current version or completed installation.");
+            var unidentified = new UpdateInstallerHandoff<Process>();
+            try { unidentified.Launch(() => null); }
+            catch (IOException) { }
+            _activeUpdateInstaller = unidentified;
+            try
+            {
+                unknownInspectable = InspectAs(UpdateInstallerExit.UnconfirmedKey) && unidentified.RequiresReopen;
+                Require(unknownInspectable, "Unidentified launch must remain unconfirmed.");
+            }
+            finally
+            {
+                _activeUpdateInstaller = null;
+                unidentified.ReleaseHandle();
+                RefreshWindowsInstallerStatus();
+            }
             File.WriteAllText(capture + ".update-recovery.json", JsonSerializer.Serialize(new
             {
                 scope = "actual owned Windows process and machine mutex, controlled wait failure, manual update entry and stage cleanup; not actual installation",
                 pid, blockedLive, processExited, blockedMachine, cleared, released, stageRemoved = !Directory.Exists(dir),
+                activeInspectable, retainedInspectable, machineInspectable, restartBlocked, unknownInspectable, idleNoClaim,
                 ordinaryTrayUnchanged = _closeToTray, installerRequiresExitAfter = InstallerRequiresWindowExit()
             }));
             MessageClose_Click(this, new RoutedEventArgs());

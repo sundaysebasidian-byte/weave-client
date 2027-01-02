@@ -25,11 +25,11 @@ jobs:
     timeout-minutes: 30
     env:
       # Explicit previously published stable installer receipt for this candidate.
-      WEAVE_QA_PRIOR_VERSION: '0.5.17'
-      WEAVE_QA_PRIOR_SIZE: '119538808'
-      WEAVE_QA_PRIOR_SHA256: 'a002cc41692304fe876733643905c6e64156234aa2df865544a9d81b0bbe4faf'
+      WEAVE_QA_PRIOR_VERSION: '0.5.18'
+      WEAVE_QA_PRIOR_SIZE: '119517960'
+      WEAVE_QA_PRIOR_SHA256: '977084cb51eb2d934437a59fed49e85ebae3d4de7b25fd25f926341e43e52788'
       WEAVE_QA_PRIOR_SIGNER: '665FADFFF09C5CAD937F63CCFB3079B5F63D2A41'
-      WEAVE_QA_CANDIDATE_VERSION: '0.5.18'
+      WEAVE_QA_CANDIDATE_VERSION: '0.5.19'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Confirm exact prior/current upgrade pair before build
