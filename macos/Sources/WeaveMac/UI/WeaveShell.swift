@@ -184,8 +184,9 @@ struct WeaveWindowChrome: NSViewRepresentable {
 
         @objc private func occlusionChanged() {
             // A window on its way out has no say once the next one is up.
-            guard presence.mainWindow === window else { return }
-            presence.shown(window?.occlusionState.contains(.visible) == true)
+            guard let window, presence.mainWindow === window else { return }
+            // Word that it could be seen may come late, when it has already closed.
+            presence.shown(window.isVisible && window.occlusionState.contains(.visible))
             restyle()
         }
 

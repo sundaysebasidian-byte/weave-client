@@ -59,6 +59,9 @@ struct WindowPresenceTests {
         presence.close() // duplicated close signal within the same residence
         presence.close()
         #expect(artworkReleases == 3)
+        // The system reports what could be seen a little late; that must not count as open again.
+        NotificationCenter.default.post(name: NSWindow.didChangeOcclusionStateNotification, object: window)
+        #expect(presence.closed)
         for _ in 0..<30 where reliefs == 0 { try await Task.sleep(for: .milliseconds(20)) }
         #expect(reliefs == 1 && presence.closed)
         try await Task.sleep(for: .milliseconds(150))
