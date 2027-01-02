@@ -62,5 +62,8 @@ for ((tick=0; tick<timeout; tick++)); do
     sleep 1
 done
 cat "$dst/output.log"
+if [[ "${1:-}" != --compare ]]; then
+    adb logcat -d -s System.out:I | grep TUN_HANDSHAKE
+fi
 grep -q 'TUN_DEVICE_OK Android' "$dst/output.log"
 adb shell am force-stop io.weave.lab

@@ -62,7 +62,8 @@ public final class DnsTls {
     }
 
     public static SSLSocket open(String ip, int port, String host, byte[] request, int timeout) throws IOException {
-        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeout);
+        long start = System.nanoTime();
+        long deadline = start + TimeUnit.MILLISECONDS.toNanos(timeout);
         Socket raw = new Socket();
         try {
             Predicate<Socket> check = protectTls;
@@ -72,15 +73,25 @@ public final class DnsTls {
                 if (!check.test(raw)) throw new IOException("TLS socket protection failed");
             }
             raw.setTcpNoDelay(true);
+            long ready = System.nanoTime();
             raw.connect(new InetSocketAddress(InetAddress.getByName(ip), port), remaining(deadline));
+            long connected = System.nanoTime();
             SSLSocket tls = (SSLSocket) factory.createSocket(raw, host, port, true);
             SSLParameters params = tls.getSSLParameters();
             params.setServerNames(Collections.singletonList(new SNIHostName(host)));
             params.setEndpointIdentificationAlgorithm("HTTPS");
             tls.setSSLParameters(params);
             tls.setSoTimeout(remaining(deadline));
+            long wrapped = System.nanoTime();
             tls.startHandshake();
+            long authenticated = System.nanoTime();
             tls.getOutputStream().write(request);
+            if (check != null) {
+                System.out.println("TUN_HANDSHAKE prepare_us=" + (ready - start)/1000
+                    + " connect_us=" + (connected - ready)/1000 + " wrap_us=" + (wrapped - connected)/1000
+                    + " handshake_us=" + (authenticated - wrapped)/1000
+                    + " write_us=" + (System.nanoTime() - authenticated)/1000);
+            }
             return tls;
         } catch (IOException | RuntimeException error) {
             raw.close();

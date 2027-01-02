@@ -309,10 +309,10 @@ impl Tun {
         const SO_RCVBUF: i32 = 0x1002;
         const SYSPROTO_CONTROL: i32 = 2;
         const UTUN_OPT_MAX_PENDING_PACKETS: i32 = 16;
-        const RECEIVE_BYTES: i32 = 512 * 1024;
+        const RECEIVE_BYTES: i32 = 1024 * 1024;
         // XNU pauses output once the packet count hits this independent limit
         // (one by default), even with room in the socket receive buffer.
-        let pending = (RECEIVE_BYTES / 2 / (self.engine.mtu as i32 + 4)).min(64);
+        let pending = (RECEIVE_BYTES / 2 / (self.engine.mtu as i32 + 4)).min(256);
         crate::darwin::set_option(device, SOL_SOCKET, SO_RCVBUF, RECEIVE_BYTES)?;
         crate::darwin::set_option(
             device,
