@@ -1,4 +1,6 @@
 #include <jni.h>
+#include <errno.h>
+#include <unistd.h>
 #include "weave_lab.h"
 
 static const weave_tls_callbacks tls;
@@ -128,4 +130,51 @@ static const weave_tls_callbacks tls = {open_stream, read_stream, close_stream, 
 
 JNIEXPORT jint JNICALL Java_WeaveProbe_probeTls(JNIEnv *env, jclass cls, jint port) {
     return weave_lab_probe_tls_v2((uint16_t)port, &tls);
+}
+
+
+// Android's nonblocking VpnService descriptor stays owned by ParcelFileDescriptor.
+static int32_t write_frame(void *arg, const uint8_t *data, size_t length) {
+    int fd = *(const int *)arg;
+    return write(fd, data, length) == (ssize_t)length ? 0 : -1;
+}
+
+JNIEXPORT jlong JNICALL Java_io_weave_lab_VpnProbe_open(JNIEnv *env, jclass cls, jbyteArray input) {
+    if (!input) return 0;
+    jsize n = (*env)->GetArrayLength(env, input);
+    jbyte *bytes = (*env)->GetByteArrayElements(env, input, NULL);
+    if (!bytes) return 0;
+    weave_tun *t = weave_lab_tun_open_v2((const uint8_t *)bytes, (size_t)n, &tls, 1500, 128);
+    (*env)->ReleaseByteArrayElements(env, input, bytes, JNI_ABORT);
+    return (jlong)(intptr_t)t;
+}
+
+JNIEXPORT jint JNICALL Java_io_weave_lab_VpnProbe_step(JNIEnv *env, jclass cls, jlong handle, jint descriptor) {
+    weave_tun *t = (weave_tun *)(intptr_t)handle;
+    int fd = descriptor;
+    uint8_t data[1500];
+    int count = 0;
+    for (; count < 32; ++count) {
+        ssize_t n = read(fd, data, sizeof(data));
+        if (n == -1 && errno == EAGAIN) break;
+        if (n <= 0) return -4;
+        int rc = weave_lab_tun_step(t, data, (size_t)n, 0, write_frame, &fd);
+        if (rc) return rc;
+    }
+    return weave_lab_tun_step(t, NULL, 0, count == 0, write_frame, &fd);
+}
+
+JNIEXPORT jlongArray JNICALL Java_io_weave_lab_VpnProbe_finish(JNIEnv *env, jclass cls, jlong handle) {
+    weave_tun *t = (weave_tun *)(intptr_t)handle;
+    weave_tun_stats s;
+    int rc = weave_lab_tun_stats(t, &s);
+    weave_lab_tun_close(t);
+    if (rc != 0) return NULL;
+    jlong values[] = {(jlong)s.active_tcp, (jlong)s.connecting, (jlong)s.failed, (jlong)s.overloaded,
+        (jlong)s.tcp_uploaded, (jlong)s.tcp_downloaded, (jlong)s.udp_sent, (jlong)s.udp_received,
+        (jlong)s.udp_dropped, (jlong)s.dns_questions, (jlong)s.invalid, (jlong)s.tcp_retransmits};
+    const jsize n = sizeof(values) / sizeof(values[0]);
+    jlongArray result = (*env)->NewLongArray(env, n);
+    if (result) (*env)->SetLongArrayRegion(env, result, 0, n, values);
+    return result;
 }

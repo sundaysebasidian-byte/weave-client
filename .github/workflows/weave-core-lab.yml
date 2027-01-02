@@ -205,3 +205,18 @@ jobs:
             Windows) python validation/tunnel.py ;;
             Linux) sudo -n unshare --net "$(command -v python3)" validation/tunnel.py ;;
           esac
+  vpn:
+    if: contains(github.event.head_commit.message, '[vpn]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: native/weave-core
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools
+          cmdline-tools-version: '15859902'
+      - name: Exercise isolated VpnService on Android API 35
+        run: bash validation/android.sh --vpn

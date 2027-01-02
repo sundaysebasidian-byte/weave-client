@@ -1,0 +1,221 @@
+package io.weave.lab;
+
+import android.app.Activity;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.content.Intent;
+import android.net.VpnService;
+import android.os.Bundle;
+import android.os.ParcelFileDescriptor;
+import android.util.Log;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+// Test-only APK. Only this app's two synthetic prefixes enter the VPN.
+public final class VpnProbe extends Activity {
+    private static final String TAG = "WeaveTunTest";
+    private static final int WAIT = 8000;
+    private static final int SIZE = 262295;
+    private static native long open(byte[] rules);
+    private static native int step(long handle, int fd);
+    private static native long[] finish(long handle);
+
+    @Override protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        if (VpnService.prepare(this) != null) {
+            Log.e(TAG, "TUN_FAILED missing emulator VPN approval");
+            return;
+        }
+        startService(new Intent(this, Tunnel.class));
+    }
+
+    public static final class Tunnel extends VpnService {
+        @Override public int onStartCommand(Intent intent, int flags, int startId) {
+            NotificationManager manager = getSystemService(NotificationManager.class);
+            manager.createNotificationChannel(new NotificationChannel("test", "Test", NotificationManager.IMPORTANCE_LOW));
+            startForeground(1, new Notification.Builder(this, "test").setContentTitle("Weave adapter test")
+                .setSmallIcon(android.R.drawable.stat_sys_warning).build());
+            new Thread(() -> {
+                try {
+                    System.loadLibrary("weave_lab");
+                    System.loadLibrary("probe");
+                    try (ParcelFileDescriptor device = new Builder()
+                        .setSession("WeaveLab").addAllowedApplication(getPackageName())
+                        .setMtu(1500).setBlocking(false)
+                        .addAddress("198.18.0.1", 16).addRoute("198.18.0.0", 16)
+                        .addAddress("fdfe:dcba:9876:1::1", 112).addRoute("fdfe:dcba:9876:1::", 112)
+                        .establish()) {
+                        require(device != null, "VPN not established");
+                        test(device.getFd());
+                    }
+                    Log.i(TAG, "TUN_DEVICE_OK Android ipv4 ipv6 dns tcp udp VpnService");
+                } catch (Throwable failure) {
+                    Log.e(TAG, "TUN_FAILED", failure);
+                } finally {
+                    stopSelf();
+                }
+            }, "vpn-test").start();
+            return START_NOT_STICKY;
+        }
+    }
+
+    private static void require(boolean ok, String reason) {
+        if (!ok) throw new AssertionError(reason);
+    }
+
+    private static Socket connect(InetAddress host, int port) throws IOException {
+        Socket socket = new Socket();
+        socket.connect(new InetSocketAddress(host, port), WAIT);
+        socket.setSoTimeout(WAIT);
+        return socket;
+    }
+
+    private static byte[] exchange(DatagramSocket socket, byte[] data) throws IOException {
+        socket.send(new DatagramPacket(data, data.length));
+        DatagramPacket reply = new DatagramPacket(new byte[2048], 2048);
+        socket.receive(reply);
+        return Arrays.copyOf(reply.getData(), reply.getLength());
+    }
+
+    private static void traffic(boolean v6, int tcp, int udp) throws IOException {
+        InetAddress dns = InetAddress.getByName(v6 ? "fdfe:dcba:9876:1::2" : "198.18.0.2");
+        byte[] q = {1,2,1,0,0,1,0,0,0,0,0,0,4,'i','t','e','m',4,'t','e','s','t',0,0,1,0,1};
+        if (v6) q[24] = 28;
+        byte[] response;
+        try (DatagramSocket socket = new DatagramSocket()) {
+            socket.setSoTimeout(WAIT);
+            socket.connect(dns, 53);
+            response = exchange(socket, q);
+        }
+        require(response.length == q.length + (v6 ? 28 : 16) && response[7] == 1, "virtual DNS");
+        InetAddress mapped = InetAddress.getByAddress(Arrays.copyOfRange(response,
+            response.length - (v6 ? 16 : 4), response.length));
+        Log.i(TAG, "TUN_DNS " + mapped.getHostAddress());
+        try (Socket socket = connect(dns, 53)) {
+            DataOutputStream out = new DataOutputStream(socket.getOutputStream());
+            DataInputStream in = new DataInputStream(socket.getInputStream());
+            for (int i = 0; i < 2; ++i) { out.writeShort(q.length); out.write(q); }
+            for (int i = 0; i < 2; ++i) {
+                byte[] reply = new byte[in.readUnsignedShort()];
+                in.readFully(reply);
+                require(Arrays.equals(reply, response), "TCP DNS");
+            }
+            socket.shutdownOutput();
+            require(in.read() == -1, "DNS EOF");
+        }
+        try (DatagramSocket socket = new DatagramSocket()) {
+            socket.setSoTimeout(WAIT);
+            socket.connect(mapped, udp);
+            for (int n : new int[]{1, 128, 1451, 1024, 17}) {
+                byte[] data = new byte[n];
+                for (int i = 0; i < n; ++i) data[i] = (byte)(i % 251);
+                require(Arrays.equals(exchange(socket, data), data), "UDP content");
+            }
+        }
+        try (Socket socket = connect(mapped, tcp)) {
+            byte[] payload = new byte[SIZE];
+            for (int i = 0; i < SIZE; ++i) payload[i] = (byte)(i % 251);
+            socket.getOutputStream().write(payload);
+            socket.shutdownOutput();
+            DataInputStream in = new DataInputStream(socket.getInputStream());
+            byte[] reply = new byte[SIZE];
+            in.readFully(reply);
+            require(Arrays.equals(payload, reply), "TCP content");
+            require(in.read() == 99 && in.read() == -1, "TCP half close");
+        }
+        Log.i(TAG, "TUN_TRAFFIC v" + (v6 ? 6 : 4) + " tcp_bytes=" + SIZE + " udp=5 half_close=ok");
+    }
+
+    private static void test(int fd) throws Exception {
+        ExecutorService tasks = Executors.newFixedThreadPool(4);
+        InetAddress local = InetAddress.getByName("127.0.0.1");
+        try (DatagramSocket dns = new DatagramSocket(0, local);
+             ServerSocket tcp = new ServerSocket(0, 8, local);
+             DatagramSocket udp = new DatagramSocket(0, local)) {
+            dns.setSoTimeout(WAIT);
+            tcp.setSoTimeout(WAIT);
+            udp.setSoTimeout(WAIT);
+            Future<?> resolve = tasks.submit(() -> {
+                DatagramPacket query = new DatagramPacket(new byte[512], 512);
+                dns.receive(query);
+                require(query.getLength() == 27 && query.getData()[24] == 1, "A question");
+                byte[] answer = Arrays.copyOf(query.getData(), 43);
+                answer[2] = (byte)129;
+                answer[3] = (byte)128;
+                answer[7] = 1;
+                byte[] rr = {(byte)192,12,0,1,0,1,0,0,0,60,0,4,127,0,0,1};
+                System.arraycopy(rr, 0, answer, 27, rr.length);
+                dns.send(new DatagramPacket(answer, answer.length, query.getSocketAddress()));
+                return null;
+            });
+            Future<?> datagrams = tasks.submit(() -> {
+                for (int i = 0; i < 10; ++i) {
+                    DatagramPacket packet = new DatagramPacket(new byte[2048], 2048);
+                    udp.receive(packet);
+                    udp.send(packet);
+                }
+                return null;
+            });
+            Future<?> streams = tasks.submit(() -> {
+                for (int i = 0; i < 2; ++i) {
+                    try (Socket socket = tcp.accept()) {
+                        socket.setSoTimeout(WAIT);
+                        InputStream in = socket.getInputStream();
+                        OutputStream out = socket.getOutputStream();
+                        byte[] data = new byte[32768];
+                        int n;
+                        while ((n = in.read(data)) != -1) out.write(data, 0, n);
+                        out.write(99);
+                    }
+                }
+                return null;
+            });
+            String rules = "DNS,127.0.0.1:" + dns.getLocalPort() + ",A\nDOMAIN,item.test,DIRECT\nMATCH,REJECT";
+            long handle = open(rules.getBytes(StandardCharsets.US_ASCII));
+            require(handle != 0, "engine open");
+            AtomicBoolean stop = new AtomicBoolean();
+            Future<?> pump = tasks.submit(() -> {
+                while (!stop.get()) {
+                    int status = step(handle, fd);
+                    require(status == 0, "VPN step " + status);
+                }
+            });
+            long[] stats;
+            try {
+                traffic(false, tcp.getLocalPort(), udp.getLocalPort());
+                traffic(true, tcp.getLocalPort(), udp.getLocalPort());
+                resolve.get();
+                datagrams.get();
+                streams.get();
+                Thread.sleep(150);
+            } finally {
+                stop.set(true);
+                try { pump.get(); }
+                finally {
+                    stats = finish(handle);
+                    Log.i(TAG, "TUN_STATS " + Arrays.toString(stats));
+                }
+            }
+            long[] expected = {0, 0, 0, 0, 2L * SIZE + 116, 2L * SIZE + 2, 10, 10, 0, 6};
+            require(Arrays.equals(Arrays.copyOf(stats, expected.length), expected), "counts");
+        } finally {
+            tasks.shutdownNow();
+        }
+    }
+}

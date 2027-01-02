@@ -33,6 +33,10 @@ done
 [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]
 adb shell getprop ro.build.version.sdk
 adb shell getprop ro.product.cpu.abi
+if [[ "${1:-}" == --vpn ]]; then
+    bash validation/vpn/test.sh
+    exit 0
+fi
 if [[ "${1:-}" == --soak ]]; then
     cargo build --offline --locked --release --example compare --target x86_64-linux-android
     out=target/x86_64-linux-android/release

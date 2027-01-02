@@ -11,6 +11,7 @@ import subprocess
 import threading
 import time
 from contextlib import contextmanager, ExitStack
+from collections import Counter
 
 WRITE = c.CFUNCTYPE(c.c_int32, c.c_void_p, c.c_void_p, c.c_size_t)
 PTR = c.c_void_p
@@ -226,6 +227,7 @@ def pump(engine, adapter):
     stop = threading.Event()
     errors = []
     read, write = adapter
+    ignored = Counter()
 
     @WRITE
     def send(_, data, n):
@@ -246,7 +248,20 @@ def pump(engine, adapter):
                         break
                     if not frame:
                         break
+                    before = engine.stats()
                     engine.step(frame, 0, send)
+                    after = engine.stats()
+                    if (before.invalid, before.rejected) != (after.invalid, after.rejected):
+                        v = frame[0] >> 4
+                        off, proto = (40, frame[6]) if v == 6 else ((frame[0] & 15) * 4, frame[9])
+                        ip = ipaddress.ip_address(frame[24:40] if v == 6 else frame[16:20])
+                        service = 0
+                        if proto in (1, 58):
+                            service = frame[off]
+                        if proto in (6, 17):
+                            port, = struct.unpack("!H", frame[off+2:off+4])
+                            service = port if port in (53, 67, 68, 137, 138, 546, 547, 1900, 5353, 5355) else -1
+                        ignored[(v, proto, ip.is_multicast, service, after.rejected > before.rejected)] += 1
                     count += 1
                 engine.step(None, 0 if count else 1, send)
         except Exception as error:
@@ -259,6 +274,8 @@ def pump(engine, adapter):
     finally:
         stop.set()
         worker.join()
+        if ignored:
+            print("TUN_UNHANDLED version/protocol/multicast/service/rejected", dict(ignored), flush=True)
         if errors:
             raise errors[0]
 
