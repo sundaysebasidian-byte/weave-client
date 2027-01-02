@@ -228,6 +228,7 @@ fn generated_domain_conjunctions_keep_first_match_and_name_boundaries() {
     let policy = Policy::compile(
         "DOMAIN,first.test,DIRECT
         AND,((DOMAIN,first.test),(NETWORK,UDP)),REJECT
+        AND,((DOMAIN,networkonly.test),(NETWORK,TCP)),REJECT
         AND,((DOMAIN,Exact.Test.),(DST-PORT,443),(NETWORK,TCP)),REJECT
         AND,((DOMAIN-SUFFIX,local.test),(NETWORK,UDP)),REJECT
         AND,((DOMAIN-KEYWORD,frag),(DST-PORT,1000-1003/65535)),REJECT
@@ -239,6 +240,8 @@ fn generated_domain_conjunctions_keep_first_match_and_name_boundaries() {
     .unwrap();
     for (host, port, protocol, expected) in [
         ("first.test", 53, Udp, "DIRECT"),
+        ("networkonly.test", 443, Tcp, "REJECT"),
+        ("networkonly.test", 443, Udp, "DIRECT"),
         ("EXACT.test.", 443, Tcp, "REJECT"),
         ("exact.test", 443, Udp, "DIRECT"),
         ("exact.test", 444, Tcp, "DIRECT"),
