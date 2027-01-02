@@ -1,0 +1,61 @@
+name: Isolated Android update feed source check
+on:
+  push:
+    branches: [qa/android-update-feed-host-20270102]
+    paths: ['.github/workflows/qa-android-update-feed-host-20270102.yml']
+permissions:
+  contents: read
+jobs:
+  host:
+    if: >-
+      github.repository_id == '1335945585' &&
+      github.repository_owner_id == '292981763' &&
+      github.actor_id == '292981763' &&
+      github.ref == 'refs/heads/qa/android-update-feed-host-20270102' &&
+      github.event.before == 'bd19827d73ec168b82345395913747d0b52ac205' &&
+      github.event.created == false && github.event.deleted == false &&
+      github.event.forced == false && github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: bd19827d73ec168b82345395913747d0b52ac205
+          persist-credentials: false
+      - name: Exact immutable product and focused existing test source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = bd19827d73ec168b82345395913747d0b52ac205
+          test "$(git rev-parse 'HEAD^{tree}')" = 82673f0dc54e8dcc4366abd9c616441a3274b019
+          test "$(git rev-parse 'HEAD:app/src/androidTest/java/io/weave/client/ui/update/NextReleaseFeedTest.kt')" = 44f621887e956a46e7c2d0d82678f7442e261467
+          test "$(git rev-parse 'HEAD:app/src/main/java/io/weave/client/ui/update/ConditionalFeedPageCache.kt')" = d8e073a61d16cf2a5b40e50c121f71fbd3445c5e
+          test "$(git rev-parse 'HEAD:app/src/main/java/io/weave/client/ui/update/NextReleaseFeed.kt')" = 6b78b4e6dc56eb25b6300b5527380b1374539fe8
+          test "$(git rev-parse 'HEAD:app/src/test/java/io/weave/client/ui/update/ConditionalFeedPageCacheTest.kt')" = 79658f25050e8b991c8e892f278276217aadc6c8
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools
+          cmdline-tools-version: '15859902'
+      - name: Install exact existing locked Android toolchain
+        run: sdkmanager "build-tools;36.0.0" "platforms;android-37.0" "ndk;29.0.14206865" "cmake;3.31.6"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Compile changed product and existing Android test source; focused conditional feed cache unit tests
+        run: |
+          ./gradlew :app:compileDebugKotlin :app:compileDebugAndroidTestKotlin :app:testDebugUnitTest --tests 'io.weave.client.ui.update.ConditionalFeedPageCacheTest' --no-daemon --no-configuration-cache --console=plain
+      - name: Verify exact focused JVM test result (not native performance)
+        run: |
+          python3 -I -B - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          p=Path('app/build/test-results/testDebugUnitTest/TEST-io.weave.client.ui.update.ConditionalFeedPageCacheTest.xml')
+          x=ET.parse(p).getroot()
+          assert x.attrib['tests']=='3' and x.attrib['failures']=='0' and x.attrib['errors']=='0' and x.attrib['skipped']=='0'
+          assert {c.attrib['name'] for c in x.findall('testcase')}=={
+              'revalidatesBeforeReusingAndReplacesChangedRepresentation',
+              'neverUsesAStalePageAfterFailureOrUnknownValidator',
+              'scopesAndEvictsByLeastRecentlyUsedPage'}
+          print('EXACT_UPDATE_FEED_HOST_SOURCE_CHECK_PASS', 'bd19827d73ec168b82345395913747d0b52ac205', '82673f0dc54e8dcc4366abd9c616441a3274b019', '3 focused JVM tests; no native performance claimed')
+          PY
