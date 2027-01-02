@@ -89,7 +89,7 @@ jobs:
           git merge-base --is-ancestor "$baseline" HEAD
           old="$RUNNER_TEMP/weave-logic-baseline"
           mkdir "$old"
-          git archive "$baseline" native/weave-core | tar -x -C "$old"
+          git -C "$(git rev-parse --show-toplevel)" archive "$baseline" native/weave-core | tar -x -C "$old"
           CARGO_TARGET_DIR="$old/target" cargo build --manifest-path "$old/native/weave-core/Cargo.toml" --release --offline --locked --example logic_profile
           cargo build --release --offline --locked --example logic_profile
           cp "$old/target/release/examples/logic_profile" target/logic-profile-before
