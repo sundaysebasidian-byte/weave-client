@@ -152,7 +152,7 @@ def own_repo(repo):
             type(repo.get('owner')) is dict and repo['owner'].get('id') == OWNER)
 
 
-def select_pair(env, event, current, parents):
+def select_pair(env, event, current, parents, verify_advance=None):
     """Return exact before/after, or None for events requiring full checks."""
     kind = env.get('GITHUB_EVENT_NAME')
     if (env.get('GITHUB_REPOSITORY_ID') != str(REPO) or
@@ -181,8 +181,17 @@ def select_pair(env, event, current, parents):
     require(type(event.get('number')) is int and event['number'] > 0 and
             env.get('GITHUB_REF') == 'refs/pull/%s/merge' % event['number'] and
             sha(base.get('sha')) and sha(head.get('sha')) and
-            parents == [base['sha'], head['sha']], 'exact two-parent PR checkout')
-    return base['sha'], current
+            len(parents) == 2 and all(sha(p) for p in parents) and
+            parents[1] == head['sha'] and parents[0] != parents[1],
+            'exact two-parent PR checkout and event head')
+    if parents[0] == base['sha']:
+        return base['sha'], current
+    # A queued PR event may retain the previous main SHA while GitHub
+    # regenerates its merge ref with a newer first parent. Only recover the
+    # skip if the old event base is on the exact new first-parent history.
+    # Ambiguous or unavailable history takes the full Android route, never a skip.
+    checker = verify_advance or first_parent_advance
+    return (parents[0], current) if checker(base['sha'], parents[0]) else None
 
 
 def mode_for(paths, old_workflow=None, changelog_platforms=()):
@@ -212,6 +221,26 @@ def ensure_commit(value):
     require(got == value, 'exact event commit object')
 
 
+def first_parent_advance(old, new):
+    """Bounded, first-parent-only proof for an immutable same-repo merge ref."""
+    if not sha(old) or not sha(new):
+        return False
+    def contains():
+        rows = git('rev-list', '--first-parent', '--max-count=9', new).decode().splitlines()
+        return bool(rows) and rows[0] == new and old in rows[1:]
+    try:
+        if contains():
+            return True
+        # Checkout keeps only depth 2; fetch at most nine commits of the
+        # already observed exact base, with no credentials or new ref target.
+        if git('remote', 'get-url', 'origin').decode().strip() not in (ORIGIN, ORIGIN + '.git'):
+            return False
+        git('fetch', '--no-tags', '--depth=9', 'origin', new)
+        return contains()
+    except (subprocess.CalledProcessError, OSError, UnicodeError):
+        return False
+
+
 def diff_paths(old, new):
     ensure_commit(old)
     ensure_commit(new)
@@ -232,6 +261,10 @@ def evaluate(env, event):
               'mode': 'full', 'changes': None, 'tested_android': False}
     if pair is not None:
         old, new = pair
+        if env.get('GITHUB_EVENT_NAME') == 'pull_request':
+            event_base = event['pull_request']['base']['sha']
+            if old != event_base:
+                result.update(event_base=event_base, base_advanced=True)
         paths, raw = diff_paths(old, new)
         old_workflow = None
         if paths == BOOTSTRAP_PATHS:

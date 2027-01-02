@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 P = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location('scope', P / 'android-ci-scope.py')
@@ -59,6 +60,42 @@ class PolicyTests(unittest.TestCase):
                 S.select_pair(PR_ENV, PR, C, parents)
         with self.assertRaises(ValueError):
             S.select_pair(dict(PR_ENV, GITHUB_REF='refs/pull/12/merge'), PR, C, [A, B])
+
+    def test_stale_base_can_only_skip_with_exact_first_parent_advance(self):
+        d = 'd' * 40
+        seen = []
+        def proven(old, new):
+            seen.append((old, new))
+            return (old, new) == (A, d)
+        self.assertEqual(S.select_pair(PR_ENV, PR, C, [d, B], proven), (d, C))
+        self.assertEqual(seen, [(A, d)])
+        self.assertIsNone(S.select_pair(PR_ENV, PR, C, [d, B], lambda *a: False))
+        with self.assertRaises(ValueError):
+            S.select_pair(PR_ENV, PR, C, [d, A], proven)
+        with self.assertRaises(ValueError):
+            S.select_pair(PR_ENV, PR, C, [B, B], proven)
+
+    def test_shallow_ancestry_fetch_is_bounded_and_fails_closed(self):
+        d = 'd' * 40
+        calls = []
+        fetched = False
+        def fake(*args):
+            nonlocal fetched
+            calls.append(args)
+            if args == ('rev-list', '--first-parent', '--max-count=9', d):
+                return ((d + '\n' + A + '\n') if fetched else d + '\n').encode()
+            if args == ('remote', 'get-url', 'origin'):
+                return (S.ORIGIN + '\n').encode()
+            if args == ('fetch', '--no-tags', '--depth=9', 'origin', d):
+                fetched = True
+                return b''
+            self.fail(f'Unexpected git invocation: {args}')
+        with patch.object(S, 'git', side_effect=fake):
+            self.assertTrue(S.first_parent_advance(A, d))
+        self.assertEqual(calls.count(('fetch', '--no-tags', '--depth=9', 'origin', d)), 1)
+        with patch.object(S, 'git', side_effect=[(d+'\n').encode(), b'https://other.invalid/repo\n']) as blocked:
+            self.assertFalse(S.first_parent_advance(A, d))
+            self.assertEqual(blocked.call_count, 2)
 
     def test_unrelated_platform_paths_and_unknowns(self):
         self.assertEqual(S.mode_for({b'windows/src/a.cs', b'windows/tests/b.ps1'}),
@@ -178,6 +215,34 @@ class ActualGitTests(unittest.TestCase):
     def actual(self, head, old=None):
         old = old or self.base
         return S.evaluate(dict(MAIN_ENV, GITHUB_SHA=head), dict(MAIN, before=old, after=head))
+
+    def test_real_stale_base_uses_actual_parent_and_never_skips_android_changes(self):
+        subprocess.run(['git','checkout','-qb','pr'], check=True)
+        self.write('windows/pending.cs','new')
+        pr_head=self.commit('windows-only PR')
+        subprocess.run(['git','checkout','-q','--detach',self.base],check=True)
+        self.write('app/src/old.kt','already on main')
+        advancing=self.commit('main advanced with Android')
+        subprocess.run(['git','merge','--no-ff','--no-edit',pr_head],check=True, stdout=subprocess.PIPE)
+        merge=S.git('rev-parse','HEAD').decode().strip()
+        event=copy.deepcopy(PR); event['pull_request']['base']['sha']=self.base
+        event['pull_request']['head']['sha']=pr_head
+        actual=S.evaluate(dict(PR_ENV,GITHUB_SHA=merge),event)
+        self.assertEqual(actual['base'],advancing)
+        self.assertEqual(actual['event_base'],self.base)
+        self.assertTrue(actual['base_advanced'])
+        self.assertEqual(actual['mode'],'unrelated-platform')
+        self.assertEqual(actual['paths'],['windows/pending.cs'])
+        # A commit carried on the second-parent branch is not an approved base advance.
+        self.assertFalse(S.first_parent_advance(pr_head, merge))
+        # A genuine Android change in the PR is still full despite a newer base.
+        subprocess.run(['git','checkout','-qb','pr2',self.base],check=True)
+        self.write('app/src/new.kt','requires Android')
+        pr2=self.commit('Android PR')
+        subprocess.run(['git','checkout','-q','--detach',advancing],check=True)
+        subprocess.run(['git','merge','--no-ff','--no-edit',pr2],check=True,stdout=subprocess.PIPE)
+        merge2=S.git('rev-parse','HEAD').decode().strip();event['pull_request']['head']['sha']=pr2
+        self.assertEqual(S.evaluate(dict(PR_ENV,GITHUB_SHA=merge2),event)['mode'],'full')
 
     def test_real_multi_commit_push_windows_then_android(self):
         self.write('windows/x.cs', 'new')
