@@ -119,7 +119,7 @@ public final class VpnProbe extends Activity {
 
     private static byte[] exchange(DatagramSocket socket, byte[] data) throws IOException {
         socket.send(new DatagramPacket(data, data.length));
-        DatagramPacket reply = new DatagramPacket(new byte[2048], 2048);
+        DatagramPacket reply = new DatagramPacket(new byte[8192], 8192);
         socket.receive(reply);
         return Arrays.copyOf(reply.getData(), reply.getLength());
     }
@@ -155,7 +155,7 @@ public final class VpnProbe extends Activity {
             net.bindSocket(socket);
             socket.setSoTimeout(WAIT);
             socket.connect(mapped, udp);
-            for (int n : new int[]{1, 128, 1451, 1024, 17}) {
+            for (int n : new int[]{1, 128, 1451, 1024, 17, 4096, 6153}) {
                 byte[] data = new byte[n];
                 for (int i = 0; i < n; ++i) data[i] = (byte)(i % 251);
                 require(Arrays.equals(exchange(socket, data), data), "UDP content");
@@ -172,7 +172,7 @@ public final class VpnProbe extends Activity {
             require(Arrays.equals(payload, reply), "TCP content");
             require(in.read() == 99 && in.read() == -1, "TCP half close");
         }
-        Log.i(TAG, "TUN_TRAFFIC v" + (v6 ? 6 : 4) + " tcp_bytes=" + SIZE + " udp=5 half_close=ok");
+        Log.i(TAG, "TUN_TRAFFIC v" + (v6 ? 6 : 4) + " tcp_bytes=" + SIZE + " udp=7 max_udp=6153 half_close=ok");
     }
 
     private static void test(int fd, Network net) throws Exception {
@@ -198,8 +198,8 @@ public final class VpnProbe extends Activity {
                 return null;
             });
             Future<?> datagrams = tasks.submit(() -> {
-                for (int i = 0; i < 10; ++i) {
-                    DatagramPacket packet = new DatagramPacket(new byte[2048], 2048);
+                for (int i = 0; i < 14; ++i) {
+                    DatagramPacket packet = new DatagramPacket(new byte[8192], 8192);
                     udp.receive(packet);
                     udp.send(packet);
                 }
@@ -245,7 +245,7 @@ public final class VpnProbe extends Activity {
                     Log.i(TAG, "TUN_STATS " + Arrays.toString(stats));
                 }
             }
-            long[] expected = {0, 0, 0, 0, 2L * SIZE + 116, 2L * SIZE + 2, 10, 10, 0, 6};
+            long[] expected = {0, 0, 0, 0, 2L * SIZE + 116, 2L * SIZE + 2, 14, 14, 0, 6};
             require(Arrays.equals(Arrays.copyOf(stats, expected.length), expected), "counts");
         } finally {
             tasks.shutdownNow();

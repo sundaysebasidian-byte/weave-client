@@ -1,4 +1,5 @@
 //! Layer 3 frames. No link header, packet information prefix or checksum offload.
+use super::fragment::Fragment;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 pub(super) const FIN: u8 = 1;
@@ -18,6 +19,7 @@ pub(super) enum Transport<'a> {
     LinkControl,
     Echo(&'a [u8]),
     Udp(&'a [u8]),
+    Fragment(Fragment<'a>),
     Tcp(Segment<'a>),
 }
 
@@ -96,7 +98,7 @@ pub(super) fn parse(ip: &[u8]) -> Option<(Flow, Transport<'_>)> {
             if h < 20
                 || ip.len() != usize::from(word(ip, 2))
                 || ip[8] == 0
-                || word(ip, 6) & !0x4000 != 0
+                || word(ip, 6) & 0x8000 != 0
                 || check(ip.get(..h)?, 0) != 0
             {
                 return None;
@@ -113,6 +115,22 @@ pub(super) fn parse(ip: &[u8]) -> Option<(Flow, Transport<'_>)> {
             }
             if ip[20..h].iter().any(|&b| b > 1) {
                 return None;
+            }
+            let flags = word(ip, 6);
+            if flags & 0x3fff != 0 {
+                if flags & 0x4000 != 0 || ip[9] != 17 || h != 20 {
+                    return None;
+                }
+                return fragment(
+                    addr(12),
+                    addr(16),
+                    Fragment {
+                        id: u32::from(word(ip, 4)),
+                        offset: usize::from(flags & 0x1fff) * 8,
+                        more: flags & 0x2000 != 0,
+                        data: &ip[h..],
+                    },
+                );
             }
             (addr(12), addr(16), ip[9], &ip[h..])
         }
@@ -152,6 +170,27 @@ pub(super) fn parse(ip: &[u8]) -> Option<(Flow, Transport<'_>)> {
                 next = data[0];
                 data = &data[size..];
             }
+            if next == 44 {
+                if data.len() < 8 || data[0] != 17 || ip[6] != 44 {
+                    return None;
+                }
+                let flags = word(data, 2);
+                if flags & 0xfff9 != 0 {
+                    return fragment(
+                        addr(8),
+                        addr(24),
+                        Fragment {
+                            id: u32::from_be_bytes(data[4..8].try_into().unwrap()),
+                            offset: usize::from(flags & 0xfff8),
+                            more: flags & 1 != 0,
+                            data: &data[8..],
+                        },
+                    );
+                }
+                // An atomic fragment is independent of any group with the same ID.
+                next = data[0];
+                data = &data[8..];
+            }
             (addr(8), addr(24), next, data)
         }
         _ => return None,
@@ -179,30 +218,21 @@ pub(super) fn parse(ip: &[u8]) -> Option<(Flow, Transport<'_>)> {
         }
         return None;
     }
-    if data.len() < 8 || !unicast(src) || !unicast(dst) || word(data, 0) == 0 || word(data, 2) == 0
-    {
+    if !unicast(src) || !unicast(dst) {
         return None;
     }
-    let flow = Flow {
-        client: SocketAddr::new(src, word(data, 0)),
-        remote: SocketAddr::new(dst, word(data, 2)),
-    };
-    let verified = || check(data, pseudo(ip, proto, data.len())) == 0;
+    if proto == 17 {
+        let (flow, payload) = udp_packet(ip, src, dst, data)?;
+        return Some((flow, Transport::Udp(payload)));
+    }
+    let flow = ports(src, dst, data)?;
     match proto {
-        17 if usize::from(word(data, 4)) == data.len() => {
-            if !(if word(data, 6) == 0 {
-                src.is_ipv4()
-            } else {
-                verified()
-            }) {
-                return None;
-            }
-            Some((flow, Transport::Udp(&data[8..])))
-        }
         6 if data.len() >= 20 => {
             let h = usize::from(data[12] >> 4) * 4;
             let flags = data[13];
-            if flags & SYN != 0 && flags & (RST | FIN) != 0 || !verified() {
+            if flags & SYN != 0 && flags & (RST | FIN) != 0
+                || check(data, pseudo(ip, 6, data.len())) != 0
+            {
                 return None;
             }
             let mss = options(data.get(20..h)?)?;
@@ -222,6 +252,48 @@ pub(super) fn parse(ip: &[u8]) -> Option<(Flow, Transport<'_>)> {
     }
 }
 
+fn fragment(src: IpAddr, dst: IpAddr, piece: Fragment<'_>) -> Option<(Flow, Transport<'_>)> {
+    if !unicast(src) || !unicast(dst) {
+        return None;
+    }
+    Some((
+        Flow {
+            client: SocketAddr::new(src, 0),
+            remote: SocketAddr::new(dst, 0),
+        },
+        Transport::Fragment(piece),
+    ))
+}
+
+fn ports(src: IpAddr, dst: IpAddr, data: &[u8]) -> Option<Flow> {
+    if data.len() < 8 || word(data, 0) == 0 || word(data, 2) == 0 {
+        return None;
+    }
+    Some(Flow {
+        client: SocketAddr::new(src, word(data, 0)),
+        remote: SocketAddr::new(dst, word(data, 2)),
+    })
+}
+
+pub(super) fn udp_packet<'a>(
+    ip: &[u8],
+    src: IpAddr,
+    dst: IpAddr,
+    data: &'a [u8],
+) -> Option<(Flow, &'a [u8])> {
+    let flow = ports(src, dst, data)?;
+    if usize::from(word(data, 4)) != data.len()
+        || if word(data, 6) == 0 {
+            src.is_ipv6()
+        } else {
+            check(data, pseudo(ip, 17, data.len())) != 0
+        }
+    {
+        return None;
+    }
+    Some((flow, &data[8..]))
+}
+
 impl Flow {
     pub fn ip_len(self) -> usize {
         if self.client.is_ipv4() {
@@ -234,7 +306,11 @@ impl Flow {
     fn header(self, out: &mut Vec<u8>, proto: u8, size: usize) {
         let total = self.ip_len() + size;
         out.clear();
-        out.reserve(total);
+        out.reserve(if proto == 17 {
+            self.ip_len() + 8
+        } else {
+            total
+        });
         match (self.remote.ip(), self.client.ip()) {
             (IpAddr::V4(source), IpAddr::V4(dest)) => {
                 out.extend([0x45, 0]);
@@ -281,14 +357,58 @@ impl Flow {
     }
 
     pub fn udp(self, out: &mut Vec<u8>, data: &[u8]) {
+        self.udp_header(out, data);
+        out.extend_from_slice(data);
+    }
+
+    fn udp_header(self, out: &mut Vec<u8>, data: &[u8]) {
         let n = data.len() + 8;
         self.header(out, 17, n);
         out.extend((n as u16).to_be_bytes());
         out.extend([0, 0]);
-        out.extend_from_slice(data);
         let h = self.ip_len();
-        let c = check(&out[h..], pseudo(out, 17, n));
+        let c = check(&out[h..], pseudo(out, 17, n) + sum(data));
         out[h + 6..h + 8].copy_from_slice(&if c == 0 { 65535u16 } else { c }.to_be_bytes());
+    }
+
+    pub fn split_udp(
+        self,
+        frame: &mut Vec<u8>,
+        data: &[u8],
+        mtu: usize,
+        id: u32,
+        mut emit: impl FnMut(&[u8]),
+    ) {
+        self.udp_header(frame, data);
+        let h = if self.client.is_ipv4() {
+            frame[4..6].copy_from_slice(&(id as u16).to_be_bytes());
+            20
+        } else {
+            frame[6] = 44;
+            frame.splice(40..40, [17, 0, 0, 0, 0, 0, 0, 0]);
+            frame[44..48].copy_from_slice(&id.to_be_bytes());
+            48
+        };
+        let step = (mtu - h) & !7;
+        let len = data.len() + 8;
+        for offset in (0..len).step_by(step) {
+            let end = (offset + step).min(len);
+            let more = u16::from(end < len);
+            let n = (end - offset) as u16;
+            if h == 20 {
+                frame[2..4].copy_from_slice(&(n + 20).to_be_bytes());
+                frame[6..8].copy_from_slice(&((offset / 8) as u16 | (more << 13)).to_be_bytes());
+                frame[10..12].fill(0);
+                let c = check(&frame[..20], 0);
+                frame[10..12].copy_from_slice(&c.to_be_bytes());
+            } else {
+                frame[4..6].copy_from_slice(&(n + 8).to_be_bytes());
+                frame[42..44].copy_from_slice(&(offset as u16 | more).to_be_bytes());
+            }
+            frame.extend_from_slice(&data[offset.saturating_sub(8)..end - 8]);
+            emit(frame);
+            frame.truncate(h);
+        }
     }
 
     pub fn tcp(self, out: &mut Vec<u8>, seg: Segment<'_>) {
@@ -363,7 +483,10 @@ mod tests {
             };
             let mut buf = Vec::new();
             match packet {
-                Transport::LocalGroup | Transport::LinkControl | Transport::Echo(_) => panic!(),
+                Transport::LocalGroup
+                | Transport::LinkControl
+                | Transport::Fragment(_)
+                | Transport::Echo(_) => panic!(),
                 Transport::Tcp(seg) => {
                     assert_eq!(seg.mss, Some(1460));
                     reverse.tcp(&mut buf, seg);
@@ -391,7 +514,7 @@ mod tests {
     }
 
     #[test]
-    fn reject_short_corrupt_fragmented_or_unframed() {
+    fn reject_short_corrupt_invalid_fragment_or_unframed() {
         for input in INPUTS {
             let mut data = frame(input);
             for n in 0..data.len() {
@@ -401,7 +524,7 @@ mod tests {
             assert!(parse(&data).is_none());
             *data.last_mut().unwrap() ^= 1;
             if data[0] >> 4 == 4 {
-                data[6] = 0x20;
+                data[6] = 0x60; // DF and MF cannot both be set.
                 data[10..12].fill(0);
                 let c = check(&data[..20], 0);
                 data[10..12].copy_from_slice(&c.to_be_bytes());

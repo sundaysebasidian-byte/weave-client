@@ -392,10 +392,10 @@ def traffic(version, tcp_port, udp_port):
     with socket.socket(family, socket.SOCK_DGRAM) as client:
         client.settimeout(LIMIT)
         client.connect((addr, udp_port))
-        for n in (1, 128, 1451, 1024, 17):
+        for n in (1, 128, 1451, 1024, 17, 4096, 6153):
             data = bytes(i % 251 for i in range(n))
             client.send(data)
-            assert client.recv(2048) == data
+            assert client.recv(8192) == data
         measure("udp", version, client.send, lambda: client.recv(2048))
     with socket.create_connection((addr, tcp_port), timeout=LIMIT) as client:
         client.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
@@ -406,7 +406,7 @@ def traffic(version, tcp_port, udp_port):
         assert exact(client, len(payload)) == payload
         assert exact(client, 6) == b"closed"
         assert client.recv(1) == b""
-    print(f"TUN_TRAFFIC v{version} tcp_bytes={len(payload)} udp={5+SAMPLES} half_close=ok", flush=True)
+    print(f"TUN_TRAFFIC v{version} tcp_bytes={len(payload)} udp={7+SAMPLES} max_udp=6153 half_close=ok", flush=True)
     return len(payload)+64*SAMPLES
 
 
@@ -432,7 +432,7 @@ def main():
             print("TUN_STATS", stats.values(), flush=True)
         assert stats.active_tcp == stats.connecting == stats.failed == stats.overloaded == 0
         assert stats.tcp_uploaded == count + 4 * 29 and stats.tcp_downloaded == count + 12
-        assert stats.udp_sent == stats.udp_received == 10+2*SAMPLES and stats.udp_dropped == 0
+        assert stats.udp_sent == stats.udp_received == 14+2*SAMPLES and stats.udp_dropped == 0
         assert stats.dns_questions == 6 and dns.names == 1
         assert engine.apply(b"MATCH,REJECT") == 0
         assert engine.stats().active_udp == 0

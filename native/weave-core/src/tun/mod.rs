@@ -1,6 +1,7 @@
 //! A single owner pumps raw IP frames. Route selection, TLS and upstream
 //! protocols are the same as on the mixed listener. No system routes are changed.
 mod dial;
+mod fragment;
 mod names;
 mod packet;
 mod tcp;
@@ -23,6 +24,7 @@ use std::time::{Duration, Instant};
 
 const UDP_IDLE: Duration = Duration::from_secs(60);
 const PENDING_PACKETS: usize = 8;
+const PENDING_BYTES: usize = 1024 * 1024;
 
 #[derive(Debug, Default, Clone, Copy)]
 #[repr(C)]
@@ -74,7 +76,16 @@ impl Output<'_> {
 
 enum First {
     Tcp(Segment<'static>),
-    Udp(Vec<Vec<u8>>),
+    Udp(Vec<Box<[u8]>>),
+}
+
+impl First {
+    fn queued(&self) -> usize {
+        match self {
+            Self::Udp(messages) => messages.iter().map(|b| b.len()).sum(),
+            Self::Tcp(_) => 0,
+        }
+    }
 }
 
 struct Pending {
@@ -115,6 +126,9 @@ struct Engine {
     dialers: Dialers,
     names: Names,
     pending: HashMap<(Flow, Network), Pending>,
+    queued_bytes: usize,
+    fragments: fragment::Groups,
+    fragment_id: u32,
     udp: HashMap<Flow, Datagram>,
     tcp: HashMap<Flow, tcp::Session>,
     ready: Ready,
@@ -155,6 +169,9 @@ impl Tun {
                 dialers,
                 names: Names::new(),
                 pending: HashMap::new(),
+                queued_bytes: 0,
+                fragments: fragment::Groups::default(),
+                fragment_id: u32::from_ne_bytes(crate::random::bytes()?),
                 udp: HashMap::new(),
                 tcp: HashMap::new(),
                 ready: Ready::default(),
@@ -197,6 +214,8 @@ impl Tun {
         let e = &mut self.engine;
         *e.shared.policy.write().unwrap() = Arc::new(policy);
         e.pending.clear();
+        e.queued_bytes = 0;
+        e.fragments = fragment::Groups::default();
         e.udp.clear();
     }
 
@@ -226,6 +245,24 @@ impl Tun {
                 out.send();
             }
             Transport::Echo(_) => out.stats.rejected += 1,
+            Transport::Fragment(piece) => {
+                let engine = &mut self.engine;
+                out.stats.udp_dropped += engine.fragments.expire(now);
+                match engine.fragments.push(key, piece, now) {
+                    fragment::Outcome::Pending => (),
+                    fragment::Outcome::Invalid => out.stats.invalid += 1,
+                    fragment::Outcome::Full => out.stats.udp_dropped += 1,
+                    fragment::Outcome::Datagram(bytes) => {
+                        if let Some((flow, data)) =
+                            packet::udp_packet(packet, key.client.ip(), key.remote.ip(), &bytes)
+                        {
+                            engine.datagram(flow, data, now, &mut out);
+                        } else {
+                            out.stats.invalid += 1;
+                        }
+                    }
+                }
+            }
             Transport::Udp(data) => self.engine.datagram(key, data, now, &mut out),
             Transport::Tcp(seg) => self.engine.segment(key, seg, now, &mut out)?,
         }
@@ -316,6 +353,7 @@ impl Engine {
             out.stats.overloaded += 1;
             return false;
         }
+        self.queued_bytes += first.queued();
         self.pending.insert(
             key,
             Pending {
@@ -346,6 +384,10 @@ impl Engine {
             }
             self.udp.remove(&key);
         }
+        if self.queued_bytes + data.len() > PENDING_BYTES {
+            out.stats.udp_dropped += 1;
+            return;
+        }
         let id = (key, Network::Udp);
         if let Some(pending) = self.pending.get_mut(&id) {
             let First::Udp(messages) = &mut pending.first else {
@@ -354,11 +396,12 @@ impl Engine {
             if messages.len() >= PENDING_PACKETS {
                 out.stats.udp_dropped += 1;
             } else {
-                messages.push(data.to_vec());
+                self.queued_bytes += data.len();
+                messages.push(data.into());
             }
             return;
         }
-        self.open(id, First::Udp(vec![data.to_vec()]), now, out);
+        self.open(id, First::Udp(vec![data.into()]), now, out);
     }
 
     fn segment(
@@ -418,6 +461,7 @@ impl Engine {
                 continue;
             }
             let first = self.pending.remove(&id).unwrap().first;
+            self.queued_bytes -= first.queued();
             let key = id.0;
             match (first, done.result) {
                 (First::Tcp(syn), Ok(Connected::Stream(stream, prefix))) => {
@@ -469,6 +513,9 @@ impl Engine {
         let signal = ready.watch(&self.dialers.signal);
         let start = Instant::now();
         let mut end = start + wait.min(Duration::from_secs(60));
+        if let Some(expiry) = self.fragments.expires() {
+            end = end.min(expiry);
+        }
         for pending in self.pending.values() {
             end = end.min(pending.until);
         }
@@ -486,10 +533,12 @@ impl Engine {
         if ready.signaled(signal) {
             self.dialers.drain_signal()?;
         }
+        out.stats.udp_dropped += self.fragments.expire(now);
         self.pending.retain(|(key, _), p| {
             if now < p.until {
                 return true;
             }
+            self.queued_bytes -= p.first.queued();
             if let First::Tcp(syn) = p.first {
                 out.reset(*key, syn);
             }
@@ -506,8 +555,16 @@ impl Engine {
                 Ok(true) => (),
             }
             match udp.path.tunnel_recv(&udp.target, &mut self.buffer) {
-                Ok(data) if data.len() + 8 + key.ip_len() <= self.mtu => {
-                    out.udp(*key, data);
+                Ok(data) if data.len() <= if key.client.is_ipv4() { 65507 } else { 65527 } => {
+                    if data.len() + 8 + key.ip_len() <= self.mtu {
+                        out.udp(*key, data);
+                    } else {
+                        self.fragment_id = self.fragment_id.wrapping_add(1);
+                        key.split_udp(out.frame, data, self.mtu, self.fragment_id, |frame| {
+                            (out.emit)(frame);
+                            out.stats.emitted += 1;
+                        });
+                    }
                     out.stats.udp_received += 1;
                     udp.until = now + UDP_IDLE;
                 }
