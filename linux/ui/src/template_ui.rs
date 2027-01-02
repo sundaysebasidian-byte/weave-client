@@ -494,6 +494,37 @@ impl Templates {
             self.home_status.set_text("尚未选用已保存的直连模板。");
         }
     }
+    /// On an ordinary Home re-entry, retire a stale selected snapshot
+    /// without checking/executing the core or writing any local record.
+    /// Explicit operations still own their stronger exact acceptance;
+    /// this observation cannot overwrite a newer selection or manual check.
+    pub fn refresh_home_selection(&self){
+        if self.busy.get()||self.external_preview_busy.get(){return;}
+        let Some(store)=self.store.clone()else{return;};
+        let Some((expected,port))=self.applied_review.borrow().clone()else{return;};
+        self.invalidate_home_readiness();
+        let generation=self.home_generation.get();
+        self.home_status.set_text(&format!("正在重新确认选用的保存模板 {port}…未启用连接。"));
+        let h=self.clone();
+        glib::MainContext::default().spawn_local(async move{
+            let exact=expected.clone();
+            let result=gio::spawn_blocking(move ||store.reviewed_template(&exact,port)).await.unwrap_or(Err(LocalError::Io));
+            if h.home_generation.get()!=generation||h.applied_review.borrow().as_ref()!=Some(&(expected,port)){return;}
+            match result{
+                Ok(_)=>{
+                    h.home_status.set_text(&format!("保存的直连模板 {port} 仍一致；本机核心须手动核验。未启用连接。"));
+                    if Self::smoke(){eprintln!("WEAVE_HOME_SELECTION_REFRESH_CURRENT port={port} exact-read-only");}
+                }
+                Err(_)=>{
+                    h.invalidate_list();h.clear_applied();
+                    h.home_status.set_text("选用的保存模板已变化或不可读；请到本地配置重新选用。");
+                    if h.remembered.borrow().as_ref().and_then(RememberedTemplate::port).is_some(){h.remember_status.set_text("记住项可能已变化；重启仍须准确核验资料，不会直接恢复。");}
+                    if Self::smoke(){eprintln!("WEAVE_HOME_SELECTION_REFRESH_STALE exact-read-only");}
+                }
+            }
+            h.controls();
+        });
+    }
     fn check_exact_template(store:&TemplateStore,expected:&TemplateSnapshot,port:u16)->Result<crate::core_custody::State,LocalError>{
         let template=store.reviewed_template(expected,port)?;
         let state=crate::core_custody::check_installed();
@@ -504,6 +535,7 @@ impl Templates {
         if self.busy.get()||self.external_preview_busy.get()||!self.home_check.is_sensitive(){return;}
         let Some(store)=self.store.clone() else{return;};
         let Some((expected,port))=self.applied_review.borrow().clone() else{return;};
+        self.invalidate_home_readiness(); // supersede a pending read-only navigation refresh
         self.busy.set(true);self.controls();
         self.home_status.set_text("正在核验选用的保存模板与固定本机核心…");
         let generation=self.home_generation.get();

@@ -520,8 +520,10 @@ fn build(app: &gtk::Application) {
     // Keep selection visible on all navigation paths, including keyboard.
     let nav_items = [(nav_home.clone(), "home"), (nav_configuration.clone(),"configuration"), (nav_profiles.clone(), "profiles"), (nav_catalog.clone(), "catalog"), (nav_diagnostics.clone(), "diagnostics"), (nav_settings.clone(), "settings")];
     let smoke_nav = smoke.is_some();
+    let home_selection=diagnostics.clone();
     stack.connect_visible_child_name_notify(move |stack| {
         let current = stack.visible_child_name();
+        if current.as_deref()==Some("home"){home_selection.refresh_home_selection();}
         for (button, name) in &nav_items {
             if current.as_deref() == Some(*name) {
                 button.add_css_class("selected");

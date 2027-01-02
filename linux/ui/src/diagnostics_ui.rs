@@ -245,6 +245,7 @@ impl Diagnostics {
     pub fn activate_template_apply(&self){self.templates.activate_apply();}
     pub fn activate_template_export(&self){self.templates.activate_export();}
     pub fn activate_home_template_check(&self){self.templates.activate_home_check();}
+    pub fn refresh_home_selection(&self){self.templates.refresh_home_selection();}
     pub fn activate_home_remember(&self){self.templates.activate_home_remember();}
     pub fn activate_home_forget(&self){self.templates.activate_home_forget();}
     pub fn focus_template_manual(&self){self.templates.focus_manual();}

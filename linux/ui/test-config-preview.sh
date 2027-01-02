@@ -297,6 +297,56 @@ xdotool windowfocus "$window"
 xdotool key --clearmodifiers alt+j
 wait_marker 'WEAVE_HOME_TEMPLATE_READY port=42424 core=Missing read-only-no-execution'
 test "$(app_state)" = "$home_before"
+wait_new_marker() {
+  local marker="$1" prior="$2" count
+  for _ in $(seq 1 100); do
+    count="$(grep -Fxc "$marker" "$work/preview.log" || true)"
+    if [[ "$count" -gt "$prior" ]]; then test "$count" = "$((prior+1))"; return; fi
+    kill -0 "$pid" || { cat "$work/preview.log" >&2; return 1; }
+    sleep .1
+  done
+  cat "$work/preview.log" >&2; return 1
+}
+# Ordinary keyboard re-entry confirms the saved snapshot, not the core.
+current_marker='WEAVE_HOME_SELECTION_REFRESH_CURRENT port=42424 exact-read-only'
+current_before="$(grep -Fxc "$current_marker" "$work/preview.log" || true)"
+navigate alt+5 diagnostics
+navigate alt+1 home
+wait_new_marker "$current_marker" "$current_before"
+test "$(app_state)" = "$home_before"
+# A second cooperative writer changes only this synthetic local fixture
+# while the connection page is not showing. Use an atomic private replace.
+navigate alt+5 diagnostics
+(umask 077; printf 'WEAVE_LOCAL_TEMPLATES_V1\n42424\n42425\n' >"$template_dir/.r32-external")
+mv -T -- "$template_dir/.r32-external" "$template_file"
+outside_state="$(app_state)"
+navigate alt+1 home
+wait_marker 'WEAVE_HOME_SELECTION_REFRESH_STALE exact-read-only'
+wait_marker WEAVE_HOME_TEMPLATE_CLEARED
+wait_marker WEAVE_TEMPLATE_APPLY_RENDER_CLEARED
+test "$(app_state)" = "$outside_state"
+ready_before="$(grep -c '^WEAVE_HOME_TEMPLATE_READY ' "$work/preview.log")"
+xdotool key --clearmodifiers alt+j
+sleep .2
+test "$(grep -c '^WEAVE_HOME_TEMPLATE_READY ' "$work/preview.log")" = "$ready_before"
+# Restore the exact original test fixture through the same external
+# replace, then require explicit list refresh and re-apply (not auto-use).
+navigate alt+6 configuration
+(umask 077; printf 'WEAVE_LOCAL_TEMPLATES_V1\n42424\n' >"$template_dir/.r32-external")
+mv -T -- "$template_dir/.r32-external" "$template_file"
+test "$(app_state)" = "$home_before"
+list_before="$(grep -Fxc 'WEAVE_TEMPLATE_LIST_READY count=1' "$work/preview.log")"
+xdotool key --clearmodifiers alt+m
+wait_new_marker 'WEAVE_TEMPLATE_LIST_READY count=1' "$list_before"
+sleep .3
+apply_count="$(grep -Fxc 'WEAVE_TEMPLATE_APPLY_OK port=42424' "$work/preview.log")"
+xdotool key --clearmodifiers alt+u
+wait_new_marker 'WEAVE_TEMPLATE_APPLY_OK port=42424' "$apply_count"
+current_before="$(grep -Fxc "$current_marker" "$work/preview.log")"
+navigate alt+1 home
+wait_new_marker "$current_marker" "$current_before"
+test "$(app_state)" = "$home_before"
+echo WEAVE_HOME_SELECTION_REFRESH_NATIVE_GREEN real-navigation current-stale-explicit-reapply no-write-no-core
 navigate alt+6 configuration
 xdotool windowfocus "$window"
 xdotool key --clearmodifiers alt+d
