@@ -611,3 +611,110 @@ fn bulk_segments_share_acks_and_flush_on_poll_or_push() {
     }
     assert_eq!(tun.stats().tcp_uploaded, 7300);
 }
+
+#[test]
+fn reordered_tcp_keeps_the_gap_across_wrap_and_delivers_fin_once() {
+    use std::io::Read;
+    let server = std::net::TcpListener::bind((LOCAL, 0)).unwrap();
+    let key = from_client(server.local_addr().unwrap());
+    let mut tun = Tun::new(Policy::compile("MATCH,DIRECT").unwrap(), 1500, 1).unwrap();
+    assert!(send(&mut tun, key, hello()).is_empty());
+    let raw = pump(&mut tun);
+    let ack = segment(&raw);
+    let (mut peer, _) = server.accept().unwrap();
+    peer.set_read_timeout(Some(WAIT)).unwrap();
+    let base = Segment {
+        seq: ack.ack,
+        ack: ack.seq.wrapping_add(1),
+        flags: ACK,
+        window: u16::MAX,
+        mss: None,
+        data: &[],
+    };
+    assert!(send(&mut tun, key, base).is_empty());
+    for (offset, data, fin) in [
+        (11, &b"lmno"[..], true),
+        (7, &b"hijkl"[..], false),
+        (3, &b"defgh"[..], false),
+        (7, &b"hijkl"[..], false),
+    ] {
+        let r = send(
+            &mut tun,
+            key,
+            Segment {
+                seq: base.seq.wrapping_add(offset),
+                data,
+                flags: if fin { ACK | FIN } else { ACK },
+                ..base
+            },
+        );
+        assert_eq!(segment(&r[0]).ack, base.seq);
+    }
+    assert_eq!(tun.stats().tcp_uploaded, 0);
+    assert_eq!(tun.tcp_buffer_bytes(), 12);
+    let result = send(
+        &mut tun,
+        key,
+        Segment {
+            data: b"abcd",
+            ..base
+        },
+    );
+    assert_eq!(segment(&result[0]).ack, base.seq.wrapping_add(16));
+    let mut bytes = Vec::new();
+    peer.read_to_end(&mut bytes).unwrap();
+    assert_eq!(bytes, b"abcdefghijklmno");
+    let duplicate = send(
+        &mut tun,
+        key,
+        Segment {
+            seq: base.seq.wrapping_add(11),
+            data: b"lmno",
+            flags: ACK | FIN,
+            ..base
+        },
+    );
+    assert_eq!(segment(&duplicate[0]).ack, base.seq.wrapping_add(16));
+    assert_eq!(tun.stats().tcp_uploaded, 15);
+    assert_eq!(tun.stats().failed, 0);
+}
+
+#[test]
+fn tcp_dns_reordered_tail_waits_for_the_missing_length_and_body() {
+    let mut tun = Tun::new(Policy::compile("MATCH,REJECT").unwrap(), 1500, 1).unwrap();
+    let key = from_client("198.18.0.2:53".parse().unwrap());
+    let frames = send(&mut tun, key, hello());
+    let reply = segment(&frames[0]);
+    let base = Segment {
+        seq: reply.ack,
+        ack: reply.seq.wrapping_add(1),
+        flags: ACK,
+        window: u16::MAX,
+        mss: None,
+        data: &[],
+    };
+    send(&mut tun, key, base);
+    for index in (1..Q.len()).rev() {
+        let response = send(
+            &mut tun,
+            key,
+            Segment {
+                seq: base.seq.wrapping_add(index as u32),
+                data: &Q[index..index + 1],
+                ..base
+            },
+        );
+        assert_eq!(segment(&response[0]).ack, base.seq);
+        assert_eq!(tun.stats().dns_questions, 0);
+    }
+    let response = send(
+        &mut tun,
+        key,
+        Segment {
+            data: &Q[..1],
+            ..base
+        },
+    );
+    assert_eq!(segment(&response[0]).data.len(), 45);
+    assert_eq!(tun.stats().dns_questions, 1);
+}

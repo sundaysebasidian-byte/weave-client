@@ -4,6 +4,7 @@ mod dial;
 mod fragment;
 mod names;
 mod packet;
+mod reorder;
 mod tcp;
 
 use crate::{
@@ -204,7 +205,7 @@ impl Tun {
         }
     }
 
-    /// Reserved bytes in the two TCP payload queues. Excludes sockets,
+    /// Reserved TCP queue bytes plus payloads waiting for a missing segment. Excludes sockets,
     /// shared scratch space, DNS state and allocator metadata.
     pub fn tcp_buffer_bytes(&self) -> usize {
         self.engine

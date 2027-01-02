@@ -3,6 +3,7 @@
 use super::{
     names::{Dns, Response},
     packet::{Flow, Segment, ACK, FIN, PSH, RST, SYN},
+    reorder::Ahead,
     Output,
 };
 use crate::ready::Ready;
@@ -37,6 +38,7 @@ pub(super) struct Session {
     burst: usize,
     local_mss: u16,
     mss: usize,
+    ahead: Option<Box<Ahead>>,
     upload: VecDeque<u8>,
     download: VecDeque<u8>,
     sent: usize,
@@ -84,6 +86,7 @@ impl Session {
             burst: (10 * mss).min(14600.max(2 * mss)),
             local_mss,
             mss,
+            ahead: None,
             upload: VecDeque::new(),
             download,
             sent: 0,
@@ -103,7 +106,9 @@ impl Session {
     }
 
     pub fn buffer_bytes(&self) -> usize {
-        self.upload.capacity() + self.download.capacity()
+        self.upload.capacity()
+            + self.download.capacity()
+            + self.ahead.as_deref().map_or(0, Ahead::bytes)
     }
 
     fn in_flight(&self) -> usize {
@@ -330,6 +335,8 @@ impl Session {
             return Ok(true);
         }
         let skipped = self.next_in.wrapping_sub(seg.seq) as usize;
+        let ahead = seg.seq.wrapping_sub(self.next_in) as usize;
+        let window = usize::from(self.window());
         // A delayed ACK may accompany new, in-order data. Do not apply its
         // stale window or discard the new payload when sequence numbers wrap.
         let advance = seg.ack.wrapping_sub(self.oldest) as i32;
@@ -338,11 +345,28 @@ impl Session {
         let repeated_fin = self.input_fin && seg.flags & FIN != 0 && skipped == seg.data.len() + 1;
         if seg.flags & ACK == 0
             || seg.flags & SYN != 0
-            || skipped > seg.data.len() && !repeated_fin
             || advance > self.in_flight() as i32
             || advance < -(WINDOW as i32)
             || !self.established && advance != 0
         {
+            if self.established {
+                self.ack(out);
+            }
+            return Ok(true);
+        }
+        if skipped > seg.data.len() && !repeated_fin {
+            if self.established
+                && !self.input_fin
+                && ahead < window
+                && (!seg.data.is_empty() || seg.flags & FIN != 0)
+            {
+                self.ahead
+                    .get_or_insert_with(Box::default)
+                    .save(self.next_in, window, seg);
+                if advance > 0 {
+                    self.accept_ack(seg, advance as usize, now, out);
+                }
+            }
             if self.established {
                 self.ack(out);
             }
@@ -361,9 +385,13 @@ impl Session {
         } else {
             &seg.data[skipped..]
         };
-        let n = data.len().min(usize::from(self.window()));
+        let mut n = data.len().min(window);
+        if let Some(ahead) = &self.ahead {
+            n = n.min(ahead.until_fin(self.next_in));
+        }
         let full = seg.flags == ACK
             && skipped == 0
+            && self.ahead.is_none()
             && n == usize::from(self.local_mss)
             && n == data.len()
             && !self.input_fin;
@@ -388,8 +416,19 @@ impl Session {
                 self.next_in = self.next_in.wrapping_add(n as u32);
                 out.stats.tcp_uploaded += n as u64;
             }
-            if seg.flags & FIN != 0 && n == data.len() {
-                self.input_fin = true;
+            self.input_fin = seg.flags & FIN != 0 && n == data.len() && n < window;
+            if let Some(ahead) = &mut self.ahead {
+                if !self.input_fin {
+                    let before = self.next_in;
+                    ahead.drain(&mut self.next_in, &mut self.upload);
+                    out.stats.tcp_uploaded += u64::from(self.next_in.wrapping_sub(before));
+                    self.input_fin = ahead.until_fin(self.next_in) == 0;
+                }
+                if self.input_fin || ahead.empty() {
+                    self.ahead = None;
+                }
+            }
+            if self.input_fin {
                 self.next_in = self.next_in.wrapping_add(1);
             }
         }
