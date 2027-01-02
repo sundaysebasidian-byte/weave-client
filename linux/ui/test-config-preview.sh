@@ -250,6 +250,8 @@ apply_before="$(app_state)"
 xdotool key --clearmodifiers alt+u
 wait_marker 'WEAVE_TEMPLATE_APPLY_RENDER_OK port=42424'
 wait_marker 'WEAVE_TEMPLATE_APPLY_OK port=42424'
+wait_marker WEAVE_TEMPLATE_APPLY_READY
+sleep .3
 test "$(app_state)" = "$apply_before"
 cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n42424\n') "$template_file"
 if command -v import >/dev/null && command -v convert >/dev/null; then
@@ -259,7 +261,9 @@ if command -v import >/dev/null && command -v convert >/dev/null; then
     echo WEAVE_TEMPLATE_LIST_SCREEN_END
   fi
 fi
+xdotool windowfocus "$window"
 xdotool key --clearmodifiers alt+d
+wait_marker 'WEAVE_TEMPLATE_DELETE_ACTION ready=true selected=true'
 wait_marker WEAVE_TEMPLATE_DELETE_REVIEW_OK
 cmp <(printf 'WEAVE_LOCAL_TEMPLATES_V1\n42424\n') "$template_file"
 sleep .3

@@ -97,7 +97,10 @@ impl Templates {
     }
     pub fn activate_save(&self){ self.save.emit_clicked(); }
     pub fn activate_list(&self){ self.manage.emit_clicked(); }
-    pub fn activate_delete(&self){ self.delete.emit_clicked(); }
+    pub fn activate_delete(&self){
+        if Self::smoke(){eprintln!("WEAVE_TEMPLATE_DELETE_ACTION ready={} selected={}",self.delete.is_sensitive(),self.selected().is_some());}
+        self.delete.emit_clicked();
+    }
     pub fn activate_apply(&self){ self.apply.emit_clicked(); }
     pub fn set_external_preview_busy(&self,busy:bool){self.external_preview_busy.set(busy);self.controls();}
     fn clear_applied(&self){
@@ -197,21 +200,34 @@ impl Templates {
             let result=gio::spawn_blocking(move ||store.reviewed_template(&expected,port)).await
                 .unwrap_or(Err(LocalError::Io));
             h.busy.set(false);
-            match result {
+            let applied=match result {
                 Ok(config)=>{
                     h.applied_port.set(Some(config.port()));
                     (h.on_preview)(SavedPreview::Applied(config));
                     h.status.set_text("所选模板已用于离线预览；没有启用连接。");
-                    if Self::smoke(){eprintln!("WEAVE_TEMPLATE_APPLY_OK port={}",config.port());}
+                    Some(config.port())
                 }
                 Err(error)=>{
                     h.invalidate_list();
                     (h.on_preview)(SavedPreview::Rejected);
                     h.status.set_text(&format!("无法确认所选模板：{}。请刷新。",error.message()));
                     if Self::smoke(){eprintln!("WEAVE_TEMPLATE_APPLY_REJECTED {:?}",error);}
+                    None
+                }
+            };
+            h.controls();
+            if let Some(port)=applied {
+                // The selected action was temporarily insensitive while the
+                // exact snapshot was read. Restore its real keyboard focus.
+                if h.apply.is_mapped() {h.apply.grab_focus();}
+                if Self::smoke(){
+                    assert_eq!(h.selected(),Some(port));
+                    assert!(h.delete.is_sensitive()&&h.apply.is_sensitive());
+                    assert!(h.apply.has_focus());
+                    eprintln!("WEAVE_TEMPLATE_APPLY_OK port={port}");
+                    eprintln!("WEAVE_TEMPLATE_APPLY_READY");
                 }
             }
-            h.controls();
         });
     }
     fn save(&self) {
