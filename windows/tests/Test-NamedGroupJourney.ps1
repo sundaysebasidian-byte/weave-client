@@ -1,13 +1,16 @@
 # Fresh actual hosted WinUI workflow, no demo/seed/test-specific product hook.
 #Requires -Version 7.4
-param([Parameter(Mandatory)][string]$AppPath,[Parameter(Mandatory)][string]$OutputDirectory)
+param([Parameter(Mandatory)][string]$AppPath,[Parameter(Mandatory)][string]$OutputDirectory,
+ [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$ExpectedVersion)
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 function Need([bool]$ok,[string]$why){if(!$ok){throw $why}}
 Need ($env:GITHUB_ACTIONS-ceq'true'-and$env:RUNNER_OS-ceq'Windows'-and$env:GITHUB_REPOSITORY-ceq'sundaysebasidian-byte/weave-client') 'Only exact disposable hosted Windows repo'
 $exe=(Get-Item -LiteralPath $AppPath).FullName
-Need ((Get-Item -LiteralPath $exe).VersionInfo.ProductVersion.Split('+')[0] -in @('0.5.17','0.5.17.0')) 'Exact new portable product GUI'
 $install=Split-Path $exe -Parent;$workspace=[IO.Path]::GetFullPath($env:GITHUB_WORKSPACE)
 Need ($install-ieq(Join-Path $workspace 'windows\artifacts\x64')) 'Exact hosted portable binary'
+$sourceVersion=(Get-Content -LiteralPath (Join-Path $workspace 'windows\RELEASE') -Raw).Trim()
+Need ($sourceVersion-ceq$ExpectedVersion) 'Exact checked-out candidate version'
+Need ((Get-Item -LiteralPath $exe).VersionInfo.ProductVersion.Split('+')[0] -in @($ExpectedVersion,"${ExpectedVersion}.0")) 'Exact new portable product GUI'
 $out=[IO.Path]::GetFullPath($OutputDirectory)
 Need ($out-ieq(Join-Path $workspace 'windows\artifacts\named-group-journey')-and!(Test-Path -LiteralPath $out)) 'Fresh exact synthetic evidence folder'
 $root=Join-Path $env:RUNNER_TEMP ('weave-named-journey-'+[Guid]::NewGuid().ToString('N'))
